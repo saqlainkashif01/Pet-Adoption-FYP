@@ -1,0 +1,68 @@
+# Dependencies, SDKs and generated output
+.tools/
+node_modules/
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.dart_tool/
+.pub-cache/
+.pub/
+.gradle/
+build/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Local credentials and runtime state
+.env
+.env.*
+!.env.example
+*.log
+*.pid
+*.pid.lock
+*.sqlite
+*.sqlite3
+*.db
+backend/logs/
+frontend/android/local.properties
+*.jks
+*.keystore
+key.properties
+*service-account*.json
+*serviceAccount*.json
+
+# Machine/editor configuration
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.swp
+
+# Local screenshots, duplicate projects and training working copies
+/artifacts/
+/references/
+/main/
+/Validation/
+/model training files/
+/backend/models/legacy/
+
+# Database SQL and uploaded media are retained for this private project.
+# Exclude the duplicate root dump and unused legacy model.
+/pet_adoption_db.sql
+/backend/models/legacy-pet-recognition-mobilenetv2.keras
+/backend/ngrok.exe
+.cache/
+.mypy_cache/
+.ruff_cache/
+.npm/
+htmlcov/
+*.lcov
+*.tsbuildinfo
+*.tmp
+*.temp
+
+# Keep source assets, runtime models and both dependency lockfiles.

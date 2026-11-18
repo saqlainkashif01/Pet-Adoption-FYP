@@ -1,0 +1,22 @@
+const Joi = require("@hapi/joi");
+
+const petSchema = {
+    pet: Joi.object({
+    donor_id: Joi.number().integer().required(),
+    name: Joi.string().max(255).required(),
+    animal_type: Joi.number().integer(),
+    animal_id: Joi.number().integer(),
+    type_id: Joi.number().integer(),
+    breed_id: Joi.alternatives().try(Joi.number().integer(), Joi.string().allow("")).allow(null).optional(),
+    breed: Joi.string().max(255).allow("", null).optional(),
+    age: Joi.number().integer().min(0).required(),
+    gender: Joi.string().valid("Male", "Female").required(),
+    description: Joi.string().allow("", null).max(1000).optional(),
+    is_approved: Joi.string().valid("Pending", "Approved", "Rejected").default("Pending"),
+    rejection_reason: Joi.string().allow(null, "").optional(),
+    is_live: Joi.boolean().default(false),
+    care_profile: require('../../api/recommendation/profile').schema.allow(null).optional(),
+    recognition_token: Joi.string().allow("", null).max(4096).optional()
+}).or('animal_type', 'animal_id', 'type_id').unknown(true)};
+
+module.exports =  petSchema ;

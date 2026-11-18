@@ -1,0 +1,18 @@
+{
+  "onnx_sha256": "998229541db30906e2189d3ac11587bc3dd7560b8a9aeef456ab4487d15db4ac",
+  "cases": [
+    {
+      "max_absolute_error": 5.21540641784668e-8,
+      "same_top_class": true
+    },
+    {
+      "max_absolute_error": 4.842877388000488e-8,
+      "same_top_class": true
+    },
+    {
+      "max_absolute_error": 8.940696716308594e-8,
+      "same_top_class": true
+    }
+  ],
+  "passed": true
+}

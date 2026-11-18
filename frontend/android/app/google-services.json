@@ -1,0 +1,62 @@
+{
+  "project_info": {
+    "project_number": "293964114440",
+    "project_id": "petadoption-aad93",
+    "storage_bucket": "petadoption-aad93.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:293964114440:android:9cf031699efd15f419bfbd",
+        "android_client_info": {
+          "package_name": "com.example.petadoption"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "293964114440-bqqm3eeubgtoht394ev6fdb5s4b2bt2g.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.petadoption",
+            "certificate_hash": "a36ad1d9b2f96a2f4c5c0fc5d58671610d4309e0"
+          }
+        },
+        {
+          "client_id": "293964114440-vbvmrpsnlcqf80og4hhotj3cbg47fkqs.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.petadoption",
+            "certificate_hash": "fb6525f0c34c7b04482ab2660ac0204c2329510e"
+          }
+        },
+        {
+          "client_id": "293964114440-beqem58p8lakapunt4f6rje9r7ho47k4.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA8r2_sVV4q5YMKHQ_iqufVgyksUnKhCjI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "293964114440-beqem58p8lakapunt4f6rje9r7ho47k4.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "293964114440-6qvg72n27q0dv87mg8062vjml4pp9m8n.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.example.petadoptionx"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

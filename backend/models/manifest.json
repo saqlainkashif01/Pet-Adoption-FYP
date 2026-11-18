@@ -1,0 +1,38 @@
+[
+  {
+    "file": "mobilenetv2-12.onnx",
+    "url": "https://huggingface.co/Heliosoph/mobilenetv2-onnx/resolve/c0ec47a7c78d4a60f37c2cd8c65d6bd5e5e6289c/mobilenetv2-12.onnx",
+    "sha256": "c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5",
+    "bytes": 13964571
+  },
+  {
+    "file": "imagenet-classes.json",
+    "url": "https://huggingface.co/Heliosoph/mobilenetv2-onnx/resolve/c0ec47a7c78d4a60f37c2cd8c65d6bd5e5e6289c/imagenet-classes.json",
+    "sha256": "987705581d9446328498f950454a1cc7d8dfc578a8243d8bfdcd2588a6905aae",
+    "bytes": 14209
+  },
+  {
+    "file": "LICENSE.md",
+    "url": "https://huggingface.co/Heliosoph/mobilenetv2-onnx/resolve/c0ec47a7c78d4a60f37c2cd8c65d6bd5e5e6289c/LICENSE.md",
+    "sha256": "609e2cb599f84aaa41d8ef29d8fdb04d164fab22e8d9292ca34a599d0f56a338",
+    "bytes": 12624
+  },
+  {
+    "file": "pet_recognition_model.keras",
+    "source": "user-trained model",
+    "sha256": "48657cdd607b2e532defef53c045412f47ee17973491f5eae205302b15869a1d",
+    "bytes": 49325304
+  },
+  {
+    "file": "pet_recognition_model.onnx",
+    "source": "user-trained model",
+    "sha256": "998229541db30906e2189d3ac11587bc3dd7560b8a9aeef456ab4487d15db4ac",
+    "bytes": 44459669
+  },
+  {
+    "file": "pet_recognition_model.json",
+    "source": "user-trained model",
+    "sha256": "2d217a5cf19244bcc56f12f5477aefd44cbcd04b7ee1b379fe9a1cc121bc906c",
+    "bytes": 3193
+  }
+]

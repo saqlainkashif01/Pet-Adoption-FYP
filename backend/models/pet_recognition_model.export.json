@@ -1,0 +1,49 @@
+{
+  "source_file": "pet_recognition_model.keras",
+  "source_sha256": "48657cdd607b2e532defef53c045412f47ee17973491f5eae205302b15869a1d",
+  "export_file": "pet_recognition_model.onnx",
+  "export_sha256": "998229541db30906e2189d3ac11587bc3dd7560b8a9aeef456ab4487d15db4ac",
+  "input_shape": [
+    1,
+    300,
+    300,
+    3
+  ],
+  "input_dtype": "float32",
+  "input_range": [
+    0,
+    255
+  ],
+  "normalization": "embedded in the supplied model; no external normalization",
+  "backbone": "efficientnetb3",
+  "output_shape": [
+    1,
+    37
+  ],
+  "output_type": "probabilities",
+  "tensorflow_version": "2.20.0",
+  "keras_version": "3.13.2",
+  "tf2onnx_version": "1.17.0",
+  "frozen_captured_constants": [
+    {
+      "name": "functional_1_1/efficientnetb3_1/normalization_1/Sub/y:0",
+      "shape": [
+        1,
+        1,
+        1,
+        3
+      ]
+    },
+    {
+      "name": "functional_1_1/efficientnetb3_1/normalization_1/Sqrt/x:0",
+      "shape": [
+        1,
+        1,
+        1,
+        3
+      ]
+    }
+  ],
+  "reported_test_accuracy": 0.9302,
+  "reported_accuracy_source": "user; not independently reproduced by export"
+}

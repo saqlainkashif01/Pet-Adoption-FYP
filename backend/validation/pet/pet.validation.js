@@ -1,0 +1,22 @@
+const { pet} =require("./pet.schema");
+
+const addPetValidation = async(req, res, next) => {
+    {
+        const value= await pet.validate(req.body);
+        if(value.error)
+        {
+            res.status(400).json(
+                {
+                    success: false,
+                    responseStatusCode: 400,
+                    message: value.error.details[0].message
+                }
+            )
+        }else{
+            req.body = value.value;
+            next();
+        }
+    }
+};
+
+module.exports = { addPetValidation };

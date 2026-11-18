@@ -1,0 +1,40 @@
+{
+  "name": "petadoption",
+  "version": "1.0.0",
+  "description": "\"# PetAdoption\"",
+  "main": "app.js",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "nodemon app.js",
+    "start": "node app.js",
+    "db:setup": "node scripts/setup-db.js",
+    "db:seed": "node scripts/seed-demo.js",
+    "seed:breeds": "node scripts/seed_breeds.js",
+    "test:integration": "node --test test/integration/*.test.js",
+    "models:download": "node scripts/download-recognition-models.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@hapi/joi": "^17.1.1",
+    "@types/hapi__joi": "^17.1.15",
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongodb": "^7.1.1",
+    "mongoose": "^9.4.1",
+    "multer": "^1.4.5-lts.2",
+    "mysql": "^2.18.1",
+    "mysql2": "^3.22.1",
+    "onnxruntime-node": "^1.31.1",
+    "sharp": "^0.32.6",
+    "winston": "^3.17.0",
+    "winston-mongodb": "^6.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}

@@ -1,0 +1,429 @@
+import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/loading_indicators.dart';
+import 'package:provider/provider.dart';
+import 'package:petadoption/viewModel/message_view_model.dart';
+import '../custom_widgets/stateful_wrapper.dart';
+import '../helpers/constants.dart';
+
+class MessageInfo extends StatefulWidget {
+  const MessageInfo({super.key});
+
+  @override
+  State<MessageInfo> createState() => _MessageInfoState();
+}
+
+class _MessageInfoState extends State<MessageInfo> {
+  final scaffoldKey = GlobalKey<ScaffoldState>();
+  final TextEditingController _searchController = TextEditingController();
+
+  final Color lightBrown = const Color(0xFFD7CCC8);
+  final Color darkBrown = const Color(0xFF3E2723);
+  final Color softGrey = Colors.grey;
+  final Color cardBackground = Colors.white;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final viewModel = context.watch<MessageViewModel>();
+    if (viewModel.inboxQuery.isEmpty && _searchController.text.isNotEmpty) {
+      _searchController.clear();
+    }
+    final emptyText = viewModel.inboxQuery.trim().isNotEmpty
+        ? 'No matching conversations found.'
+        : viewModel.emptyInboxMessage;
+
+    return StatefulWrapper(
+      onInit: viewModel.startInbox,
+      onDispose: viewModel.stopInbox,
+      child: Scaffold(
+        key: scaffoldKey,
+        backgroundColor: const Color(0xFFFAF3E0),
+        body: SafeArea(
+          child: viewModel.intailized
+              ? Column(
+                  children: [
+                    // Gradient AppBar with title & active inbox mode subtitle
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 16, horizontal: 16),
+                      decoration: BoxDecoration(
+                        gradient: appBarGradient,
+                        borderRadius: const BorderRadius.only(
+                          bottomLeft: Radius.circular(30),
+                          bottomRight: Radius.circular(30),
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            'Messages',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Text(
+                              viewModel.unreadCount > 0
+                                  ? '${viewModel.inboxTitle} • ${viewModel.unreadCount} unread'
+                                  : viewModel.inboxTitle,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    if (viewModel.inboxError != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          viewModel.inboxError!,
+                          style: const TextStyle(color: Colors.redAccent),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    TextButton.icon(
+                        onPressed: () =>
+                            viewModel.getMessagesInfo(forceReload: true),
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Refresh conversations')),
+                    // Search bar
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: TextField(
+                        controller: _searchController,
+                        onChanged: (value) => viewModel.filteredMessages(value),
+                        decoration: InputDecoration(
+                          prefixIcon:
+                              Icon(Icons.search, color: darkBrown, size: 20),
+                          suffixIcon: _searchController.text.isNotEmpty
+                              ? IconButton(
+                                  icon: Icon(Icons.clear,
+                                      color: darkBrown, size: 18),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    viewModel.filteredMessages('');
+                                  },
+                                )
+                              : null,
+                          hintText: 'Search conversations...',
+                          hintStyle: const TextStyle(color: Colors.black45),
+                          filled: true,
+                          fillColor: lightBrown.withValues(alpha: 0.4),
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    const SizedBox(height: 10),
+
+                    // Message list
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final displayMessages = MessageViewModel.deduplicateThreads(
+                              viewModel.filteredMessage ?? []);
+                          if (displayMessages.isEmpty) {
+                            return Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.chat_bubble_outline,
+                                      size: 48,
+                                      color: darkBrown.withValues(alpha: 0.4),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      emptyText,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: darkBrown.withValues(alpha: 0.75),
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          }
+                          return ListView.builder(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            itemCount: displayMessages.length,
+                            itemBuilder: (context, index) {
+                              final msg = displayMessages[index];
+                              return InkWell(
+                                key: ValueKey('thread_${msg.userId}_${msg.petId ?? msg.petName ?? "direct"}'),
+                                onTap: () => viewModel.gotoMessagePage(msg),
+                                child: MessageCard(
+                                  email: msg.name ?? msg.email ?? 'User',
+                                  isOnline: msg.lastMessage == 'Online',
+                                  lastSeen: msg.messageTime,
+                                  profileImage: msg.profileImage,
+                                  isVerified: msg.isVerified ?? false,
+                                  lastMessage: msg.lastMessage,
+                                  petName: msg.petName,
+                                  unreadCount: msg.unreadCount,
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                )
+              : const Center(
+                  child: SizedBox(
+                  width: 80,
+                  height: 80,
+                  child: Center(
+                      child: FadingCircularDots(
+                    count: 10,
+                    radius: 20,
+                    dotRadius: 4,
+                    duration: Duration(milliseconds: 1200),
+                  )),
+                )),
+        ),
+      ),
+    );
+  }
+}
+
+class MessageCard extends StatelessWidget {
+  final String email;
+  final bool isOnline;
+  final DateTime? lastSeen;
+  final String? profileImage;
+  final bool isVerified;
+  final String? lastMessage;
+  final String? petName;
+  final int unreadCount;
+
+  const MessageCard({
+    super.key,
+    required this.email,
+    required this.isOnline,
+    required this.lastSeen,
+    required this.profileImage,
+    required this.isVerified,
+    this.lastMessage,
+    this.petName,
+    this.unreadCount = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const lightBrown = Color(0xFFD7CCC8);
+    const darkBrown = Color(0xFF3E2723);
+    const softGrey = Colors.grey;
+    const cardBackground = Colors.white;
+    final hasUnread = unreadCount > 0;
+
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cardBackground,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: hasUnread
+              ? const Color(0xFFE65100)
+              : const Color(0xFFBCAAA4),
+          width: hasUnread ? 1.5 : 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: lightBrown.withValues(alpha: 0.3),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Stack(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: lightBrown,
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: profileImage != null && profileImage!.isNotEmpty
+                    ? ClipOval(
+                        child: AppNetworkImage(
+                          imageUrl: profileImage!,
+                          fit: BoxFit.cover,
+                          errorWidget: (context, url, error) => const Center(
+                            child: Icon(Icons.person, color: darkBrown),
+                          ),
+                          placeholder: (context, url) => const Center(
+                            child: SizedBox(
+                              width: 80,
+                              height: 80,
+                              child: Center(
+                                  child: FadingCircularDots(
+                                count: 10,
+                                radius: 20,
+                                dotRadius: 4,
+                                duration: Duration(milliseconds: 1200),
+                              )),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const Center(
+                        child: Icon(Icons.person, color: darkBrown),
+                      ),
+              ),
+              Positioned(
+                bottom: 0,
+                right: 0,
+                child: Container(
+                  width: 12,
+                  height: 12,
+                  decoration: BoxDecoration(
+                    color: isOnline ? Colors.green : Colors.transparent,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        email,
+                        style: const TextStyle(
+                          color: darkBrown,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    if (isVerified)
+                      const Icon(Icons.verified, size: 16, color: Colors.blue),
+                    if (petName != null && petName!.trim().isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFAF3E0),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                              color: const Color(0xFFBCAAA4), width: 0.8),
+                        ),
+                        child: Text(
+                          petName!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: darkBrown,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (lastMessage != null && lastMessage!.trim().isNotEmpty)
+                  Text(
+                    lastMessage!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: hasUnread ? darkBrown : Colors.black87,
+                      fontWeight:
+                          hasUnread ? FontWeight.w600 : FontWeight.normal,
+                      fontSize: 13,
+                    ),
+                  ),
+                const SizedBox(height: 2),
+                Text(
+                  isOnline
+                      ? 'Online'
+                      : 'Last seen ${_formatLastSeen(lastSeen)}',
+                  style: const TextStyle(color: softGrey, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          if (hasUnread) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE65100),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                unreadCount > 99 ? '99+' : '$unreadCount',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  String _formatLastSeen(DateTime? time) {
+    if (time == null) return 'unknown';
+    final now = DateTime.now();
+    final diff = now.difference(time);
+
+    if (diff.inMinutes < 1) return 'just now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes} minute(s) ago';
+    if (diff.inHours < 24) return '${diff.inHours} hour(s) ago';
+    return '${diff.inDays} day(s) ago';
+  }
+}

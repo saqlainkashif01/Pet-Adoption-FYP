@@ -1,0 +1,9 @@
+# Optional export tooling; production inference uses Node.js/ONNX Runtime.
+# Use Python 3.11 or 3.12 for these supported package versions.
+tensorflow==2.20.0
+keras==3.13.2
+tf2onnx==1.17.0
+numpy==1.26.4
+onnx==1.17.0
+protobuf==5.29.5
+pillow==12.3.0

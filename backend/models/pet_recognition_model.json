@@ -1,0 +1,172 @@
+{
+  "version": "custom-pet-recognition-48657cdd607b",
+  "source": "user-trained Keras model",
+  "source_sha256": "48657cdd607b2e532defef53c045412f47ee17973491f5eae205302b15869a1d",
+  "onnx_sha256": "998229541db30906e2189d3ac11587bc3dd7560b8a9aeef456ab4487d15db4ac",
+  "label_source": "pet_recognition_model.class_names.json",
+  "input": {
+    "width": 300,
+    "height": 300,
+    "layout": "NHWC",
+    "dtype": "float32",
+    "range": [
+      0,
+      255
+    ],
+    "normalization": "embedded",
+    "resize": "bilinear_half_pixel"
+  },
+  "output": "probabilities",
+  "labels": [
+    {
+      "breed": "Abyssinian",
+      "species": "cat"
+    },
+    {
+      "breed": "american_bulldog",
+      "species": "dog"
+    },
+    {
+      "breed": "american_pit_bull_terrier",
+      "species": "dog"
+    },
+    {
+      "breed": "basset_hound",
+      "species": "dog"
+    },
+    {
+      "breed": "beagle",
+      "species": "dog"
+    },
+    {
+      "breed": "Bengal",
+      "species": "cat"
+    },
+    {
+      "breed": "Birman",
+      "species": "cat"
+    },
+    {
+      "breed": "Bombay",
+      "species": "cat"
+    },
+    {
+      "breed": "boxer",
+      "species": "dog"
+    },
+    {
+      "breed": "British_Shorthair",
+      "species": "cat"
+    },
+    {
+      "breed": "chihuahua",
+      "species": "dog"
+    },
+    {
+      "breed": "Egyptian_Mau",
+      "species": "cat"
+    },
+    {
+      "breed": "english_cocker_spaniel",
+      "species": "dog"
+    },
+    {
+      "breed": "english_setter",
+      "species": "dog"
+    },
+    {
+      "breed": "german_shorthaired",
+      "species": "dog"
+    },
+    {
+      "breed": "great_pyrenees",
+      "species": "dog"
+    },
+    {
+      "breed": "havanese",
+      "species": "dog"
+    },
+    {
+      "breed": "japanese_chin",
+      "species": "dog"
+    },
+    {
+      "breed": "keeshond",
+      "species": "dog"
+    },
+    {
+      "breed": "leonberger",
+      "species": "dog"
+    },
+    {
+      "breed": "Maine_Coon",
+      "species": "cat"
+    },
+    {
+      "breed": "miniature_pinscher",
+      "species": "dog"
+    },
+    {
+      "breed": "newfoundland",
+      "species": "dog"
+    },
+    {
+      "breed": "Persian",
+      "species": "cat"
+    },
+    {
+      "breed": "pomeranian",
+      "species": "dog"
+    },
+    {
+      "breed": "pug",
+      "species": "dog"
+    },
+    {
+      "breed": "Ragdoll",
+      "species": "cat"
+    },
+    {
+      "breed": "Russian_Blue",
+      "species": "cat"
+    },
+    {
+      "breed": "saint_bernard",
+      "species": "dog"
+    },
+    {
+      "breed": "samoyed",
+      "species": "dog"
+    },
+    {
+      "breed": "scottish_terrier",
+      "species": "dog"
+    },
+    {
+      "breed": "shiba_inu",
+      "species": "dog"
+    },
+    {
+      "breed": "Siamese",
+      "species": "cat"
+    },
+    {
+      "breed": "Sphynx",
+      "species": "cat"
+    },
+    {
+      "breed": "staffordshire_bull_terrier",
+      "species": "dog"
+    },
+    {
+      "breed": "wheaten_terrier",
+      "species": "dog"
+    },
+    {
+      "breed": "yorkshire_terrier",
+      "species": "dog"
+    }
+  ],
+  "reported_test_accuracy": 0.9302,
+  "accuracy_note": "Training test accuracy supplied by the user; not an app-wide accuracy measurement."
+}

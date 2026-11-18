@@ -1,0 +1,196 @@
+[
+    {
+      "errorCode": "PA0001",
+      "shortError": "Alert",
+      "detail": "Access Denied! Your session has expired, please login again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0002",
+      "shortError": "Alert",
+      "detail": "The resource you are looking for is currently unavailable. Please try again. if the error continues please contact your support person team.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0003",
+      "shortError": "Alert",
+      "detail": "Error connecting. Please ensure you have a stable internet connection and try again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0004",
+      "shortError": "Info",
+      "detail": "success",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0005",
+      "shortError": "Alert",
+      "detail": "Error connecting. Please ensure you have a stable internet connection and try again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0006",
+      "shortError": "Alert",
+      "detail": "Something went wrong. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0007",
+      "shortError": "Alert",
+      "detail": "Something went wrong. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0008",
+      "shortError": "Alert",
+      "detail": "The resource you're looking for is currently unavailable. Please check back later or contact support if you need further assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0009",
+      "shortError": "Alert",
+      "detail": "Unable to print invoice. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0010",
+      "shortError": "Alert",
+      "detail": "Unable to Print Cash Drop. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0011",
+      "shortError": "Alert",
+      "detail": "Unable to Print Payout. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0012",
+      "shortError": "Alert",
+      "detail": "Couldn't open Cash Drawer. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0013",
+      "shortError": "Alert",
+      "detail": "The operation is taking longer than expected. Please try again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0014",
+      "shortError": "Alert",
+      "detail": "Unable to create new invoice. Please restart the app and try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0015",
+      "shortError": "Alert",
+      "detail": "Unable to void the credit card transaction. Please try again. If the issue persists, contact your support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0016",
+      "shortError": "Alert",
+      "detail": "The PIN entered is invalid. Please enter a valid PIN to proceed.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0017",
+      "shortError": "Alert",
+      "detail": "The fingerprint provided is invalid. Please try again with a valid fingerprint.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0018",
+      "shortError": "Alert",
+      "detail": "Incorrect Username or Password. Please try again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0019",
+      "shortError": "Alert",
+      "detail": "Please Complete the Business Setup on the Dashboard first!",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0020",
+      "shortError": "Alert",
+      "detail": "Unable to process the transaction. Please contact the support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0021",
+      "shortError": "Alert",
+      "detail": "Unable to process the transaction. Please contact the support team for assistance.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0022",
+      "shortError": "Alert",
+      "detail": "Oops! All Eligible sale items in this invoice have already been returned.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0023",
+      "shortError": "Alert",
+      "detail": "Error while getting current till, Please try again.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    },
+    {
+      "errorCode": "PA0024",
+      "shortError": "Alert",
+      "detail": "User Already Registered Against Thi Email.",
+      "action": 0,
+      "TitleResource": 0,
+      "messageResource": 0
+    }
+   
+  ]
+  

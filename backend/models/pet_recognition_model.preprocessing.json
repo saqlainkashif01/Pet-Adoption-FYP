@@ -1,0 +1,19 @@
+{
+  "backbone": "EfficientNetB3",
+  "input_shape": [
+    1,
+    300,
+    300,
+    3
+  ],
+  "dtype": "float32",
+  "pixel_range": [
+    0,
+    255
+  ],
+  "color_mode": "RGB",
+  "resize": "tf.image.resize bilinear, no antialias",
+  "external_normalization": null,
+  "output": "softmax probabilities",
+  "metadata_source": "user supplied Colab deployment details"
+}
