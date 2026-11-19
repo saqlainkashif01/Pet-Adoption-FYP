@@ -5,6 +5,7 @@ import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/lifestyle_recommendations.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
+import 'package:petadoption/helpers/api_error_helper.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
@@ -18,6 +19,7 @@ class HomePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final vm = context.watch<HomeViewModel>();
     final isDonor = vm.userRole.toLowerCase() == 'donor';
+    final isNgo = vm.isNgo;
 
     return StatefulWrapper(
       onInit: () {
@@ -39,12 +41,12 @@ class HomePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHeroWithCategoryCard(context, vm, isDonor),
+                _buildHeroWithCategoryCard(context, vm, isDonor, isNgo),
                 const SizedBox(height: 48),
                 _buildStrayRadarActionCard(context),
-                if (!vm.isSignedIn)
-                  _buildSignInPrompt(vm),
-                if (vm.isSignedIn && vm.userRole.toLowerCase() == 'adopter')
+                if (!vm.isSignedIn) _buildSignInPrompt(vm),
+                if (vm.isSignedIn &&
+                    (vm.userRole.toLowerCase() == 'adopter' || isNgo))
                   LifestyleRecommendations(onOpenPet: vm.gotoDetail),
                 _buildPetsListView(vm, context),
                 const SizedBox(height: 24),
@@ -117,7 +119,8 @@ class HomePage extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: Colors.red.shade600,
                             borderRadius: BorderRadius.circular(10),
@@ -158,12 +161,12 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _buildHeroWithCategoryCard(
-      BuildContext context, HomeViewModel vm, bool isDonor) {
+      BuildContext context, HomeViewModel vm, bool isDonor, bool isNgo) {
     return Stack(
       clipBehavior: Clip.none,
       alignment: Alignment.bottomCenter,
       children: [
-        _banner(context, vm, isDonor),
+        _banner(context, vm, isDonor, isNgo),
         Positioned(
           left: 20,
           right: 20,
@@ -174,10 +177,12 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Widget _banner(BuildContext context, HomeViewModel vm, bool isDonor) {
+  Widget _banner(
+      BuildContext context, HomeViewModel vm, bool isDonor, bool isNgo) {
     const brown = Color(0xff532406);
     final topPadding = MediaQuery.of(context).padding.top;
-    final bannerHeight = (vm.isSearching ? 370.0 : 330.0) + topPadding;
+    final bannerHeight =
+        (vm.isSearching ? 370.0 : (isNgo ? 350.0 : 330.0)) + topPadding;
 
     return Container(
       height: bannerHeight,
@@ -204,8 +209,7 @@ class HomePage extends StatelessWidget {
                   viewportFraction: 1.0,
                   autoPlay: true,
                   autoPlayInterval: const Duration(seconds: 4),
-                  autoPlayAnimationDuration:
-                      const Duration(milliseconds: 800),
+                  autoPlayAnimationDuration: const Duration(milliseconds: 800),
                   autoPlayCurve: Curves.fastOutSlowIn,
                   enlargeCenterPage: false,
                 ),
@@ -228,7 +232,8 @@ class HomePage extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final textBlockWidth =
-                      (constraints.maxWidth * 0.54).clamp(160.0, 360.0);
+                      (constraints.maxWidth * (isNgo ? 0.72 : 0.54))
+                          .clamp(160.0, 420.0);
                   return Stack(
                     children: [
                       // Search bar if active
@@ -252,8 +257,8 @@ class HomePage extends StatelessWidget {
                                     contentPadding: EdgeInsets.symmetric(
                                         horizontal: 16, vertical: 10),
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.all(
-                                          Radius.circular(28)),
+                                      borderRadius:
+                                          BorderRadius.all(Radius.circular(28)),
                                       borderSide: BorderSide.none,
                                     ),
                                   ),
@@ -293,75 +298,238 @@ class HomePage extends StatelessWidget {
                             alignment: Alignment.topLeft,
                             child: SizedBox(
                               width: textBlockWidth,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.pets,
-                                          color: brown, size: 20),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        isDonor ? 'Donor' : 'Adopter',
-                                        style: const TextStyle(
-                                          color: brown,
-                                          fontSize: 18,
-                                          fontWeight: FontWeight.bold,
+                              child: isNgo
+                                  ? Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.shield,
+                                                color: brown, size: 20),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              'Verified Shelter',
+                                              style: TextStyle(
+                                                color: brown,
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    isDonor
-                                        ? 'Donate a\npet ❤️'
-                                        : 'Adopt a\npet ❤️',
-                                    style: const TextStyle(
-                                      color: brown,
-                                      fontSize: 30,
-                                      fontWeight: FontWeight.bold,
-                                      height: 1.15,
+                                        const SizedBox(height: 8),
+                                        const Text(
+                                          'Rescue, List\n& Adopt ❤️',
+                                          style: TextStyle(
+                                            color: brown,
+                                            fontSize: 26,
+                                            fontWeight: FontWeight.bold,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        const Text(
+                                          'Intake, Care & Community Adoptions',
+                                          style: TextStyle(
+                                            color: brown,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            FilledButton.icon(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    const Color(0xff532406),
+                                                foregroundColor: Colors.white,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 8),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                              ),
+                                              onPressed: () async {
+                                                final result = await locator<
+                                                        NavigationService>()
+                                                    .pushNamed(
+                                                  Routes.petpage,
+                                                  data: null,
+                                                  args:
+                                                      TransitionType.slideRight,
+                                                );
+                                                if (result != true) {
+                                                  await refreshDonorPetLists();
+                                                  await vm.getPets();
+                                                }
+                                              },
+                                              icon: const Icon(Icons.add,
+                                                  size: 15),
+                                              label: const Text(
+                                                'List Shelter Pet',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                            OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                foregroundColor: brown,
+                                                side: const BorderSide(
+                                                    color: brown, width: 1.2),
+                                                backgroundColor: Colors.white
+                                                    .withValues(alpha: 0.85),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 8),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                              ),
+                                              onPressed: () async {
+                                                await vm.getPets();
+                                                if (!vm.isSearching)
+                                                  vm.toggleSearch();
+                                                vm.viewAll(true);
+                                              },
+                                              icon: const Icon(Icons.search,
+                                                  size: 15),
+                                              label: const Text(
+                                                'Browse & Adopt Pets',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                            FilledButton.icon(
+                                              style: FilledButton.styleFrom(
+                                                backgroundColor:
+                                                    const Color(0xFFFF7700),
+                                                foregroundColor: Colors.white,
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 10,
+                                                        vertical: 8),
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(20),
+                                                ),
+                                              ),
+                                              onPressed: () {
+                                                locator<NavigationService>()
+                                                    .pushNamed(
+                                                  Routes.strayRadar,
+                                                  data: null,
+                                                  args:
+                                                      TransitionType.slideRight,
+                                                );
+                                              },
+                                              icon: const Icon(
+                                                  Icons.radar_rounded,
+                                                  size: 15),
+                                              label: const Text(
+                                                'Stray Rescue Radar',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 11,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    )
+                                  : Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.pets,
+                                                color: brown, size: 20),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              isDonor ? 'Donor' : 'Adopter',
+                                              style: const TextStyle(
+                                                color: brown,
+                                                fontSize: 18,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          isDonor
+                                              ? 'Donate a\npet ❤️'
+                                              : 'Adopt a\npet ❤️',
+                                          style: const TextStyle(
+                                            color: brown,
+                                            fontSize: 30,
+                                            fontWeight: FontWeight.bold,
+                                            height: 1.15,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          isDonor
+                                              ? 'Give a Pet a\nLoving Home'
+                                              : 'Find Your New\nBest Friend',
+                                          style: const TextStyle(
+                                            color: brown,
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w500,
+                                            height: 1.2,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 14),
+                                        FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xff532406),
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 22, vertical: 10),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(24),
+                                            ),
+                                          ),
+                                          onPressed: vm.onActionPressed,
+                                          child: Text(
+                                            isDonor
+                                                ? 'Donate Now !'
+                                                : 'Adopt Now !',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    isDonor
-                                        ? 'Give a Pet a\nLoving Home'
-                                        : 'Find Your New\nBest Friend',
-                                    style: const TextStyle(
-                                      color: brown,
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                      height: 1.2,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: const Color(0xff532406),
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 22, vertical: 10),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius:
-                                            BorderRadius.circular(24),
-                                      ),
-                                    ),
-                                    onPressed: vm.onActionPressed,
-                                    child: Text(
-                                      isDonor
-                                          ? 'Donate Now !'
-                                          : 'Adopt Now !',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
                             ),
                           ),
                         ),
@@ -698,6 +866,13 @@ class HomePage extends StatelessWidget {
                                   color: Color(0xff3d1c06),
                                 ),
                               ),
+                              if (pet.isShelterListing == true) ...[
+                                const SizedBox(height: 4),
+                                VerifiedShelterBadge(
+                                  shelterName: pet.shelterName,
+                                  compact: true,
+                                ),
+                              ],
                               if (isDonor) ...[
                                 const SizedBox(height: 4),
                                 Builder(builder: (context) {
@@ -837,9 +1012,13 @@ class HomePage extends StatelessWidget {
                                   const SizedBox(width: 2),
                                   Expanded(
                                     child: Text(
-                                      pet.location?.trim().isNotEmpty == true
-                                          ? pet.location!
-                                          : 'Location not provided',
+                                      (pet.locationLabel?.trim().isNotEmpty ==
+                                              true
+                                          ? pet.locationLabel!
+                                          : (pet.location?.trim().isNotEmpty ==
+                                                  true
+                                              ? pet.location!
+                                              : 'Location not provided')),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
@@ -848,6 +1027,26 @@ class HomePage extends StatelessWidget {
                                       ),
                                     ),
                                   ),
+                                  if (pet.distanceKm != null) ...[
+                                    const SizedBox(width: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 5, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFF7700)
+                                            .withValues(alpha: 0.15),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '${pet.distanceKm!.toStringAsFixed(1)} km away',
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFFD35400),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ],

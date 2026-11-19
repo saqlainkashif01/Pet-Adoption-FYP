@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/loading_indicators.dart';
+import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/viewModel/my_pets_view_model.dart';
@@ -328,6 +329,13 @@ class _MyPetsPageState extends State<MyPetsPage> {
                             color: Color(0xFF3E2723),
                           ),
                         ),
+                        if (pet.isShelterListing == true) ...[
+                          const SizedBox(height: 4),
+                          VerifiedShelterBadge(
+                            shelterName: pet.shelterName,
+                            compact: true,
+                          ),
+                        ],
                         const SizedBox(height: 6),
 
                         // Badges: Approval status & Live status

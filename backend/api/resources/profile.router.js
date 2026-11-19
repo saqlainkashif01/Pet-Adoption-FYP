@@ -8,7 +8,7 @@ module.exports = function profileRouter(role) {
   const id = role === 'Adopter' ? 'adopter_id' : 'donor_id';
   const router = express.Router();
   router.use(checkToken);
-  const owns = (req, userId) => isAdmin(req) || (req.user.role === role && String(req.user.id) === String(userId));
+  const owns = (req, userId) => isAdmin(req) || ((req.user.role === role || String(req.user.role).toLowerCase() === 'ngo') && String(req.user.id) === String(userId));
   router.get('/', async (req,res) => {
     if (!isAdmin(req)) return failure(res,403,'Only administrators can list profiles');
     const [rows] = await db.query(`SELECT * FROM ${table}`);
@@ -24,7 +24,7 @@ module.exports = function profileRouter(role) {
     const userId = req.body[id] ?? req.body.user_id ?? req.user.id;
     if (!owns(req,userId)) return failure(res,403,'You can only change your own profile');
     const [users] = await db.query('SELECT name,role FROM users WHERE user_id=?',[userId]);
-    if (!users.length || users[0].role !== role) return failure(res,400,'Account role does not match this profile');
+    if (!users.length || (users[0].role !== role && String(users[0].role).toLowerCase() !== 'ngo')) return failure(res,400,'Account role does not match this profile');
     const [existing] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`,[userId]);
     const name = req.body.name ?? existing[0]?.name ?? users[0].name;
     const location = req.body.location ?? existing[0]?.location ?? '';

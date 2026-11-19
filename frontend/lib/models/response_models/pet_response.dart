@@ -21,12 +21,19 @@ class PetResponse {
   String? userEmail;
   String? ownerName;
   String? location;
+  String? locationLabel;
+  double? latitude;
+  double? longitude;
+  double? distanceKm;
   String? category; // Added to match your SQL schema
   String? status; // Added to match your SQL schema
   String? recognitionToken;
   String? imagePath;
   Uint8List? imageBytes;
   bool? isAdopted;
+  bool? isShelterListing;
+  String? shelterName;
+  bool? shelterVerified;
 
   bool get isApprovedClean {
     final raw = (isApproved ?? '').trim().toLowerCase();
@@ -71,12 +78,19 @@ class PetResponse {
     this.userEmail,
     this.ownerName,
     this.location,
+    this.locationLabel,
+    this.latitude,
+    this.longitude,
+    this.distanceKm,
     this.category,
     this.status,
     this.recognitionToken,
     this.imagePath,
     this.imageBytes,
     this.isAdopted,
+    this.isShelterListing,
+    this.shelterName,
+    this.shelterVerified,
   });
 
   factory PetResponse.fromJson(Map<String, dynamic> json) {
@@ -110,13 +124,30 @@ class PetResponse {
         userEmail: json['user_email'],
         ownerName: json['owner_name'],
         location: json['location'],
+        locationLabel: json['location_label']?.toString() ?? json['location']?.toString(),
+        latitude: json['latitude'] is num
+            ? (json['latitude'] as num).toDouble()
+            : double.tryParse(json['latitude']?.toString() ?? ''),
+        longitude: json['longitude'] is num
+            ? (json['longitude'] as num).toDouble()
+            : double.tryParse(json['longitude']?.toString() ?? ''),
+        distanceKm: json['distance_km'] is num
+            ? (json['distance_km'] as num).toDouble()
+            : double.tryParse(json['distance_km']?.toString() ?? ''),
         category: json['category'],
         status: json['status'],
         isAdopted: json['is_adopted'] == true ||
             json['is_adopted'] == 1 ||
             json['is_adopted']?.toString().toLowerCase() == '1' ||
             json['is_adopted']?.toString().toLowerCase() == 'true' ||
-            (json['status']?.toString().toLowerCase() == 'adopted'));
+            (json['status']?.toString().toLowerCase() == 'adopted'),
+        isShelterListing: json['is_shelter_listing'] == true ||
+            json['is_shelter_listing'] == 1 ||
+            json['is_shelter_listing']?.toString().toLowerCase() == 'true',
+        shelterName: json['shelter_name']?.toString(),
+        shelterVerified: json['shelter_verified'] == true ||
+            json['shelter_verified'] == 1 ||
+            json['shelter_verified']?.toString().toLowerCase() == 'true');
   }
 
   Map<String, dynamic> toJson() {
@@ -139,9 +170,16 @@ class PetResponse {
     if (userEmail != null) data['user_email'] = userEmail;
     if (ownerName != null) data['owner_name'] = ownerName;
     if (location != null) data['location'] = location;
+    if (locationLabel != null) data['location_label'] = locationLabel;
+    if (latitude != null) data['latitude'] = latitude;
+    if (longitude != null) data['longitude'] = longitude;
+    if (distanceKm != null) data['distance_km'] = distanceKm;
     if (category != null) data['category'] = category;
     if (status != null) data['status'] = status;
     if (isAdopted != null) data['is_adopted'] = isAdopted;
+    if (isShelterListing != null) data['is_shelter_listing'] = isShelterListing;
+    if (shelterName != null) data['shelter_name'] = shelterName;
+    if (shelterVerified != null) data['shelter_verified'] = shelterVerified;
     if (recognitionToken != null) data['recognition_token'] = recognitionToken;
     return data;
   }

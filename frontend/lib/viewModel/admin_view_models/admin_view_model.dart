@@ -54,11 +54,18 @@ class AdminViewModel extends ChangeNotifier {
         id: 8, name: 'Stray Monitor', image: 'assets/images/meetup.png'),
     SelectionBox(
         id: 9, name: 'NGO Approvals', image: 'assets/images/user_verif.png'),
+    SelectionBox(
+        id: 10, name: 'Welfare Monitor', image: 'assets/images/health.png'),
   ];
 
   void toggleBox(int id) async {
     if (id == 9) {
       await _navigationService.pushNamed(Routes.ngoAdmin,
+          data: null, args: TransitionType.slideRight);
+      return;
+    }
+    if (id == 10) {
+      await _navigationService.pushNamed(Routes.welfareMonitor,
           data: null, args: TransitionType.slideRight);
       return;
     }
@@ -77,6 +84,12 @@ class AdminViewModel extends ChangeNotifier {
       case 'shelter approvals':
       case 'shelter & ngo approvals':
         await _navigationService.pushNamed(Routes.ngoAdmin,
+            data: null, args: TransitionType.slideRight);
+        break;
+      case 'welfare monitor':
+      case 'post-adoption welfare':
+      case 'post-adoption welfare monitor':
+        await _navigationService.pushNamed(Routes.welfareMonitor,
             data: null, args: TransitionType.slideRight);
         break;
       case 'stray monitor':

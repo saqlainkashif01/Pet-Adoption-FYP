@@ -568,6 +568,13 @@ class _PetCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (pet.isShelterListing == true) ...[
+                      const SizedBox(height: 3),
+                      VerifiedShelterBadge(
+                        shelterName: pet.shelterName,
+                        compact: true,
+                      ),
+                    ],
                     Text('Owner: ${pet.ownerName ?? "Pet owner"}',maxLines:1,
                       overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
                     const SizedBox(height: 4),
@@ -595,13 +602,36 @@ class _PetCard extends StatelessWidget {
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
-                            pet.location ?? 'Unknown Location',
+                            (pet.locationLabel?.trim().isNotEmpty == true
+                                ? pet.locationLabel!
+                                : (pet.location?.trim().isNotEmpty == true
+                                    ? pet.location!
+                                    : 'Unknown Location')),
                             style: const TextStyle(
                                 fontSize: 11, color: Colors.black45),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (pet.distanceKm != null) ...[
+                          const SizedBox(width: 4),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1.5),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF7700).withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${pet.distanceKm!.toStringAsFixed(1)} km away',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFFD35400),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ],

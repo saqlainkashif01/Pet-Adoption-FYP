@@ -25,18 +25,19 @@ const preferenceSchema = Joi.object({
     .default('any'),
   grooming_willingness: Joi.string()
     .valid('low', 'moderate', 'high')
-    .required(),
-  monthly_budget: Joi.string().valid('low', 'medium', 'high').required(),
+    .default('moderate'),
+  monthly_budget: Joi.string().valid('low', 'medium', 'high').default('medium'),
   has_allergies: Joi.string()
     .valid('none', 'mild', 'severe')
     .default('none'),
   walk_time_minutes: Joi.number().integer().min(0).max(600).default(30),
   noise_tolerance: Joi.string()
     .valid('low', 'medium', 'high')
-    .required(),
+    .default('medium'),
   preferred_species: Joi.string()
     .valid('dog', 'cat', 'bird', 'any')
     .default('any'),
+  lifestyle_profile: Joi.any().optional(),
 });
 
 module.exports = { preferenceSchema };

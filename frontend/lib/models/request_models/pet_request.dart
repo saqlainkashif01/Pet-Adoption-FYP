@@ -15,6 +15,9 @@ class PetRequest {
   final String? imagePath;
   final Uint8List? imageBytes;
   final String? imageUrl;
+  final double? latitude;
+  final double? longitude;
+  final String? locationLabel;
 
   String? petId;
 
@@ -34,6 +37,9 @@ class PetRequest {
     this.imagePath,
     this.imageBytes,
     this.imageUrl,
+    this.latitude,
+    this.longitude,
+    this.locationLabel,
   });
 
   factory PetRequest.fromJson(Map<String, dynamic> json) {
@@ -49,6 +55,13 @@ class PetRequest {
       description: json['description'],
       petId: json['pet_id']?.toString(),
       imageUrl: (json['image_url'] ?? json['image'])?.toString(),
+      latitude: json['latitude'] is num
+          ? (json['latitude'] as num).toDouble()
+          : double.tryParse(json['latitude']?.toString() ?? ''),
+      longitude: json['longitude'] is num
+          ? (json['longitude'] as num).toDouble()
+          : double.tryParse(json['longitude']?.toString() ?? ''),
+      locationLabel: json['location_label']?.toString() ?? json['location']?.toString(),
     );
   }
 
@@ -65,6 +78,9 @@ class PetRequest {
       'description': description,
       if (careProfile != null) 'care_profile': careProfile,
       if (recognitionToken != null) 'recognition_token': recognitionToken,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
+      if (locationLabel != null) 'location_label': locationLabel,
     };
   }
 }

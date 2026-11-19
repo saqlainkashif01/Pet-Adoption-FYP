@@ -259,6 +259,9 @@ class PetDiscoveryService {
   static Future<Map<String, dynamic>> recommendations() async =>
       _decode(await _http.getData('api/recommendations'));
 
+  static Future<Map<String, dynamic>> petMatch(String petId) async =>
+      _decode(await _http.getData('api/recommendations/$petId'));
+
   static Future<Map<String, dynamic>> recognize(dynamic fileOrPath) async {
     final XFile pickedFile = fileOrPath is XFile
         ? fileOrPath

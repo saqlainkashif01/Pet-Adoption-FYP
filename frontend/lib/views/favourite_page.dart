@@ -404,6 +404,13 @@ class _FavouritePageState extends State<FavouritePage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
+                    if (pet.isShelterListing == true) ...[
+                      const SizedBox(height: 3),
+                      VerifiedShelterBadge(
+                        shelterName: pet.shelterName,
+                        compact: true,
+                      ),
+                    ],
                     const SizedBox(height: 4),
                     Text(
                       breedSubtitle,

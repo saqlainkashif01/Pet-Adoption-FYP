@@ -41,7 +41,7 @@ class FavouriteApi implements IAPIService {
   @override
   Future<ApiStatus> updatePet(PetResponse request) async {updateCalls++;return ApiStatus(errorCode:'PA0006',data:{'message':'Denied'});}
   @override
-  Future<ApiStatus> getPets() async => ApiStatus(errorCode: 'PA0004', data: [pet.toJson()]);
+  Future<ApiStatus> getPets({double? lat, double? lng}) async => ApiStatus(errorCode: 'PA0004', data: [pet.toJson()]);
   @override
   Future<ApiStatus> getAnimalType() async => ApiStatus(errorCode: 'PA0004', data: []);
   Future<ApiStatus> getAnimals() async => ApiStatus(errorCode: 'PA0004', data: []);

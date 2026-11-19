@@ -213,6 +213,22 @@ class ProfileViewModel extends BaseViewModel {
       _navigationService.pushNamed(Routes.transferPayments,
           data: null, args: TransitionType.slideRight);
 
+  void gotoPostAdoptionCheckups() =>
+      _navigationService.pushNamed(Routes.postAdoptionCheckups,
+          data: null, args: TransitionType.slideRight);
+
+  void gotoWelfareMonitor() =>
+      _navigationService.pushNamed(Routes.welfareMonitor,
+          data: null, args: TransitionType.slideRight);
+
+  void gotoMyPets() =>
+      _navigationService.pushNamed(Routes.myPetsPage,
+          data: null, args: TransitionType.slideRight);
+
+  void gotoAddPet() =>
+      _navigationService.pushNamed(Routes.petpage,
+          data: null, args: TransitionType.slideRight);
+
   Future<void> gotoOwnVerification() async {
     final currentUser = user ?? _globalService.getuser();
     final effectiveUserId =

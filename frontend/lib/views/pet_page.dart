@@ -13,6 +13,7 @@ import '../custom_widgets/web_camera_capture.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/viewModel/pet_view_model.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/views/widgets/ai_visual_matches_card.dart';
 import 'package:petadoption/views/widgets/bird_coverage_info_banner.dart';
@@ -39,6 +40,9 @@ class _PetPageState extends State<PetPage> {
   late TextEditingController ageController;
   late TextEditingController genderController;
   late TextEditingController descriptionController;
+  double? _selectedLatitude;
+  double? _selectedLongitude;
+  String? _selectedLocationLabel;
   bool _isApplyingDraft = false;
 
   @override
@@ -825,6 +829,17 @@ class _PetPageState extends State<PetPage> {
             hintText: "Description",
             icon: Icons.description,
           ),
+          const SizedBox(height: 8),
+          PetLocationPickerField(
+            initialLatitude: _selectedLatitude,
+            initialLongitude: _selectedLongitude,
+            initialLabel: _selectedLocationLabel,
+            onLocationChanged: (lat, lng, label) {
+              _selectedLatitude = lat;
+              _selectedLongitude = lng;
+              _selectedLocationLabel = label;
+            },
+          ),
         ],
       ),
     );
@@ -867,6 +882,9 @@ class _PetPageState extends State<PetPage> {
       nameController.text.trim(),
       parsedAge,
       descriptionController.text.trim(),
+      latitude: _selectedLatitude,
+      longitude: _selectedLongitude,
+      locationLabel: _selectedLocationLabel,
     );
 
     if (!mounted) return;

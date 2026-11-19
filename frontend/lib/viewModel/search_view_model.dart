@@ -12,6 +12,7 @@ import 'package:petadoption/viewModel/base_view_model.dart';
 import 'package:petadoption/views/modals/detail_modal.dart';
 
 import '../helpers/breeds.dart';
+import '../helpers/current_location.dart';
 import '../models/response_models/animal_Type.dart';
 import '../models/response_models/breed_type.dart';
 
@@ -118,7 +119,15 @@ class SearchViewModel extends BaseViewModel {
       pets = null;
       loading(true);
 
-      var petRes = await _apiService.getPets();
+      double lat = 31.5204;
+      double lng = 74.3587;
+      try {
+        final pos = await CurrentLocation().getCurrentPosition().timeout(const Duration(seconds: 2));
+        lat = pos.latitude;
+        lng = pos.longitude;
+      } catch (_) {}
+
+      var petRes = await _apiService.getPets(lat: lat, lng: lng);
       await _globalService.getfavourites();
       final currentUserId = _globalService.getuser()?.userId;
       if (petRes.errorCode == "PA0004") {

@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../viewModel/questionnaire_view_model.dart';
+import '../../custom_widgets/app_back_button.dart';
 import '../../custom_widgets/custom_button.dart';
-import '../../custom_widgets/neumorphic_option_tile.dart';
+import '../../custom_widgets/pet_match_loader.dart';
 import '../../custom_widgets/questionnaire_progress_bar.dart';
 import '../../services/navigation_service.dart';
 import '../../helpers/locator.dart';
@@ -66,47 +67,35 @@ class _QuestionnaireBody extends StatefulWidget {
 class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
   bool isSaving = false;
 
+  static const Color espresso = Color(0xFF3D1C06);
+  static const Color deepBrown = Color(0xFF5D1F00);
+  static const Color warmAmber = Color(0xFFF7992C);
+  static const Color darkAmber = Color(0xFFE65100);
+  static const Color creamBg = Color(0xFFFFF8F2);
+  static const Color cardBorder = Color(0xFFEADBCE);
+  static const Color selectedBg = Color(0xFFFFF4EB);
+
   Future<void> _handleFinish(QuestionnaireViewModel vm) async {
     if (isSaving || vm.busy) return;
     setState(() => isSaving = true);
 
     try {
+      bool success = false;
       if (widget.email.isNotEmpty) {
-        final success = await vm.submitFinalProfile(
+        success = await vm.submitFinalProfile(
           email: widget.email,
           password: widget.password,
           phoneNumber: widget.phoneNumber,
           name: widget.name,
           location: widget.location,
         );
-
-        if (success && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Lifestyle preferences saved'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-          Navigator.pushReplacementNamed(context, Routes.home);
-        }
       } else {
-        final ok = await vm.submit();
-        if (ok && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Lifestyle preferences saved'),
-              duration: Duration(seconds: 2),
-            ),
-          );
-          if (Navigator.of(context).canPop()) {
-            Navigator.of(context).pop(true);
-          } else {
-            locator<NavigationService>().pushNamedAndRemoveUntil(
-              Routes.home,
-              args: TransitionType.fade,
-            );
-          }
-        }
+        success = await vm.submit();
+      }
+
+      if (success && mounted) {
+        final scores = vm.currentCalibratedScores;
+        await _showCalibratedProfileSheet(scores);
       }
     } catch (e) {
       if (mounted) {
@@ -124,621 +113,1048 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final vm = context.watch<QuestionnaireViewModel>();
-    final theme = Theme.of(context);
-
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (vm.currentStep > 0) {
-              vm.previousStep();
-            } else {
-              Navigator.pop(context);
-            }
-          },
-        ),
-        title: Text(
-          'Find your perfect pet',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
+  Future<void> _showCalibratedProfileSheet(Map<String, int> scores) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return Container(
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
-        ),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-          child: Column(
-            children: [
-              QuestionnaireProgressBar(
-                currentStep: vm.currentStep,
-                totalSteps: QuestionnaireViewModel.totalSteps,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Step ${vm.currentStep + 1} of ${QuestionnaireViewModel.totalSteps}',
-                style: theme.textTheme.bodySmall?.copyWith(color: Colors.grey),
-              ),
-              const SizedBox(height: 20),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 250),
-                  child: _buildStep(vm),
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 28),
+          child: SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 44,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD6C7BC),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              CustomButton(
-                text: vm.currentStep == (QuestionnaireViewModel.totalSteps - 1)
-                    ? 'Finish'
-                    : 'Next',
-                isLoading: isSaving || vm.busy,
-                backgroundcolor: const Color.fromARGB(255, 148, 40, 7),
-                fontcolor: Colors.white,
-                height: 48,
-                onTap: (isSaving || vm.busy)
-                    ? null
-                    : () async {
-                        if (vm.currentStep ==
-                            (QuestionnaireViewModel.totalSteps - 1)) {
-                          await _handleFinish(vm);
-                        } else {
-                          vm.nextStep();
-                        }
-                      },
-              ),
-              const SizedBox(height: 8),
-            ],
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: warmAmber.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        color: darkAmber,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Your 6-D Adopter Profile Calibrated',
+                            style: TextStyle(
+                              color: espresso,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Vector calibrated & safety guardrails enabled',
+                            style: TextStyle(
+                              color: Color(0xFF795548),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                _buildDimensionRow(
+                  icon: Icons.apartment_rounded,
+                  label: 'Living Space',
+                  score: scores['living_space'] ?? 50,
+                  description: 'Space capacity & yard fit',
+                ),
+                _buildDimensionRow(
+                  icon: Icons.directions_run_rounded,
+                  label: 'Activity & Exercise',
+                  score: scores['activity_level'] ?? 50,
+                  description: 'Daily energy matching',
+                ),
+                _buildDimensionRow(
+                  icon: Icons.schedule_rounded,
+                  label: 'Time Availability',
+                  score: scores['time_availability'] ?? 50,
+                  description: 'Presence & alone-time tolerance',
+                ),
+                _buildDimensionRow(
+                  icon: Icons.verified_user_rounded,
+                  label: 'Experience Level',
+                  score: scores['experience_level'] ?? 50,
+                  description: 'Handling comfort & readiness',
+                ),
+                _buildDimensionRow(
+                  icon: Icons.savings_rounded,
+                  label: 'Care & Grooming Budget',
+                  score: scores['care_budget'] ?? 50,
+                  description: 'Maintenance & medical readiness',
+                ),
+                _buildDimensionRow(
+                  icon: Icons.family_restroom_rounded,
+                  label: 'Household Safety & Fit',
+                  score: scores['household_fit'] ?? 50,
+                  description: 'Kid & other pet compatibility',
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: creamBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: cardBorder),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.shield_rounded, color: darkAmber, size: 20),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Hard Safety Guardrails Active: Young Kids (<10) and Pet compatibility veto protection is enabled.',
+                          style: TextStyle(
+                            color: deepBrown,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+                CustomButton(
+                  text: 'View Personalized Matches',
+                  backgroundcolor: deepBrown,
+                  fontcolor: Colors.white,
+                  height: 50,
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    if (widget.email.isNotEmpty) {
+                      Navigator.pushReplacementNamed(context, Routes.home);
+                    } else {
+                      if (Navigator.of(context).canPop()) {
+                        Navigator.of(context).pop(true);
+                      } else {
+                        locator<NavigationService>().pushNamedAndRemoveUntil(
+                          Routes.home,
+                          args: TransitionType.fade,
+                        );
+                      }
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
+        );
+      },
+    );
+  }
+
+  Widget _buildDimensionRow({
+    required IconData icon,
+    required String label,
+    required int score,
+    required String description,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5.5),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5EBE1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: deepBrown, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: espresso,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      '$score%',
+                      style: const TextStyle(
+                        color: darkAmber,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (score / 100.0).clamp(0.0, 1.0),
+                    minHeight: 5,
+                    backgroundColor: const Color(0xFFEADBCE),
+                    valueColor: const AlwaysStoppedAnimation<Color>(darkAmber),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildStep(QuestionnaireViewModel vm) {
+  @override
+  Widget build(BuildContext context) {
+    final vm = context.watch<QuestionnaireViewModel>();
+
+    return Scaffold(
+      backgroundColor: creamBg,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: AppBackButton(
+          onPressed: () {
+            if (vm.currentStep > 0) {
+              vm.previousStep();
+            } else {
+              if (Navigator.of(context).canPop()) {
+                Navigator.of(context).pop();
+              } else {
+                locator<NavigationService>().pushNamedAndRemoveUntil(
+                  Routes.home,
+                  args: TransitionType.slideLeft,
+                );
+              }
+            }
+          },
+        ),
+        centerTitle: true,
+        title: const Text(
+          'Compatibility Assessment',
+          style: TextStyle(
+            color: espresso,
+            fontSize: 17,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.2,
+          ),
+        ),
+      ),
+      body: SafeArea(
+        child: vm.busy && !isSaving
+            ? const Center(
+                child: PetMatchLoader(
+                  message: 'Loading saved lifestyle profile...',
+                ),
+              )
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        QuestionnaireProgressBar(
+                          currentStep: vm.currentStep,
+                          totalSteps: QuestionnaireViewModel.totalSteps,
+                          activeColor: darkAmber,
+                          inactiveColor: cardBorder,
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Step ${vm.currentStep + 1} of ${QuestionnaireViewModel.totalSteps}',
+                              style: const TextStyle(
+                                color: darkAmber,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
+                            Text(
+                              _getStepHeadline(vm.currentStep),
+                              style: const TextStyle(
+                                color: Color(0xFF795548),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, color: cardBorder),
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 250),
+                      child: isSaving
+                          ? const Center(
+                              child: PetMatchLoader(
+                                message: 'Calibrating 6-D Adopter Engine...',
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              key: ValueKey<int>(vm.currentStep),
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                              child: _buildCurrentStep(vm),
+                            ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      border: Border(top: BorderSide(color: cardBorder)),
+                    ),
+                    child: Row(
+                      children: [
+                        if (vm.currentStep > 0) ...[
+                          Expanded(
+                            flex: 2,
+                            child: OutlinedButton(
+                              onPressed: isSaving ? null : () => vm.previousStep(),
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(color: cardBorder, width: 1.4),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                              ),
+                              child: const Text(
+                                'Back',
+                                style: TextStyle(
+                                  color: deepBrown,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          flex: 3,
+                          child: CustomButton(
+                            text: vm.currentStep == (QuestionnaireViewModel.totalSteps - 1)
+                                ? 'Save & Calibrate Profile'
+                                : 'Next Step',
+                            isLoading: isSaving || vm.busy,
+                            backgroundcolor: deepBrown,
+                            fontcolor: Colors.white,
+                            height: 48,
+                            onTap: (isSaving || vm.busy)
+                                ? null
+                                : () async {
+                                    if (vm.currentStep ==
+                                        (QuestionnaireViewModel.totalSteps - 1)) {
+                                      await _handleFinish(vm);
+                                    } else {
+                                      vm.nextStep();
+                                    }
+                                  },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  String _getStepHeadline(int step) {
+    switch (step) {
+      case 0:
+        return 'Home & Safety';
+      case 1:
+        return 'Lifestyle & Schedule';
+      case 2:
+        return 'Experience & Pets';
+      default:
+        return '';
+    }
+  }
+
+  Widget _buildCurrentStep(QuestionnaireViewModel vm) {
     switch (vm.currentStep) {
       case 0:
-        return _Step1(key: const ValueKey('s1'), vm: vm);
+        return _buildStep1(vm);
       case 1:
-        return _Step2(key: const ValueKey('s2'), vm: vm);
+        return _buildStep2(vm);
       case 2:
-        return _Step3(key: const ValueKey('s3'), vm: vm);
-      case 3:
-        return _Step4(key: const ValueKey('s4'), vm: vm);
+        return _buildStep3(vm);
       default:
         return const SizedBox();
     }
   }
-}
 
-// ────────────────────────────── STEP 1 ──────────────────────────────
-class _Step1 extends StatelessWidget {
-  final QuestionnaireViewModel vm;
-  const _Step1({super.key, required this.vm});
-
-  @override
-  Widget build(BuildContext context) {
-    return _StepScaffold(
-      title: 'Your Lifestyle',
-      subtitle: 'Helps us match a pet to your daily rhythm.',
+  // ══════════════════════════════════════════════════════════════════════
+  // STEP 1: Home & Safety Environment
+  // ══════════════════════════════════════════════════════════════════════
+  Widget _buildStep1(QuestionnaireViewModel vm) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionLabel('Where do you live?'),
-        NeumorphicOptionTile(
-          label: 'Apartment',
-          icon: Icons.apartment,
+        _buildStepHeader(
+          title: 'Home & Safety Environment',
+          subtitle:
+              'Living space and household safety guardrails for kid and pet protection.',
+        ),
+        const SizedBox(height: 18),
+        _buildSectionTitle('1. Living Space', 'Accommodates pet size and yard requirements'),
+        _SelectableCard(
+          title: 'Apartment / Flat',
+          subtitle: 'Compact indoor space with patio or balcony',
+          icon: Icons.apartment_rounded,
           selected: vm.livingSpace == 'apartment',
           onTap: () {
             vm.livingSpace = 'apartment';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'House with small yard',
-          icon: Icons.home_outlined,
+        _SelectableCard(
+          title: 'House with Small Courtyard',
+          subtitle: 'Enclosed patio or cozy yard for daily fresh air',
+          icon: Icons.home_work_outlined,
           selected: vm.livingSpace == 'house_small_yard',
           onTap: () {
             vm.livingSpace = 'house_small_yard';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'House with large yard',
-          icon: Icons.house_siding,
+        _SelectableCard(
+          title: 'Large House with Open Yard',
+          subtitle: 'Spacious fenced lawn suited for high-energy pets',
+          icon: Icons.landscape_rounded,
           selected: vm.livingSpace == 'house_large_yard',
           onTap: () {
             vm.livingSpace = 'house_large_yard';
             vm.notifyListeners();
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('How active are you?'),
-        NeumorphicOptionTile(
-          label: 'Sedentary',
-          icon: Icons.weekend,
+        const SizedBox(height: 22),
+        _buildSectionTitle('2. Children at Home', 'Applies hard safety veto for child protection'),
+        _SelectableCard(
+          title: 'No Children',
+          subtitle: 'Adult-only or mature household',
+          icon: Icons.person_outline_rounded,
+          selected: vm.hasChildren == 'none',
+          onTap: () {
+            vm.hasChildren = 'none';
+            vm.notifyListeners();
+          },
+        ),
+        _SelectableCard(
+          title: 'Older Kids (10+)',
+          subtitle: 'Kids capable of gentle handling and boundaries',
+          icon: Icons.family_restroom_rounded,
+          selected: vm.hasChildren == 'teenagers',
+          onTap: () {
+            vm.hasChildren = 'teenagers';
+            vm.notifyListeners();
+          },
+        ),
+        _SelectableCard(
+          title: 'Young Kids / Toddlers (<10)',
+          subtitle: 'Hard Safety Veto: strictly excludes pets not good with young children',
+          icon: Icons.child_care_rounded,
+          isSafetyVetoBadge: true,
+          selected: vm.hasChildren == 'under_5',
+          onTap: () {
+            vm.hasChildren = 'under_5';
+            vm.notifyListeners();
+          },
+        ),
+        const SizedBox(height: 22),
+        _buildSectionTitle('3. Other Pets at Home', 'Applies social compatibility and prey-drive rules'),
+        _SelectableCard(
+          title: 'No Other Pets',
+          subtitle: 'Pet will be the sole animal companion',
+          icon: Icons.pets_outlined,
+          selected: vm.hasOtherPets == 'none',
+          onTap: () {
+            vm.hasOtherPets = 'none';
+            vm.notifyListeners();
+          },
+        ),
+        _SelectableCard(
+          title: 'Have Dogs',
+          subtitle: 'Safety Guardrail: verifies dog-friendly temperament',
+          icon: Icons.pets_rounded,
+          selected: vm.hasOtherPets == 'dogs',
+          onTap: () {
+            vm.hasOtherPets = 'dogs';
+            vm.notifyListeners();
+          },
+        ),
+        _SelectableCard(
+          title: 'Have Cats / Birds',
+          subtitle: 'Safety Guardrail: verifies low prey drive & feline tolerance',
+          icon: Icons.cruelty_free_outlined,
+          selected: vm.hasOtherPets == 'cats',
+          onTap: () {
+            vm.hasOtherPets = 'cats';
+            vm.notifyListeners();
+          },
+        ),
+      ],
+    );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  // STEP 2: Lifestyle, Time & Budget
+  // ══════════════════════════════════════════════════════════════════════
+  Widget _buildStep2(QuestionnaireViewModel vm) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildStepHeader(
+          title: 'Lifestyle, Time & Budget',
+          subtitle:
+              'Calibrates your daily activity rhythms, presence hours, and care capacity.',
+        ),
+        const SizedBox(height: 18),
+        _buildSectionTitle('4. Activity & Exercise Level', 'Matches dog walking and play enthusiasm'),
+        _SelectableCard(
+          title: 'Relaxed / Indoor Lounging',
+          subtitle: 'Prefers quiet downtime, short strolls, and calm companionship',
+          icon: Icons.weekend_rounded,
           selected: vm.activityLevel == 'sedentary',
           onTap: () {
             vm.activityLevel = 'sedentary';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'Moderate',
-          icon: Icons.directions_walk,
+        _SelectableCard(
+          title: 'Moderate Daily Walks',
+          subtitle: 'Enjoys 30-45 min daily walks, park trips, and interactive play',
+          icon: Icons.directions_walk_rounded,
           selected: vm.activityLevel == 'moderate',
           onTap: () {
             vm.activityLevel = 'moderate';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'Active',
-          icon: Icons.directions_run,
+        _SelectableCard(
+          title: 'High-Energy / Active Outdoors',
+          subtitle: 'Loves running, hiking, agility training, and outdoor adventures',
+          icon: Icons.directions_run_rounded,
           selected: vm.activityLevel == 'active',
           onTap: () {
             vm.activityLevel = 'active';
             vm.notifyListeners();
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Hours away from home daily: ${vm.hoursAwayPerDay}h'),
-        Slider(
-          value: vm.hoursAwayPerDay.toDouble(),
-          min: 0,
-          max: 16,
-          divisions: 16,
-          activeColor: const Color.fromARGB(255, 148, 40, 7),
-          label: '${vm.hoursAwayPerDay}h',
-          onChanged: (v) {
-            vm.hoursAwayPerDay = v.round();
+        const SizedBox(height: 22),
+        _buildSectionTitle('5. Daily Alone-Time Schedule', 'Evaluates pet independence and separation comfort'),
+        _SelectableCard(
+          title: 'Away 8+ Hours/Day',
+          subtitle: 'Standard full-day commute; best with independent, self-soothing pets',
+          icon: Icons.work_history_outlined,
+          selected: vm.hoursAwayPerDay >= 8,
+          onTap: () {
+            vm.hoursAwayPerDay = 8;
             vm.notifyListeners();
           },
         ),
-      ],
-    );
-  }
-}
-
-// ────────────────────────────── STEP 2 ──────────────────────────────
-class _Step2 extends StatelessWidget {
-  final QuestionnaireViewModel vm;
-  const _Step2({super.key, required this.vm});
-
-  @override
-  Widget build(BuildContext context) {
-    return _StepScaffold(
-      title: 'Your Household',
-      subtitle: 'We\'ll make sure the pet fits your family.',
-      children: [
-        _SectionLabel('Other pets at home?'),
-        _chips(
-          context,
-          ['none', 'cats', 'dogs', 'both'],
-          vm.hasOtherPets,
-          (v) {
-            vm.hasOtherPets = v;
+        _SelectableCard(
+          title: '4–6 Hours Alone',
+          subtitle: 'Part-time schedule or hybrid schedule with mid-day breaks',
+          icon: Icons.schedule_rounded,
+          selected: vm.hoursAwayPerDay == 5 || (vm.hoursAwayPerDay >= 4 && vm.hoursAwayPerDay <= 6),
+          onTap: () {
+            vm.hoursAwayPerDay = 5;
             vm.notifyListeners();
-          },
-          labels: {
-            'none': 'None',
-            'cats': 'Cats',
-            'dogs': 'Dogs',
-            'both': 'Both',
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Children at home?'),
-        _chips(
-          context,
-          ['none', 'under_5', '5_12', 'teenagers'],
-          vm.hasChildren,
-          (v) {
-            vm.hasChildren = v;
+        _SelectableCard(
+          title: 'Work from Home / Mostly Present',
+          subtitle: 'Regular presence throughout the day; ideal for higher-attention pets',
+          icon: Icons.home_rounded,
+          selected: vm.hoursAwayPerDay <= 3,
+          onTap: () {
+            vm.hoursAwayPerDay = 2;
             vm.notifyListeners();
-          },
-          labels: {
-            'none': 'None',
-            'under_5': 'Under 5',
-            '5_12': '5–12',
-            'teenagers': 'Teenagers',
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Allergies to pets?'),
-        _chips(
-          context,
-          ['none', 'mild', 'severe'],
-          vm.hasAllergies,
-          (v) {
-            vm.hasAllergies = v;
-            vm.notifyListeners();
-          },
-          labels: {
-            'none': 'None',
-            'mild': 'Mild',
-            'severe': 'Severe',
+        const SizedBox(height: 22),
+        _buildSectionTitle('6. Grooming & Care Budget', 'Financial and coat maintenance readiness'),
+        _SelectableCard(
+          title: 'Low Maintenance',
+          subtitle: 'Standard kibble, minimal coat brushing, and routine vaccinations',
+          icon: Icons.savings_outlined,
+          selected: vm.careBudgetTier == 'low',
+          onTap: () {
+            vm.careBudgetTier = 'low';
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Noise tolerance?'),
-        _chips(
-          context,
-          ['low', 'medium', 'high'],
-          vm.noiseTolerance,
-          (v) {
-            vm.noiseTolerance = v;
-            vm.notifyListeners();
+        _SelectableCard(
+          title: 'Moderate Grooming & Vet Care',
+          subtitle: 'Balanced budget for monthly grooming, quality food, and checkups',
+          icon: Icons.health_and_safety_outlined,
+          selected: vm.careBudgetTier == 'moderate',
+          onTap: () {
+            vm.careBudgetTier = 'moderate';
           },
-          labels: {
-            'low': 'Low',
-            'medium': 'Medium',
-            'high': 'High',
+        ),
+        _SelectableCard(
+          title: 'High Grooming / Medical Ready',
+          subtitle: 'Full readiness for specialized coat grooming and senior/medical care',
+          icon: Icons.medical_services_outlined,
+          selected: vm.careBudgetTier == 'high',
+          onTap: () {
+            vm.careBudgetTier = 'high';
           },
         ),
       ],
     );
   }
 
-  Widget _chips(
-    BuildContext context,
-    List<String> options,
-    String current,
-    Function(String) onSelect, {
-    required Map<String, String> labels,
-  }) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: options.map((o) {
-        final selected = current == o;
-        return ChoiceChip(
-          label: Text(labels[o] ?? o),
-          selected: selected,
-          onSelected: (_) => onSelect(o),
-          selectedColor: Colors.orange.shade100,
-          backgroundColor: const Color.fromARGB(255, 255, 247, 240),
-          side: BorderSide(
-            color: selected ? Colors.orange : Colors.transparent,
-            width: 1.5,
-          ),
-          labelStyle: TextStyle(
-            color: selected ? Colors.orange.shade900 : Colors.black87,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-// ────────────────────────────── STEP 3 ──────────────────────────────
-class _Step3 extends StatelessWidget {
-  final QuestionnaireViewModel vm;
-  const _Step3({super.key, required this.vm});
-
-  @override
-  Widget build(BuildContext context) {
-    return _StepScaffold(
-      title: 'Your Pet Preferences',
-      subtitle: 'Tell us what you\'re looking for.',
+  // ══════════════════════════════════════════════════════════════════════
+  // STEP 3: Experience & Pet Preferences
+  // ══════════════════════════════════════════════════════════════════════
+  Widget _buildStep3(QuestionnaireViewModel vm) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _SectionLabel('Preferred species'),
-        Row(
-          children: [
-            _SpeciesCard(
-              label: 'Dog',
-              emoji: '🐶',
-              selected: vm.preferredSpecies == 'dog',
-              onTap: () {
-                vm.preferredSpecies = 'dog';
-                if (vm.walkTimeMinutes == 0) vm.walkTimeMinutes = 30;
-                vm.notifyListeners();
-              },
-            ),
-            const SizedBox(width: 10),
-            _SpeciesCard(
-              label: 'Cat',
-              emoji: '🐱',
-              selected: vm.preferredSpecies == 'cat',
-              onTap: () {
-                vm.preferredSpecies = 'cat';
-                vm.walkTimeMinutes = 0;
-                vm.notifyListeners();
-              },
-            ),
-            const SizedBox(width: 10),
-            _SpeciesCard(
-              label: 'Any',
-              emoji: '🐾',
-              selected: vm.preferredSpecies == 'any',
-              onTap: () {
-                vm.preferredSpecies = 'any';
-                vm.notifyListeners();
-              },
-            ),
-          ],
+        _buildStepHeader(
+          title: 'Experience & Pet Preferences',
+          subtitle:
+              'Specify your pet ownership experience and preferred species/size.',
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Preferred size'),
-        _inlineChips(
-          context,
-          ['small', 'medium', 'large', 'any'],
-          vm.preferredSize,
-          (v) {
-            vm.preferredSize = v;
-            vm.notifyListeners();
-          },
-        ),
-        const SizedBox(height: 20),
-        _SectionLabel('Preferred energy'),
-        _inlineChips(
-          context,
-          ['calm', 'playful', 'high_energy', 'any'],
-          vm.preferredEnergy,
-          (v) {
-            vm.preferredEnergy = v;
-            vm.notifyListeners();
-          },
-        ),
-        const SizedBox(height: 20),
-        _SectionLabel('Grooming willingness'),
-        _inlineChips(
-          context,
-          ['low', 'moderate', 'high'],
-          vm.groomingWillingness,
-          (v) {
-            vm.groomingWillingness = v;
-            vm.notifyListeners();
-          },
-        ),
-        if (vm.showWalkTimeQuestion) ...[
-          const SizedBox(height: 24),
-          _SectionLabel('Daily walk time available: ${vm.walkTimeMinutes} min'),
-          Slider(
-            value: vm.walkTimeMinutes.toDouble().clamp(0, 180),
-            min: 0,
-            max: 180,
-            divisions: 12,
-            activeColor: const Color.fromARGB(255, 148, 40, 7),
-            label: '${vm.walkTimeMinutes} min',
-            onChanged: (v) {
-              vm.walkTimeMinutes = v.round();
-              vm.notifyListeners();
-            },
-          ),
-          Text(
-            'Cats don\'t need walks — this question is skipped for them.',
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _inlineChips(
-    BuildContext context,
-    List<String> options,
-    String current,
-    Function(String) onSelect,
-  ) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: options.map((o) {
-        final selected = current == o;
-        return ChoiceChip(
-          label: Text(o.replaceAll('_', ' ')),
-          selected: selected,
-          onSelected: (_) => onSelect(o),
-          selectedColor: Colors.orange.shade100,
-          backgroundColor: const Color.fromARGB(255, 255, 247, 240),
-          side: BorderSide(
-            color: selected ? Colors.orange : Colors.transparent,
-            width: 1.5,
-          ),
-          labelStyle: TextStyle(
-            color: selected ? Colors.orange.shade900 : Colors.black87,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-          ),
-        );
-      }).toList(),
-    );
-  }
-}
-
-// ────────────────────────────── STEP 4 ──────────────────────────────
-class _Step4 extends StatelessWidget {
-  final QuestionnaireViewModel vm;
-  const _Step4({super.key, required this.vm});
-
-  @override
-  Widget build(BuildContext context) {
-    return _StepScaffold(
-      title: 'Experience & Budget',
-      subtitle: 'Almost done — just two more.',
-      children: [
-        _SectionLabel('Your pet experience'),
-        NeumorphicOptionTile(
-          label: 'First-time owner',
-          icon: Icons.fiber_new,
+        const SizedBox(height: 18),
+        _buildSectionTitle('7. Pet Ownership Experience', 'Calibrates pet behavioral complexity'),
+        _SelectableCard(
+          title: 'First-Time Owner',
+          subtitle: 'Needs an easy-going, gentle pet with straightforward routines',
+          icon: Icons.school_outlined,
           selected: vm.petExperience == 'first_time',
           onTap: () {
             vm.petExperience = 'first_time';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'Some experience',
-          icon: Icons.pets,
+        _SelectableCard(
+          title: 'Had Pets Before',
+          subtitle: 'Familiar with feeding, basic training, and pet body language',
+          icon: Icons.favorite_border_rounded,
           selected: vm.petExperience == 'some',
           onTap: () {
             vm.petExperience = 'some';
             vm.notifyListeners();
           },
         ),
-        NeumorphicOptionTile(
-          label: 'Experienced',
-          icon: Icons.workspace_premium,
+        _SelectableCard(
+          title: 'Experienced Handler',
+          subtitle: 'Comfortable with strong breeds, behavioral training, or medical routines',
+          icon: Icons.verified_user_outlined,
           selected: vm.petExperience == 'experienced',
           onTap: () {
             vm.petExperience = 'experienced';
             vm.notifyListeners();
           },
         ),
-        const SizedBox(height: 20),
-        _SectionLabel('Monthly budget for pet care'),
+        const SizedBox(height: 22),
+        _buildSectionTitle('8. Preferred Species & Size', 'Filtered and weighted in matching engine'),
+        const Text(
+          'Species Preference',
+          style: TextStyle(
+            color: espresso,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
         Row(
-          children: ['low', 'medium', 'high'].map((o) {
-            final selected = vm.monthlyBudget == o;
-            return Expanded(
-              child: GestureDetector(
-                onTap: () {
-                  vm.monthlyBudget = o;
-                  vm.notifyListeners();
-                },
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    color: selected
-                        ? Colors.orange.shade100
-                        : const Color.fromARGB(255, 255, 247, 240),
-                    border: Border.all(
-                      color: selected ? Colors.orange : Colors.transparent,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      o[0].toUpperCase() + o.substring(1),
-                      style: TextStyle(
-                        color:
-                            selected ? Colors.orange.shade900 : Colors.black87,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
+          children: [
+            _buildCompactChip(
+              label: 'Any',
+              icon: Icons.all_inclusive_rounded,
+              selected: vm.preferredSpecies == 'any',
+              onTap: () {
+                vm.preferredSpecies = 'any';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Dog',
+              icon: Icons.pets_rounded,
+              selected: vm.preferredSpecies == 'dog',
+              onTap: () {
+                vm.preferredSpecies = 'dog';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Cat',
+              icon: Icons.cruelty_free_rounded,
+              selected: vm.preferredSpecies == 'cat',
+              onTap: () {
+                vm.preferredSpecies = 'cat';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Bird',
+              icon: Icons.flutter_dash_rounded,
+              selected: vm.preferredSpecies == 'bird',
+              onTap: () {
+                vm.preferredSpecies = 'bird';
+                vm.notifyListeners();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Size Preference',
+          style: TextStyle(
+            color: espresso,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _buildCompactChip(
+              label: 'Any',
+              icon: Icons.all_inclusive_rounded,
+              selected: vm.preferredSize == 'any',
+              onTap: () {
+                vm.preferredSize = 'any';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Small',
+              icon: Icons.crop_din_rounded,
+              selected: vm.preferredSize == 'small',
+              onTap: () {
+                vm.preferredSize = 'small';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Medium',
+              icon: Icons.crop_square_rounded,
+              selected: vm.preferredSize == 'medium',
+              onTap: () {
+                vm.preferredSize = 'medium';
+                vm.notifyListeners();
+              },
+            ),
+            const SizedBox(width: 8),
+            _buildCompactChip(
+              label: 'Large',
+              icon: Icons.crop_free_rounded,
+              selected: vm.preferredSize == 'large',
+              onTap: () {
+                vm.preferredSize = 'large';
+                vm.notifyListeners();
+              },
+            ),
+          ],
         ),
       ],
     );
   }
-}
 
-// ────────────────────────────── SHARED ──────────────────────────────
-class _StepScaffold extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final List<Widget> children;
+  Widget _buildStepHeader({required String title, required String subtitle}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: espresso,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          style: const TextStyle(
+            color: Color(0xFF795548),
+            fontSize: 13.5,
+            height: 1.35,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
 
-  const _StepScaffold({
-    required this.title,
-    required this.subtitle,
-    required this.children,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
+  Widget _buildSectionTitle(String title, String hint) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              color: espresso,
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+            ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 2),
           Text(
-            subtitle,
-            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+            hint,
+            style: const TextStyle(
+              color: Color(0xFF8D6E63),
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+            ),
           ),
-          const SizedBox(height: 20),
-          ...children,
-          const SizedBox(height: 20),
         ],
       ),
     );
   }
-}
 
-class _SectionLabel extends StatelessWidget {
-  final String text;
-  const _SectionLabel(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10, top: 4),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: Colors.black87,
+  Widget _buildCompactChip({
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+          decoration: BoxDecoration(
+            color: selected ? selectedBg : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? darkAmber : cardBorder,
+              width: selected ? 1.8 : 1.0,
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: darkAmber.withValues(alpha: 0.15),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                color: selected ? deepBrown : const Color(0xFF8D6E63),
+                size: 20,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: selected ? espresso : const Color(0xFF5D4037),
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-// ────────────────────── SPECIES CARD (emoji) ──────────────────────
-class _SpeciesCard extends StatelessWidget {
-  final String label;
-  final String emoji;
+class _SelectableCard extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
   final bool selected;
+  final bool isSafetyVetoBadge;
   final VoidCallback onTap;
 
-  const _SpeciesCard({
-    required this.label,
-    required this.emoji,
+  const _SelectableCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
     required this.selected,
+    this.isSafetyVetoBadge = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
+    const Color espresso = Color(0xFF3D1C06);
+    const Color deepBrown = Color(0xFF5D1F00);
+    const Color darkAmber = Color(0xFFE65100);
+    const Color cardBorder = Color(0xFFEADBCE);
+    const Color selectedBg = Color(0xFFFFF4EB);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
         onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 20),
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            color: selected
-                ? Colors.orange.shade100
-                : const Color.fromARGB(255, 255, 247, 240),
+            color: selected ? selectedBg : Colors.white,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: selected ? Colors.orange : Colors.transparent,
-              width: 2,
+              color: selected ? darkAmber : cardBorder,
+              width: selected ? 1.8 : 1.0,
             ),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black12,
-                blurRadius: 10,
-                offset: Offset(0, 4),
-              ),
-            ],
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: darkAmber.withValues(alpha: 0.12),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
           ),
-          child: Column(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 32)),
-              const SizedBox(height: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? Colors.orange.shade900 : Colors.black87,
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? darkAmber.withValues(alpha: 0.16)
+                      : const Color(0xFFF7EFE9),
+                  borderRadius: BorderRadius.circular(10),
                 ),
+                child: Icon(
+                  icon,
+                  color: selected ? deepBrown : const Color(0xFF8D6E63),
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            title,
+                            style: TextStyle(
+                              color: selected ? espresso : const Color(0xFF4A3428),
+                              fontSize: 14.5,
+                              fontWeight:
+                                  selected ? FontWeight.w800 : FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (isSafetyVetoBadge) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFECEB),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text(
+                              'SAFETY GUARD',
+                              style: TextStyle(
+                                color: Color(0xFFC62828),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        color: selected
+                            ? const Color(0xFF795548)
+                            : const Color(0xFF9E897C),
+                        fontSize: 12,
+                        height: 1.25,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? darkAmber : Colors.transparent,
+                  border: Border.all(
+                    color: selected ? darkAmber : const Color(0xFFD6C7BC),
+                    width: 1.6,
+                  ),
+                ),
+                child: selected
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 14,
+                      )
+                    : null,
               ),
             ],
           ),

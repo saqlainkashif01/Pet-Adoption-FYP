@@ -40,6 +40,7 @@ module.exports = {
           await connection.query(`INSERT INTO ${table} (${id},name,location,is_active) VALUES (?,?,'',1)`,[result.insertId,data.name]);
         } else if (isNgo) {
           await connection.query(`INSERT IGNORE INTO donors (donor_id,name,location,is_active) VALUES (?,?,'',1)`,[result.insertId,orgName || data.name]);
+          await connection.query(`INSERT IGNORE INTO adopters (adopter_id,name,location,is_active) VALUES (?,?,'',1)`,[result.insertId,orgName || data.name]);
         }
         await connection.commit();
         return result;

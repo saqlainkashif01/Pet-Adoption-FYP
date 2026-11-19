@@ -115,6 +115,12 @@ async function checkAndAutoCompleteAdoption(meetupId, connection = null) {
         "UPDATE pets SET status = 'Adopted', is_adopted = 1 WHERE pet_id = ?",
         [evalResult.meetup.pet_id]
       );
+      try {
+        const { scheduleAdoptionCheckups } = require('../../routes/welfareRoutes');
+        await scheduleAdoptionCheckups(meetupId, evalResult.meetup.pet_id, evalResult.meetup.adopter_id, conn);
+      } catch (err) {
+        // Non-blocking for welfare schedule hook
+      }
     }
     return { completed: true, newlyCompleted: true, ...evalResult };
   }

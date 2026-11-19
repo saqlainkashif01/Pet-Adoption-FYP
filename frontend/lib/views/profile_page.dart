@@ -5,6 +5,7 @@ import 'package:petadoption/helpers/identity_verification_helper.dart';
 import 'package:petadoption/helpers/local_image.dart';
 
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
 import 'package:petadoption/custom_widgets/loading_indicators.dart';
@@ -512,7 +513,8 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Widget _infoSectionWidget() {
-    final savedPets = context.watch<FavouriteViewmodel>().favourites ?? viewModel.favorites;
+    final savedPets =
+        context.watch<FavouriteViewmodel>().favourites ?? viewModel.favorites;
     return Consumer<ProfileViewModel>(
       builder: (_, viewModel, __) {
         User? user = viewModel.user;
@@ -558,7 +560,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ],
             ),
-            if (['donor', 'adopter']
+            if (['donor', 'adopter', 'ngo']
                 .contains(viewModel.userRole.toLowerCase())) ...[
               _buildActionCard(
                 icon: Icons.verified_user_outlined,
@@ -574,9 +576,41 @@ class _ProfilePageState extends State<ProfilePage> {
                 title: "Payment Requests",
                 onTap: viewModel.gotoPaymentInbox,
               ),
+              if (['donor', 'ngo']
+                  .contains(viewModel.userRole.toLowerCase())) ...[
+                _buildActionCard(
+                  icon: Icons.pets,
+                  title: "My Listed Pets",
+                  onTap: viewModel.gotoMyPets,
+                ),
+                _buildActionCard(
+                  icon: Icons.add_circle_outline,
+                  title: "Donate / Add Pet",
+                  onTap: viewModel.gotoAddPet,
+                ),
+              ],
+              if (['adopter', 'ngo'].contains(viewModel.userRole.toLowerCase()))
+                _buildActionCard(
+                  icon: Icons.health_and_safety_outlined,
+                  title: "Post-Adoption Check-Ins",
+                  status: "Milestones",
+                  statusColor: const Color(0xFFFF9B04),
+                  onTap: viewModel.gotoPostAdoptionCheckups,
+                ),
+              if (['donor', 'admin', 'ngo']
+                      .contains(viewModel.userRole.toLowerCase()) ||
+                  (user.orgName != null && user.orgName!.isNotEmpty))
+                _buildActionCard(
+                  icon: Icons.monitor_heart_outlined,
+                  title: "Post-Adoption Welfare Monitor",
+                  status: "Surveillance",
+                  statusColor: const Color(0xFF388E3C),
+                  onTap: viewModel.gotoWelfareMonitor,
+                ),
             ],
-            if (viewModel.userRole.toLowerCase() == "adopter" &&
-                savedPets != null && savedPets.isNotEmpty)
+            if (['adopter', 'ngo'].contains(viewModel.userRole.toLowerCase()) &&
+                savedPets != null &&
+                savedPets.isNotEmpty)
               _buildExpandableCard(
                 icon: Icons.favorite,
                 title: "Saved Pets (View Only)",
@@ -746,7 +780,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     _buildAdminVerification(meet),
                     if (meet.application != null)
                       _buildApplicationStatus(meet)
-                    else if (viewModel.userRole.toLowerCase() == 'adopter')
+                    else if (['adopter', 'ngo']
+                        .contains(viewModel.userRole.toLowerCase()))
                       _buildStatusChip(
                           label: 'Submit application',
                           description: 'Request a review instead of paying',
@@ -785,6 +820,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                     ] else if (viewModel.userRole.toLowerCase() == 'donor' ||
+                        viewModel.userRole.toLowerCase() == 'ngo' ||
                         viewModel.userRole.toLowerCase() == 'admin' ||
                         meet.donorId ==
                             locator<GlobalService>().getuser()?.userId ||
@@ -957,8 +993,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   lng != null &&
                   lng.isNotEmpty) {
                 return FutureBuilder<String>(
-                  future: CurrentLocation()
-                      .getAddressFromLatLngString(lat, lng),
+                  future:
+                      CurrentLocation().getAddressFromLatLngString(lat, lng),
                   builder: (context, snapshot) {
                     final data = snapshot.data?.trim();
                     if (data != null &&
@@ -967,8 +1003,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         !data.startsWith('Not Supported')) {
                       return _iconText(Icons.location_on, data);
                     }
-                    if (snapshot.connectionState ==
-                        ConnectionState.waiting) {
+                    if (snapshot.connectionState == ConnectionState.waiting) {
                       return _iconText(
                           Icons.location_on, 'Loading location...');
                     }
@@ -1025,7 +1060,8 @@ class _ProfilePageState extends State<ProfilePage> {
                           secureMeetup.approval?.toLowerCase() == "approved")
                       ? Colors.green.shade300
                       : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                              secureMeetup.approval?.toLowerCase() == "rejected")
+                              secureMeetup.approval?.toLowerCase() ==
+                                  "rejected")
                           ? Colors.red.shade300
                           : Colors.orange.shade300,
                   width: 1,
@@ -1039,7 +1075,8 @@ class _ProfilePageState extends State<ProfilePage> {
                             secureMeetup.approval?.toLowerCase() == "approved")
                         ? Icons.verified
                         : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                                secureMeetup.approval?.toLowerCase() == "rejected")
+                                secureMeetup.approval?.toLowerCase() ==
+                                    "rejected")
                             ? Icons.cancel
                             : Icons.hourglass_top_rounded,
                     size: 16,
@@ -1047,7 +1084,8 @@ class _ProfilePageState extends State<ProfilePage> {
                             secureMeetup.approval?.toLowerCase() == "approved")
                         ? Colors.green.shade800
                         : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                                secureMeetup.approval?.toLowerCase() == "rejected")
+                                secureMeetup.approval?.toLowerCase() ==
+                                    "rejected")
                             ? Colors.red.shade800
                             : Colors.orange.shade800,
                   ),
@@ -1058,10 +1096,13 @@ class _ProfilePageState extends State<ProfilePage> {
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
                       color: (secureMeetup.approval?.toLowerCase() == "valid" ||
-                              secureMeetup.approval?.toLowerCase() == "approved")
+                              secureMeetup.approval?.toLowerCase() ==
+                                  "approved")
                           ? Colors.green.shade800
-                          : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                                  secureMeetup.approval?.toLowerCase() == "rejected")
+                          : (secureMeetup.approval?.toLowerCase() ==
+                                      "invalid" ||
+                                  secureMeetup.approval?.toLowerCase() ==
+                                      "rejected")
                               ? Colors.red.shade800
                               : Colors.orange.shade800,
                     ),
@@ -1139,6 +1180,7 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
             if (secureMeetup.meetupId != null &&
                 (viewModel.userRole.toLowerCase() == 'donor' ||
+                    viewModel.userRole.toLowerCase() == 'ngo' ||
                     viewModel.userRole.toLowerCase() == 'admin')) ...[
               const SizedBox(height: 8),
               Center(
@@ -1313,11 +1355,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   bool _isPaymentVerified(Meetup meet) {
-    final status = (meet.verificationmeetup?.paymentStatus ??
-            meet.paymentStatus ??
-            "")
-        .trim()
-        .toLowerCase();
+    final status =
+        (meet.verificationmeetup?.paymentStatus ?? meet.paymentStatus ?? "")
+            .trim()
+            .toLowerCase();
     if (["paid", "approved", "verified"].contains(status)) {
       return true;
     }
@@ -1451,9 +1492,8 @@ class _ProfilePageState extends State<ProfilePage> {
     final isLive = pet.isLive ?? false;
     final isAdopted = pet.isAdoptedClean;
 
-    final Color statusColor = isApproved
-        ? Colors.green
-        : (isRejected ? Colors.red : Colors.orange);
+    final Color statusColor =
+        isApproved ? Colors.green : (isRejected ? Colors.red : Colors.orange);
 
     final String liveBadgeText;
     final Color liveBadgeColor;
@@ -1550,6 +1590,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                   ],
                 ),
+                if (pet.isShelterListing == true) ...[
+                  const SizedBox(height: 4),
+                  VerifiedShelterBadge(
+                    shelterName: pet.shelterName,
+                    compact: true,
+                  ),
+                ],
                 const SizedBox(height: 8),
 
                 // Approval + Live Status Badges
@@ -1713,8 +1760,8 @@ class _ProfilePageState extends State<ProfilePage> {
                           (statusColor ?? accentColor).withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: (statusColor ?? accentColor)
-                            .withValues(alpha: 0.3),
+                        color:
+                            (statusColor ?? accentColor).withValues(alpha: 0.3),
                         width: 1,
                       ),
                     ),
@@ -1770,7 +1817,8 @@ class _ProfilePageState extends State<ProfilePage> {
             unselectedWidgetColor: accentColor,
           ),
           child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+            tilePadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
             childrenPadding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             iconColor: accentColor,

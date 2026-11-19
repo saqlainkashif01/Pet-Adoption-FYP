@@ -69,7 +69,7 @@ class TestApi implements IAPIService {
   int messageReads = 0;
   final sent = <Map<String, dynamic>>[];
   @override
-  Future<ApiStatus> getPets() async => ApiStatus(errorCode: 'PA0004', data: [
+  Future<ApiStatus> getPets({double? lat, double? lng}) async => ApiStatus(errorCode: 'PA0004', data: [
         {
           'pet_id': '1',
           'name': 'Milo',

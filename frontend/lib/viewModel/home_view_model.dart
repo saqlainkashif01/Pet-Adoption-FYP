@@ -8,6 +8,7 @@ import 'package:petadoption/viewModel/base_view_model.dart';
 import 'package:petadoption/viewModel/startup_viewmodel.dart';
 import 'package:petadoption/views/modals/detail_modal.dart';
 
+import '../helpers/current_location.dart';
 import '../services/dialog_service.dart';
 import '../services/navigation_service.dart';
 import '../services/pref_service.dart';
@@ -41,6 +42,7 @@ class HomeViewModel extends BaseViewModel {
   bool get isSignedIn => _globalService.getuser()?.userId.isNotEmpty == true;
   String get userRole => (_globalService.getuser() == null ? "Guest" : _globalService.activeRole);
   bool get isDonor => userRole.toLowerCase() == 'donor';
+  bool get isNgo => (_globalService.getuser()?.isNgo == true) || userRole.toLowerCase() == 'ngo';
 
   Future<void> logout() async {
     await _startupViewModel.logout();
@@ -124,7 +126,14 @@ class HomeViewModel extends BaseViewModel {
         }
       } else {
         // Adopter Mode: show all available pets EXCLUDING currentUser.id's pets
-        var petRes = await _apiService.getPets();
+        double lat = 31.5204;
+        double lng = 74.3587;
+        try {
+          final pos = await CurrentLocation().getCurrentPosition().timeout(const Duration(seconds: 2));
+          lat = pos.latitude;
+          lng = pos.longitude;
+        } catch (_) {}
+        var petRes = await _apiService.getPets(lat: lat, lng: lng);
         await _globalService.getfavourites();
         if (petRes.errorCode == "PA0004") {
           pets = (petRes.data as List)
@@ -236,7 +245,7 @@ class HomeViewModel extends BaseViewModel {
     if (!isSignedIn || !loggedIn || token.isEmpty) {
       _navigationService.pushNamed(Routes.login,
           data: null, args: TransitionType.slideRight);
-    } else if (userRole == "Donor") {
+    } else if (userRole == "Donor" || isNgo) {
       final result = await _navigationService.pushNamed(Routes.petpage,
           data: null, args: TransitionType.slideRight);
       if (result != true) {

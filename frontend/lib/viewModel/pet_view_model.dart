@@ -970,8 +970,11 @@ class PetViewModel extends BaseViewModel {
   Future<PetSubmissionResult> addPet(
     String name,
     int age,
-    String description,
-  ) async {
+    String description, {
+    double? latitude,
+    double? longitude,
+    String? locationLabel,
+  }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
         success: false,
@@ -1033,6 +1036,9 @@ class PetViewModel extends BaseViewModel {
         recognitionToken: recognitionToken,
         imagePath: path,
         imageBytes: selectedPhotoBytes,
+        latitude: latitude,
+        longitude: longitude,
+        locationLabel: locationLabel,
       ));
 
       if (addpetRes.errorCode == "PA0004") {

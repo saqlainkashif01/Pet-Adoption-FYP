@@ -16,7 +16,10 @@ const petSchema = {
     rejection_reason: Joi.string().allow(null, "").optional(),
     is_live: Joi.boolean().default(false),
     care_profile: require('../../api/recommendation/profile').schema.allow(null).optional(),
-    recognition_token: Joi.string().allow("", null).max(4096).optional()
+    recognition_token: Joi.string().allow("", null).max(4096).optional(),
+    latitude: Joi.number().allow(null, "").optional(),
+    longitude: Joi.number().allow(null, "").optional(),
+    location_label: Joi.string().allow("", null).max(255).optional()
 }).or('animal_type', 'animal_id', 'type_id').unknown(true)};
 
 module.exports =  petSchema ;

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../helpers/locator.dart';
+import '../services/global_service.dart';
 import '../models/message.dart';
 import '../models/response_models/user_verification.dart';
 import '../services/api_service.dart';
@@ -41,6 +43,15 @@ class IdentityVerificationHelper {
 
   static Future<String> fetchUnifiedStatus(
       String userId, IAPIService apiService) async {
+    final user = locator.isRegistered<GlobalService>()
+        ? locator<GlobalService>().getuser()
+        : null;
+    if (user != null && user.userId == userId) {
+      final userStatus = normalizeStatus(user.verificationStatus);
+      if (userStatus == statusVerified) {
+        return statusVerified;
+      }
+    }
     try {
       final res = await apiService
           .getUserVerificationByUserId(UserVerification(userId: userId));
@@ -49,6 +60,9 @@ class IdentityVerificationHelper {
         return normalizeStatus(uv.verificationStatus);
       }
     } catch (_) {}
+    if (user != null && user.userId == userId && user.verificationStatus != null) {
+      return normalizeStatus(user.verificationStatus);
+    }
     return statusUnverified;
   }
 

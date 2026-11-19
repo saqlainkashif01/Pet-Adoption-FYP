@@ -49,11 +49,12 @@ class _HomeState extends State<Home> {
     final messageViewModel = context.watch<MessageViewModel>();
     final unreadMessages = messageViewModel.unreadCount;
     final isDonor = viewModel.isDonor;
+    final isNgo = viewModel.isNgo;
 
     final activeIcons = [
       Center(
         child: Icon(
-          isDonor ? Icons.pets : Icons.favorite,
+          (isDonor || isNgo) ? Icons.pets : Icons.favorite,
           color: Colors.white,
         ),
       ),
@@ -71,7 +72,7 @@ class _HomeState extends State<Home> {
     final inactiveIcons = [
       Center(
         child: Icon(
-          isDonor ? Icons.pets : Icons.favorite,
+          (isDonor || isNgo) ? Icons.pets : Icons.favorite,
           color: Colors.white,
         ),
       ),
@@ -99,7 +100,7 @@ class _HomeState extends State<Home> {
         circleWidth: 50,
         activeIndex: viewModel.tabIndex,
         onTap: (index) async {
-          if (isDonor && index == 1) {
+          if (isDonor && !isNgo && index == 1) {
             await showSwitchToAdopterPrompt(context);
             return;
           }
@@ -125,16 +126,133 @@ class _HomeState extends State<Home> {
         children: [
           isDonor
               ? const MyPetsPage()
-              : FavouritePage(
-                  onBack: goHome,
-                  onExplore: goHome,
-                ),
+              : (isNgo
+                  ? NgoHybridPetsPage(onExplore: () {
+                      viewModel.tabIndex = 1;
+                      pageController.jumpToPage(1);
+                    })
+                  : FavouritePage(
+                      onBack: goHome,
+                      onExplore: goHome,
+                    )),
           const SearchPage(),
           const HomePage(),
           MessageInfo(),
           ProfilePage(),
         ],
       ),
+    );
+  }
+}
+
+class NgoHybridPetsPage extends StatefulWidget {
+  final VoidCallback? onExplore;
+  const NgoHybridPetsPage({super.key, this.onExplore});
+
+  @override
+  State<NgoHybridPetsPage> createState() => _NgoHybridPetsPageState();
+}
+
+class _NgoHybridPetsPageState extends State<NgoHybridPetsPage> {
+  int _selectedTab = 0; // 0: My Shelter Pets, 1: Saved Favorites
+
+  @override
+  Widget build(BuildContext context) {
+    const espresso = Color(0xFF3D1B00);
+    const cream = Color(0xFFF7EEDD);
+
+    return Scaffold(
+      backgroundColor: const Color(0xfffbf9f6),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(60),
+        child: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: Color(0xFFEFE6DA), width: 1)),
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: cream,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedTab = 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _selectedTab == 0 ? espresso : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.pets,
+                              size: 16,
+                              color: _selectedTab == 0 ? Colors.white : espresso,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'My Shelter Pets',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedTab == 0 ? Colors.white : espresso,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedTab = 1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _selectedTab == 1 ? espresso : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.favorite,
+                              size: 16,
+                              color: _selectedTab == 1 ? Colors.white : espresso,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Saved Favorites',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedTab == 1 ? Colors.white : espresso,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: _selectedTab == 0
+          ? const MyPetsPage()
+          : FavouritePage(
+              onBack: () => setState(() => _selectedTab = 0),
+              onExplore: widget.onExplore,
+            ),
     );
   }
 }

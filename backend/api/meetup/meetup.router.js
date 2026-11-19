@@ -35,24 +35,30 @@ router.post('/',async (req,res) => {
     return failure(res, 400, 'Cannot request a meetup on your own pet listing');
   }
   const adopter = isAdmin(req) ? body.adopter_id : (isPetOwner && body.adopter_id != null ? body.adopter_id : req.user.id);
-  if (!isAdmin(req) && req.user.role === 'Donor' && !isPetOwner && body.adopter_id != null) return failure(res,403,'Choose your own listing');
+  if (!isAdmin(req) && ['donor', 'ngo'].includes(String(req.user.role).toLowerCase()) && !isPetOwner && body.adopter_id != null) return failure(res,403,'Choose your own listing');
   if (body.donor_id != null && String(body.donor_id) !== String(donor)) return failure(res,400,'Donor must own the pet');
   if (!isPetOwner && body.adopter_id != null && String(body.adopter_id) !== String(req.user.id)) return failure(res,403,'You cannot request a meetup for another adopter');
   if (!isAdmin(req) && (pet.is_approved !== 'Approved' || !pet.is_live)) return failure(res,400,'This pet is not available for meetups');
-  const [adopters] = await db.query("SELECT user_id FROM users WHERE user_id=? AND role IN ('Adopter','Donor')",[adopter]);
+  const [adopters] = await db.query("SELECT user_id FROM users WHERE user_id=? AND LOWER(role) IN ('adopter','donor','ngo')",[adopter]);
   if (!adopters.length || String(adopter) === String(donor)) return failure(res,400,'Choose a valid adopter');
   if (!await require('../preference/require-completed')(res, adopter)) return;
   if (pet.status !== 'available' || String(pet.status).toLowerCase() === 'adopted' || pet.is_adopted) {
     return failure(res, 409, 'This pet is already adopted and no longer available');
   }
   if (!isAdmin(req)) {
-    const isDonorScheduling = isPetOwner || String(donor) === String(req.user.id) || req.user.role === 'Donor';
+    const isDonorScheduling = isPetOwner || String(donor) === String(req.user.id) || ['donor', 'ngo'].includes(String(req.user.role).toLowerCase());
     if (isDonorScheduling) {
       const [donorVerifications] = await db.query(
         'SELECT verification_status FROM user_verifications WHERE user_id=? LIMIT 1',
         [donor]
       );
-      const donorStatus = (donorVerifications[0]?.verification_status || '').trim().toLowerCase();
+      let donorStatus = (donorVerifications[0]?.verification_status || '').trim().toLowerCase();
+      if (!['approved', 'verified', 'valid', 'done'].includes(donorStatus)) {
+        const [u] = await db.query('SELECT verification_status FROM users WHERE user_id=? LIMIT 1', [donor]);
+        if (u.length && u[0].verification_status) {
+          donorStatus = u[0].verification_status.trim().toLowerCase();
+        }
+      }
       const isDonorVerified = ['approved', 'verified', 'valid', 'done'].includes(donorStatus);
       if (!isDonorVerified) {
         return failure(res, 403, 'Donor identity must be verified before scheduling a meetup');
@@ -266,6 +272,12 @@ router.post(['/:meetup_id/complete', '/complete/:meetup_id', '/complete'], async
       "UPDATE pets SET status = 'Adopted', is_adopted = 1 WHERE pet_id = ?",
       [meetup.pet_id]
     );
+    try {
+      const { scheduleAdoptionCheckups } = require('../../routes/welfareRoutes');
+      await scheduleAdoptionCheckups(meetupId, meetup.pet_id, meetup.adopter_id);
+    } catch (err) {
+      // Non-blocking
+    }
   }
 
   const [updatedRows] = await db.query(meetupSelect + ' WHERE m.meetup_id=?', [meetupId]);

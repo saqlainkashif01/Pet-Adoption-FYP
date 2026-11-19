@@ -6,6 +6,9 @@ import '../views/admin_views/identity_admin.dart';
 import '../views/stray/stray_radar_screen.dart';
 import '../views/admin_views/stray_admin_monitor.dart';
 import '../views/admin_views/ngo_admin_view.dart';
+import '../views/my_pets_page.dart';
+import '../screens/welfare/post_adoption_checkup_screen.dart';
+import '../screens/welfare/welfare_monitor_screen.dart';
 import 'package:petadoption/models/health_info.dart';
 import 'package:petadoption/models/message.dart';
 import 'package:petadoption/models/hive_models/user.dart';
@@ -117,6 +120,9 @@ class Routes {
   static const String strayRadar = "strayRadar";
   static const String strayAdmin = "strayAdmin";
   static const String ngoAdmin = "ngoAdmin";
+  static const String postAdoptionCheckups = "postAdoptionCheckups";
+  static const String welfareMonitor = "welfareMonitor";
+  static const String myPetsPage = "myPetsPage";
 }
 
 class NavigationService {
@@ -707,6 +713,36 @@ class RouteManager {
             },
           );
         }
+      case Routes.postAdoptionCheckups:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const PostAdoptionCheckupScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.welfareMonitor:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const WelfareMonitorScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
       case Routes.petAdmin:
         {
           return PageRouteBuilder(
@@ -870,6 +906,21 @@ class RouteManager {
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
               return PetPage();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.myPetsPage:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const MyPetsPage();
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,

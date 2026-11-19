@@ -518,8 +518,11 @@ class PetAdminViewModel extends BaseViewModel {
     String name,
     int age,
     String description,
-    String? rejectionReason,
-  ) async {
+    String? rejectionReason, {
+    double? latitude,
+    double? longitude,
+    String? locationLabel,
+  }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
         success: false,
@@ -568,6 +571,9 @@ class PetAdminViewModel extends BaseViewModel {
         recognitionToken: recognitionToken,
         imagePath: path,
         imageBytes: selectedPhotoBytes,
+        latitude: latitude ?? pet!.latitude,
+        longitude: longitude ?? pet!.longitude,
+        locationLabel: locationLabel ?? pet!.locationLabel,
       ));
 
       if (updatePetrRes.errorCode == "PA0004") {

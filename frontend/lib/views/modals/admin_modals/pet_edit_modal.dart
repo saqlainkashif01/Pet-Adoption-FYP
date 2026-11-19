@@ -4,6 +4,7 @@ import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/colors.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/viewModel/admin_view_models/pet_admin_view_model.dart';
@@ -39,6 +40,9 @@ class _PetEditModalState extends State<PetEditModal> {
   late TextEditingController descriptionController;
   late TextEditingController animalTypeController;
   late TextEditingController rejectionReason;
+  double? _selectedLatitude;
+  double? _selectedLongitude;
+  String? _selectedLocationLabel;
 
   @override
   void initState() {
@@ -49,6 +53,10 @@ class _PetEditModalState extends State<PetEditModal> {
     // Set initial data to ViewModel
     viewModel.isApproved = widget.pet.isApproved ?? "Pending";
     viewModel.setPet(widget.pet);
+
+    _selectedLatitude = widget.pet.latitude;
+    _selectedLongitude = widget.pet.longitude;
+    _selectedLocationLabel = widget.pet.locationLabel ?? widget.pet.location;
 
     // Initialize controllers with pet data or ViewModel data
     nameController = TextEditingController(text: widget.pet.name ?? '');
@@ -363,6 +371,19 @@ class _PetEditModalState extends State<PetEditModal> {
             readOnly: true,
             icon: Icons.navigate_next_rounded,
           ),
+          if (viewModel.isEdit) ...[
+            const SizedBox(height: 8),
+            PetLocationPickerField(
+              initialLatitude: _selectedLatitude,
+              initialLongitude: _selectedLongitude,
+              initialLabel: _selectedLocationLabel,
+              onLocationChanged: (lat, lng, label) {
+                _selectedLatitude = lat;
+                _selectedLongitude = lng;
+                _selectedLocationLabel = label;
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -563,6 +584,9 @@ class _PetEditModalState extends State<PetEditModal> {
       parsedAge,
       descriptionController.text.trim(),
       rejectionReason.text.trim().isEmpty ? null : rejectionReason.text.trim(),
+      latitude: _selectedLatitude,
+      longitude: _selectedLongitude,
+      locationLabel: _selectedLocationLabel,
     );
 
     if (!mounted) return;

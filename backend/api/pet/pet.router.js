@@ -49,9 +49,9 @@ function parseMultipartFields(req, res, next) {
   return next();
 }
 const owns = (req, pet) => isAdmin(req) || String(pet.user_id || pet.donor_id) === String(req.user.id);
-const canListOrManage = (req) => isAdmin(req) || ['donor', 'adopter'].includes(String(req.user.role).toLowerCase());
+const canListOrManage = (req) => isAdmin(req) || ['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase());
 const canEdit = (req, pet) => isAdmin(req) ||
-  (['donor', 'adopter'].includes(String(req.user.role).toLowerCase()) && owns(req, pet));
+  (['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase()) && owns(req, pet));
 const visible = (req, pet) => owns(req, pet) || pet.is_approved === 'Approved';
 
 async function list(req, res, field, value) {
@@ -71,6 +71,8 @@ async function list(req, res, field, value) {
   return success(res, rows.map(row => pets.present(req, row)));
 }
 router.get(['/', '/list'], (req, res) => list(req, res));
+router.use('/recommended', require('../recommendation/recommendation.router'));
+router.get(['/my-pets', '/mine'], (req, res) => list(req, res, 'user_id', req.user.id));
 router.get('/user/:id', (req, res) => list(req, res, 'user_id', req.params.id));
 router.get('/animal/:id', (req, res) => list(req, res, 'type_id', req.params.id));
 router.get('/breed/:id', (req, res) => list(req, res, 'breed_id', req.params.id));
@@ -153,7 +155,13 @@ async function requireVerifiedDonor(req, res, next) {
     'SELECT verification_status FROM user_verifications WHERE user_id=? LIMIT 1',
     [req.user.id]
   );
-  const status = (rows[0]?.verification_status || '').trim().toLowerCase();
+  let status = (rows[0]?.verification_status || '').trim().toLowerCase();
+  if (!['approved', 'verified', 'valid', 'done'].includes(status)) {
+    const [uRows] = await db.query('SELECT verification_status FROM users WHERE user_id=? LIMIT 1', [req.user.id]);
+    if (uRows.length && uRows[0].verification_status) {
+      status = uRows[0].verification_status.trim().toLowerCase();
+    }
+  }
   if (['approved', 'verified', 'valid', 'done'].includes(status)) {
     return next();
   }
@@ -164,7 +172,7 @@ async function requireVerifiedDonor(req, res, next) {
 }
 
 router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, addPetValidation, async (req, res) => {
-  if (!canListOrManage(req)) return failure(res, 403, 'Only donors and adopters can list pets');
+  if (!canListOrManage(req)) return failure(res, 403, 'Only donors, animal shelters, and adopters can list pets');
   const body = req.body;
   const imageUrl = req.file
     ? `/uploads/${req.file.filename}`
@@ -195,22 +203,35 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   );
 
   const donorId = isAdmin(req) ? body.donor_id : req.user.id;
-  const [owners] = await db.query('SELECT user_id, name FROM users WHERE user_id=?', [donorId]);
+  const [owners] = await db.query('SELECT user_id, name, org_name, organization_name FROM users WHERE user_id=?', [donorId]);
   if (!owners.length) return failure(res, 400, 'Donor does not exist');
-  await db.query('INSERT IGNORE INTO donors (donor_id,name) VALUES (?,?)', [donorId, owners[0].name]);
+  const ownerDisplayName = owners[0].org_name || owners[0].organization_name || owners[0].name || 'Pet Owner';
+  await db.query('INSERT IGNORE INTO donors (donor_id,name) VALUES (?,?)', [donorId, ownerDisplayName]);
+  const lat = (body.latitude !== undefined && body.latitude !== null && body.latitude !== '' && !isNaN(Number(body.latitude))) ? Number(body.latitude) : null;
+  const lng = (body.longitude !== undefined && body.longitude !== null && body.longitude !== '' && !isNaN(Number(body.longitude))) ? Number(body.longitude) : null;
+  const locLabel = (body.location_label !== undefined && body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
+
   const [result] = await db.query(`INSERT INTO pets
-    (donor_id,user_id,name,type_id,breed_id,breed,age,gender,description,image_url,category,is_approved,is_live)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
-    body.age, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live]);
+    (donor_id,user_id,name,type_id,breed_id,breed,age,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
+    body.age, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live,
+    lat, lng, locLabel]);
   await db.query('UPDATE pets SET care_profile=?,recognition=? WHERE pet_id=?', [JSON.stringify(body.care_profile || {}), recognition ? JSON.stringify(recognition) : null, result.insertId]);
+  try {
+    const { extract1280FeatureVector } = require('../../routes/welfareRoutes');
+    const embedding = await extract1280FeatureVector(imageUrl, resolvedBreedName, body.name);
+    await db.query('UPDATE pets SET feature_embedding=? WHERE pet_id=?', [JSON.stringify(embedding), result.insertId]);
+  } catch (err) {
+    // Non-blocking embedding generation
+  }
   return success(res, pets.present(req, await pets.find(result.insertId)), 201);
 });
 async function update(req, res) {
   const id = req.params.id || req.body.pet_id;
   const pet = await pets.find(id);
   if (!pet) return failure(res, 404, 'Pet not found');
-  if (!canEdit(req, pet)) return failure(res, 403, 'Only donors can update their own listings');
-  const allowed = ['name','age','gender','description','breed_id','breed','type_id','category','image_url','status','is_live','care_profile','recognition'];
+  if (!canEdit(req, pet)) return failure(res, 403, 'Only donors and listing owners can update their own listings');
+  const allowed = ['name','age','gender','description','breed_id','breed','type_id','category','image_url','status','is_live','care_profile','recognition','latitude','longitude','location_label'];
   if (isAdmin(req)) allowed.push('is_approved', 'rejection_reason');
   const rawBody = req.body || {};
   const body = { ...rawBody };
@@ -301,6 +322,15 @@ async function update(req, res) {
   }
 
   if (body.is_approved && !['Pending','Approved','Rejected'].includes(body.is_approved)) return failure(res, 400, 'Invalid approval status');
+  if (body.latitude !== undefined) {
+    body.latitude = (body.latitude !== null && body.latitude !== '' && !isNaN(Number(body.latitude))) ? Number(body.latitude) : null;
+  }
+  if (body.longitude !== undefined) {
+    body.longitude = (body.longitude !== null && body.longitude !== '' && !isNaN(Number(body.longitude))) ? Number(body.longitude) : null;
+  }
+  if (body.location_label !== undefined) {
+    body.location_label = (body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
+  }
   const entries = allowed.filter(key => body[key] !== undefined).map(key => [key, body[key]]);
   if (!entries.length) return failure(res, 400, 'No listing changes supplied');
   if (!isAdmin(req) && entries.some(([key]) => !['status','is_live'].includes(key))) {
@@ -314,7 +344,7 @@ router.patch(['/', '/:id'], maybeUploadImage, parseMultipartFields, update);
 router.post('/upload-image/:id', requireVerifiedDonor, async (req, res, next) => {
   const pet = await pets.find(req.params.id);
   if (!pet) return failure(res, 404, 'Pet not found');
-  if (!canEdit(req, pet)) return failure(res, 403, 'Only donors can change their own listing images');
+  if (!canEdit(req, pet)) return failure(res, 403, 'Only listing owners can change their own listing images');
   next();
 }, upload.single('image'), async (req, res) => {
   if (!req.file) return failure(res, 400, 'Choose an image to upload');
@@ -328,7 +358,7 @@ router.post('/upload-image/:id', requireVerifiedDonor, async (req, res, next) =>
 router.delete('/:id', async (req, res) => {
   const pet = await pets.find(req.params.id);
   if (!pet) return failure(res, 404, 'Pet not found');
-  if (!canEdit(req, pet)) return failure(res, 403, 'Only donors can delete their own listings');
+  if (!canEdit(req, pet)) return failure(res, 403, 'Only listing owners can delete their own listings');
   const [meetups] = await db.query('SELECT meetup_id FROM MeetupRequest WHERE pet_id=? LIMIT 1', [req.params.id]);
   if (meetups.length) return failure(res, 409, 'This pet has meetup records; unpublish the listing instead');
   await db.query('DELETE FROM favorites WHERE pet_id=?', [req.params.id]);

@@ -53,7 +53,12 @@ class StrayViewModel extends BaseViewModel {
         .toList();
   }
 
-  int get activeCount => _reports.where((r) => r.isReported || r.isClaimed).length;
+  int get activeCount => _reports
+      .where((r) =>
+          (r.status.toLowerCase() == 'reported' ||
+              r.status.toLowerCase() == 'claimed') &&
+          r.status.toLowerCase() != 'rescued')
+      .length;
   int get criticalCount => _reports.where((r) => r.isCritical).length;
   int get claimedCount => _reports.where((r) => r.isClaimed).length;
   int get rescuedCount =>

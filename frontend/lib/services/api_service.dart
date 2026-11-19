@@ -224,8 +224,10 @@ class APIService implements IAPIService {
   // <============================ Pet Requests =======================>
 
   @override
-  Future<ApiStatus> getPets() async =>
-      _processResponse(await _httpService.getData('api/pet'));
+  Future<ApiStatus> getPets({double? lat, double? lng}) async {
+    final query = (lat != null && lng != null) ? '?lat=$lat&lng=$lng' : '';
+    return _processResponse(await _httpService.getData('api/pet$query'));
+  }
 
   @override
   Future<ApiStatus> getPetById(SinglePet pet) async =>
@@ -871,7 +873,7 @@ abstract class IAPIService {
   Future<ApiStatus> updateHealth(HealthInfoModel health);
   Future<ApiStatus> addHealthInfo(HealthInfoModel health);
   Future<ApiStatus> getHealthByPetId(SinglePet pet);
-  Future<ApiStatus> getPets();
+  Future<ApiStatus> getPets({double? lat, double? lng});
   Future<ApiStatus> getPetById(SinglePet pet);
   Future<ApiStatus> getPetsByAnimalId(PetResponse pet);
   Future<ApiStatus> getPetsByBreedId(PetResponse pet);

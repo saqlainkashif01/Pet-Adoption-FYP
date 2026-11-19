@@ -18,9 +18,9 @@ async function rowFor(req,res){
  return rows[0];
 }
 router.get('/recipients',async(req,res)=>{
- if(req.user.role!=='Donor')return failure(res,403,'Only donors select payment recipients');
- const [rows]=await db.query(`SELECT u.user_id,u.name FROM users u JOIN adopters a ON a.adopter_id=u.user_id
-  WHERE u.role='Adopter' AND a.is_active=1 AND EXISTS
+ if(!['donor', 'ngo'].includes(String(req.user.role).toLowerCase()))return failure(res,403,'Only donors and shelters select payment recipients');
+ const [rows]=await db.query(`SELECT u.user_id,u.name FROM users u LEFT JOIN adopters a ON a.adopter_id=u.user_id
+  WHERE (LOWER(u.role) IN ('adopter', 'ngo')) AND COALESCE(a.is_active, 1)=1 AND EXISTS
   (SELECT 1 FROM Message m WHERE m.sender_id=u.user_id AND m.receiver_id=?) ORDER BY u.name,u.user_id`,[req.user.id]);
  return success(res,rows);
 });
@@ -35,7 +35,7 @@ router.get('/',async(req,res)=>{
  return success(res,rows.map(row=>present(req,row)));
 });
 router.post('/',async(req,res)=>{
- if(req.user.role!=='Donor')return failure(res,403,'Only a donor can request payment for their own meetup');
+ if(!['donor', 'ngo'].includes(String(req.user.role).toLowerCase()))return failure(res,403,'Only a donor or shelter can request payment for their own meetup');
  const b=req.body;
  if(!Number.isSafeInteger(b.amount)||b.amount<1||b.amount>1000000)return failure(res,400,'Enter a whole PKR amount between 1 and 1,000,000');
  if(!['bank','jazzcash','easypaisa'].includes(b.method))return failure(res,400,'Select a supported transfer method');
@@ -53,8 +53,8 @@ router.post('/',async(req,res)=>{
    if(!m.is_accepted_by_donor){await connection.rollback();return failure(res,409,'Accept the meetup before requesting payment');}}
   const adopter=b.adopter_id??m?.adopter_id;
   if(m&&String(adopter)!==String(m.adopter_id)){await connection.rollback();return failure(res,400,'Selected adopter does not match this meetup');}
-  const [recipients]=await connection.query(`SELECT u.user_id FROM users u JOIN adopters a ON a.adopter_id=u.user_id
-   WHERE u.user_id=? AND u.role='Adopter' AND a.is_active=1 AND EXISTS
+  const [recipients]=await connection.query(`SELECT u.user_id FROM users u LEFT JOIN adopters a ON a.adopter_id=u.user_id
+   WHERE u.user_id=? AND (LOWER(u.role) IN ('adopter', 'ngo')) AND COALESCE(a.is_active, 1)=1 AND EXISTS
    (SELECT 1 FROM Message WHERE sender_id=u.user_id AND receiver_id=?)`,[adopter||null,req.user.id]);
   if(!recipients.length){await connection.rollback();return failure(res,403,'Select an adopter who has messaged you');}
   if(!m&&adopter){
@@ -76,7 +76,7 @@ router.post('/',async(req,res)=>{
 });
 router.post('/:id/receipt',async(req,res,next)=>{
  const row=await rowFor(req,res);if(!row)return;
- if(req.user.role!=='Adopter'||String(row.adopter_id)!==String(req.user.id))return failure(res,403,'Only this meetup adopter can submit payment evidence');
+ if((!['adopter', 'ngo'].includes(String(req.user.role).toLowerCase()))||String(row.adopter_id)!==String(req.user.id))return failure(res,403,'Only this meetup adopter can submit payment evidence');
  if(!['Requested','Rejected'].includes(row.status))return failure(res,409,'This payment is already submitted or verified');
  next();
 },upload.single('image'),async(req,res)=>{

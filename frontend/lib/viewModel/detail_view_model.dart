@@ -14,6 +14,7 @@ import '../models/request_models/delete_user.dart';
 import '../services/dialog_service.dart';
 import '../services/global_service.dart';
 import '../services/navigation_service.dart';
+import '../services/pet_discovery_service.dart';
 
 class DetailViewModel extends BaseViewModel {
   NavigationService get _navigationService => locator<NavigationService>();
@@ -26,7 +27,29 @@ class DetailViewModel extends BaseViewModel {
   bool isFavourite = false;
   User? user;
 
+  Map<String, dynamic>? matchData;
+  bool matchLoading = false;
+  bool questionnaireRequired = false;
+
   String get userRole => (_globalService.getuser() == null ? "Adopter" : _globalService.activeRole);
+  bool get isNgo => (_globalService.getuser()?.isNgo == true) || userRole.toLowerCase() == 'ngo';
+
+  Future<void> getCompatibility(String petId) async {
+    if (userRole.toLowerCase() != 'adopter' && !isNgo) return;
+    matchLoading = true;
+    notifyListeners();
+    try {
+      final res = await PetDiscoveryService.petMatch(petId);
+      questionnaireRequired = res['questionnaire_required'] == true;
+      matchData = res['match'] as Map<String, dynamic>?;
+    } catch (e) {
+      debugPrint("Compatibility error: $e");
+      matchData = null;
+    } finally {
+      matchLoading = false;
+      notifyListeners();
+    }
+  }
 
   void goBack() async {
     await _navigationService.pushNamedAndRemoveUntil(Routes.home,
@@ -58,6 +81,9 @@ class DetailViewModel extends BaseViewModel {
     this.pet = pet;
     isFavourite = isfavourite();
     getHealthInfo(pet.petId ?? "");
+    if (pet.petId != null) {
+      getCompatibility(pet.petId!);
+    }
     user = null;
     await getUser(pet.donorId);
   }
@@ -109,6 +135,9 @@ class DetailViewModel extends BaseViewModel {
         await _globalService.favouriteViewmodel.deleteFavourites(pet!.petId!);
       } else {
         await _globalService.favouriteViewmodel.addFavourites(pet!.petId!);
+      }
+      if (pet?.petId != null && (userRole.toLowerCase() == 'adopter' || isNgo)) {
+        getCompatibility(pet!.petId!);
       }
     } finally {
       isFavourite=isfavourite();

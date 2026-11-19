@@ -204,7 +204,18 @@ module.exports = {
       const params = [];
 
       if (!includeAll) {
-        sql += " WHERE status != 'Dismissed'";
+        let userEmail = '';
+        if (req.user?.id) {
+          const user = await getUserInfo(req.user.id);
+          userEmail = (user?.email || req.user?.email || '').trim().toLowerCase();
+        } else if (req.user?.email) {
+          userEmail = req.user.email.trim().toLowerCase();
+        }
+
+        // Return ONLY active alerts (Reported, Claimed) PLUS any 'Rescued' report claimed by current user
+        sql += " WHERE (status IN ('Reported', 'Claimed') OR (status = 'Rescued' AND LOWER(claimed_by_email) = ?))";
+        params.push(userEmail);
+
         if (statusFilter) {
           sql += ' AND status = ?';
           params.push(statusFilter);

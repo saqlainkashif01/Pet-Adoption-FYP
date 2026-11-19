@@ -1,6 +1,8 @@
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import '../../custom_widgets/breed_recognition_panel.dart';
 import '../../custom_widgets/pet_care_summary.dart';
+import '../../custom_widgets/pet_location_map_card.dart';
+import '../../custom_widgets/xai_compatibility_card.dart';
 import '../../helpers/locator.dart';
 import '../../services/global_service.dart';
 import '../../services/navigation_service.dart';
@@ -89,7 +91,7 @@ class DetailModal extends StatelessWidget {
                               final isSelfListing = pet.donorId != null &&
                                   pet.donorId == currentUserId;
                               final isDonor =
-                                  viewModel.userRole.toLowerCase() == 'donor';
+                                  viewModel.userRole.toLowerCase() == 'donor' && !viewModel.isNgo;
 
                               return Row(
                                 mainAxisAlignment:
@@ -249,21 +251,48 @@ class DetailModal extends StatelessWidget {
                   : SizedBox(),
             ],
           ),
+          if (pet.isShelterListing == true) ...[
+            SizedBox(height: screenHeight * 0.008),
+            VerifiedShelterBadge(
+              shelterName: pet.shelterName,
+            ),
+          ],
           SizedBox(height: screenHeight * 0.005),
           Row(
             children: [
               Icon(Icons.location_on,
                   color: const Color(0xFFF7992C), size: screenWidth * 0.045),
               SizedBox(width: screenWidth * 0.01),
-              Text(
-                pet.location ?? "Not Specified",
-                style: TextStyle(fontSize: screenHeight * 0.02),
+              Expanded(
+                child: Text(
+                  pet.locationLabel?.trim().isNotEmpty == true
+                      ? pet.locationLabel!
+                      : (pet.location?.trim().isNotEmpty == true
+                          ? pet.location!
+                          : "Not Specified"),
+                  style: TextStyle(fontSize: screenHeight * 0.02),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-              SizedBox(width: screenWidth * 0.015),
-              Text(
-                "(NearBy)",
-                style: TextStyle(fontSize: screenHeight * 0.02),
-              ),
+              if (pet.distanceKm != null) ...[
+                SizedBox(width: screenWidth * 0.015),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF7700).withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    "${pet.distanceKm!.toStringAsFixed(1)} km away",
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFFD35400),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           SizedBox(height: screenHeight * 0.02),
@@ -312,6 +341,19 @@ class DetailModal extends StatelessWidget {
 
           SizedBox(height: screenHeight * 0.03),
 
+          if (isAdopter)
+            XaiCompatibilityCard(
+              pet: pet,
+              matchData: viewModel.matchData,
+              isLoading: viewModel.matchLoading,
+              questionnaireRequired: viewModel.questionnaireRequired,
+              onRefresh: () {
+                if (pet.petId != null) {
+                  viewModel.getCompatibility(pet.petId!);
+                }
+              },
+            ),
+
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: const Text('Care & lifestyle'),
@@ -331,6 +373,15 @@ class DetailModal extends StatelessWidget {
               children: [BreedRecognitionPanel()],
             ),
           const SizedBox(height: 12),
+
+          // Pet Location & Distance Map Card
+          PetLocationMapCard(
+            latitude: pet.latitude,
+            longitude: pet.longitude,
+            locationLabel: pet.locationLabel ?? pet.location,
+            distanceKm: pet.distanceKm,
+          ),
+          const SizedBox(height: 16),
 
           // Owner Info Section
           Container(
@@ -417,7 +468,7 @@ class DetailModal extends StatelessWidget {
                   final isSelfListing =
                       pet.donorId != null && pet.donorId == currentUserId;
                   final isDonor =
-                      viewModel.userRole.toLowerCase() == 'donor';
+                      viewModel.userRole.toLowerCase() == 'donor' && !viewModel.isNgo;
                   final isAdopted = pet.isAdoptedClean ||
                       (pet.status ?? '').toLowerCase() == 'adopted' ||
                       pet.isAdopted == true;
@@ -550,7 +601,7 @@ class DetailModal extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          viewModel.userRole == "Donor"
+                          (viewModel.userRole == "Donor" && !viewModel.isNgo)
                               ? "Contact Owner"
                               : "Adopt Now",
                           style: TextStyle(

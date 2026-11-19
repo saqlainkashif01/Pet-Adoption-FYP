@@ -30,13 +30,19 @@ exports.savePreference = async (req, res) => {
 
     // req.user is set by your auth middleware
     const userId = req.user.id;
-    await preferenceService.savePreference(userId, value);
+    const saveResult = await preferenceService.savePreference(userId, value);
 
     return res.status(200).json({
       success: true,
       responseStatusCode: 200,
       errorCode: 'PA0004',
       message: 'Preferences saved successfully',
+      data: {
+        ...value,
+        vector: saveResult.vector,
+        lifestyle_profile: saveResult.lifestyleProfile,
+        scores: saveResult.lifestyleProfile?.scores,
+      },
     });
   } catch (err) {
     logger.error('[PREFERENCE] savePreference error', err);

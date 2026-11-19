@@ -161,3 +161,60 @@ class SwitchToAdopterBanner extends StatelessWidget {
     );
   }
 }
+
+class VerifiedShelterBadge extends StatelessWidget {
+  final String? shelterName;
+  final bool compact;
+
+  const VerifiedShelterBadge({
+    super.key,
+    this.shelterName,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (shelterName != null && shelterName!.trim().isNotEmpty)
+        ? shelterName!.trim()
+        : 'Shelter';
+
+    return Container(
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 6 : 10,
+        vertical: compact ? 2 : 4,
+      ),
+      decoration: BoxDecoration(
+        color: const Color(0xFF522501).withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
+        border: Border.all(
+          color: const Color(0xFF522501).withValues(alpha: 0.35),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.verified,
+            size: compact ? 12 : 15,
+            color: const Color(0xFF522501),
+          ),
+          SizedBox(width: compact ? 3 : 5),
+          Flexible(
+            child: Text(
+              'Verified Shelter \u2022 $name',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: compact ? 10 : 12,
+                fontWeight: FontWeight.bold,
+                color: const Color(0xFF522501),
+                letterSpacing: 0.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
