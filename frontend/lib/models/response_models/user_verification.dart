@@ -7,24 +7,34 @@ class UserVerification {
   final String? verificationId;
   final String? userId;
   final String? address;
+  final bool? isRescuer;
+  final String? organizationName;
 
   UserVerification({
     this.verificationId,
     this.userId,
     this.cnicPic,
-    this.cnicBackPic,this.verificationStatus,this.rejectionReason,
+    this.cnicBackPic,
+    this.verificationStatus,
+    this.rejectionReason,
     this.address,
     this.proofOfResidence,
+    this.isRescuer,
+    this.organizationName,
   });
 
   factory UserVerification.fromJson(Map<String, dynamic> json) {
     return UserVerification(
       verificationId: json['verification_id']?.toString(),
       userId: json['user_id']?.toString(),
-      cnicBackPic:json['cnic_back_pic'],verificationStatus:json['verification_status'],rejectionReason:json['rejection_reason'],
+      cnicBackPic: json['cnic_back_pic'],
+      verificationStatus: json['verification_status'],
+      rejectionReason: json['rejection_reason'],
       cnicPic: json['cnic_pic'],
       address: json['address'],
       proofOfResidence: json['proof_of_residence'],
+      isRescuer: json['is_rescuer'] == 1 || json['is_rescuer'] == true,
+      organizationName: json['organization_name']?.toString(),
     );
   }
 
@@ -37,6 +47,8 @@ class UserVerification {
     if (proofOfResidence != null) {
       data['proof_of_residence'] = proofOfResidence;
     }
+    if (isRescuer != null) data['is_rescuer'] = isRescuer;
+    if (organizationName != null) data['organization_name'] = organizationName;
 
     return data;
   }
@@ -46,9 +58,13 @@ class UserVerification {
       verificationId: other.verificationId ?? verificationId,
       userId: other.userId ?? userId,
       cnicPic: other.cnicPic ?? cnicPic,
-      cnicBackPic:other.cnicBackPic??cnicBackPic,verificationStatus:other.verificationStatus??verificationStatus,rejectionReason:other.rejectionReason??rejectionReason,
+      cnicBackPic: other.cnicBackPic ?? cnicBackPic,
+      verificationStatus: other.verificationStatus ?? verificationStatus,
+      rejectionReason: other.rejectionReason ?? rejectionReason,
       proofOfResidence: other.proofOfResidence ?? proofOfResidence,
       address: other.address ?? address,
+      isRescuer: other.isRescuer ?? isRescuer,
+      organizationName: other.organizationName ?? organizationName,
     );
   }
 }

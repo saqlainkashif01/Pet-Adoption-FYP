@@ -23,6 +23,7 @@ import 'package:petadoption/viewModel/authentication_view_model.dart';
 import 'package:petadoption/viewModel/home_view_model.dart';
 import 'package:petadoption/viewModel/message_view_model.dart';
 import 'package:petadoption/viewModel/questionnaire_view_model.dart';
+import 'package:petadoption/viewModel/stray_view_model.dart';
 import 'package:petadoption/viewModel/user_verification_view_model.dart';
 
 import '../viewModel/admin_view_models/adopter_admin_view_model.dart';
@@ -99,6 +100,7 @@ class LocatorInjector {
       locator.registerLazySingleton(() => ApplicationViewModel());
       locator.registerLazySingleton(() => UserVerificationViewModel());
       locator.registerLazySingleton(() => MeetupVerificationViewModel());
+      locator.registerLazySingleton(() => StrayViewModel());
 
       debugPrint("✅ All services registered successfully!");
     } catch (e) {

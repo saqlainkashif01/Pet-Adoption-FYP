@@ -109,6 +109,12 @@ const payments = require('./api/payment/payment.router');
 app.post('/api/payment/create-intent', require('./api/auth/token_validation').checkToken, payments.createIntent);
 app.use('/api/payments', payments.router);
 app.use('/api/transfer-payments', require('./api/payment/transfer.router'));
+app.use('/api/strays', require('./api/stray/stray.router'));
+app.use('/api/auth', require('./api/auth/auth.router'));
+app.use('/api/admin', require('./api/admin/admin.router'));
+
+// Initialize stray reporting table and schema additions on startup
+require('./api/stray/stray.setup').setupStrayReportsTable();
 
 app.get('/api/healthz', async (req, res) => {
   try {

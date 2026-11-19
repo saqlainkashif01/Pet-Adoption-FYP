@@ -29,6 +29,11 @@ class User extends IHiveBaseModel<User> {
   @HiveField(7)
   String? name;
 
+  String? verificationStatus;
+  String? orgName;
+  String? registrationNumber;
+  String? verificationDocUrl;
+
   User({
     required this.userId,
     this.email,
@@ -38,7 +43,16 @@ class User extends IHiveBaseModel<User> {
     this.deviceId,
     this.profileImage,
     this.name,
+    this.verificationStatus,
+    this.orgName,
+    this.registrationNumber,
+    this.verificationDocUrl,
   });
+
+  bool get isNgo => (role ?? '').trim().toLowerCase() == 'ngo';
+  bool get isAdmin => (role ?? '').trim().toLowerCase() == 'admin';
+  bool get isVerifiedShelter => isNgo && (verificationStatus ?? '').trim().toLowerCase() == 'verified';
+  bool get isPendingShelter => isNgo && (verificationStatus ?? '').trim().toLowerCase() == 'pending';
 
   factory User.fromJson(Map<String, dynamic> json) => User(
       userId: json["user_id"]?.toString() ?? "",
@@ -48,7 +62,11 @@ class User extends IHiveBaseModel<User> {
       role: json["role"],
       deviceId: json["device_id"],
       profileImage: json["profile_image"],
-      name: json["name"]);
+      name: json["name"],
+      verificationStatus: json["verification_status"]?.toString(),
+      orgName: json["org_name"]?.toString() ?? json["organization_name"]?.toString(),
+      registrationNumber: json["registration_number"]?.toString(),
+      verificationDocUrl: json["verification_doc_url"]?.toString());
 
   @override
   User fromJson(Map<String, dynamic> json) => User.fromJson(json);
@@ -63,5 +81,9 @@ class User extends IHiveBaseModel<User> {
         "device_id": deviceId,
         "profile_image": profileImage,
         "name": name,
+        if (verificationStatus != null) "verification_status": verificationStatus,
+        if (orgName != null) "org_name": orgName,
+        if (registrationNumber != null) "registration_number": registrationNumber,
+        if (verificationDocUrl != null) "verification_doc_url": verificationDocUrl,
       };
 }

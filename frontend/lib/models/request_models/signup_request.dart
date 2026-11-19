@@ -6,6 +6,9 @@ class SignupRequest {
   final String deviceId;
   final String name;
   final String? firebaseUid;
+  final String? orgName;
+  final String? registrationNumber;
+  final String? verificationDocUrl;
 
   SignupRequest({
     required this.email,
@@ -15,6 +18,9 @@ class SignupRequest {
     required this.deviceId,
     required this.name,
     this.firebaseUid,
+    this.orgName,
+    this.registrationNumber,
+    this.verificationDocUrl,
   });
 
   factory SignupRequest.fromJson(Map<String, dynamic> json) {
@@ -26,6 +32,9 @@ class SignupRequest {
       deviceId: json['device_id'],
       name: json['name'],
       firebaseUid: json['firebase_uid'],
+      orgName: json['org_name'],
+      registrationNumber: json['registration_number'],
+      verificationDocUrl: json['verification_doc_url'],
     );
   }
 
@@ -37,7 +46,10 @@ class SignupRequest {
       'password': password,
       'device_id': deviceId,
       'name': name,
-      'firebase_uid': firebaseUid,
+      if (firebaseUid != null) 'firebase_uid': firebaseUid,
+      if (orgName != null) 'org_name': orgName,
+      if (registrationNumber != null) 'registration_number': registrationNumber,
+      if (verificationDocUrl != null) 'verification_doc_url': verificationDocUrl,
     };
   }
 }

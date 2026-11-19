@@ -13,7 +13,8 @@ class AdminViewModel extends ChangeNotifier {
       'Config User',
       'Config Adopter',
       'Config Donor',
-      'Identity Verification'
+      'Identity Verification',
+      'NGO Approvals'
     ],
     1: ['Pet Management'],
     2: ['Secure Meetup'],
@@ -26,6 +27,8 @@ class AdminViewModel extends ChangeNotifier {
       'Meetup Verification',
     ],
     7: ['Payment Requests'],
+    8: ['Active Radar Alerts', 'Stray Management'],
+    9: ['NGO Approvals'],
   };
 
   final List<SelectionBox> boxes = [
@@ -47,9 +50,18 @@ class AdminViewModel extends ChangeNotifier {
         image: "assets/images/user_verif.png"),
     SelectionBox(
         id: 7, name: 'Payments', image: 'assets/images/application.png'),
+    SelectionBox(
+        id: 8, name: 'Stray Monitor', image: 'assets/images/meetup.png'),
+    SelectionBox(
+        id: 9, name: 'NGO Approvals', image: 'assets/images/user_verif.png'),
   ];
 
-  void toggleBox(int id) {
+  void toggleBox(int id) async {
+    if (id == 9) {
+      await _navigationService.pushNamed(Routes.ngoAdmin,
+          data: null, args: TransitionType.slideRight);
+      return;
+    }
     if (expandedBoxId == id) {
       expandedBoxId = null; // collapse
     } else {
@@ -61,6 +73,20 @@ class AdminViewModel extends ChangeNotifier {
   void gotoApplicationPage() {}
   void onSubItemTapped(String title) async {
     switch (title.toLowerCase()) {
+      case 'ngo approvals':
+      case 'shelter approvals':
+      case 'shelter & ngo approvals':
+        await _navigationService.pushNamed(Routes.ngoAdmin,
+            data: null, args: TransitionType.slideRight);
+        break;
+      case 'stray monitor':
+      case 'active radar alerts':
+      case 'stray management':
+        {
+          await _navigationService.pushNamed(Routes.strayAdmin,
+              data: null, args: TransitionType.slideRight);
+        }
+        break;
       case 'payment requests':
         await _navigationService.pushNamed(Routes.transferPayments,
             data: null, args: TransitionType.slideRight);

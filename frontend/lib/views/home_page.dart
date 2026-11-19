@@ -7,7 +7,9 @@ import 'package:petadoption/custom_widgets/lifestyle_recommendations.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/services/global_service.dart';
+import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/viewModel/home_view_model.dart';
+import 'package:petadoption/viewModel/stray_view_model.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -18,19 +20,28 @@ class HomePage extends StatelessWidget {
     final isDonor = vm.userRole.toLowerCase() == 'donor';
 
     return StatefulWrapper(
-      onInit: vm.getPets,
+      onInit: () {
+        vm.getPets();
+        context.read<StrayViewModel>().fetchStrays();
+      },
       onDispose: () {},
       child: Scaffold(
         backgroundColor: Colors.white,
         body: RefreshIndicator(
-          onRefresh: vm.getPets,
+          onRefresh: () async {
+            await Future.wait([
+              vm.getPets(),
+              context.read<StrayViewModel>().fetchStrays(),
+            ]);
+          },
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildHeroWithCategoryCard(context, vm, isDonor),
-                const SizedBox(height: 52),
+                const SizedBox(height: 48),
+                _buildStrayRadarActionCard(context),
                 if (!vm.isSignedIn)
                   _buildSignInPrompt(vm),
                 if (vm.isSignedIn && vm.userRole.toLowerCase() == 'adopter')
@@ -39,6 +50,107 @@ class HomePage extends StatelessWidget {
                 const SizedBox(height: 24),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStrayRadarActionCard(BuildContext context) {
+    final strayVm = context.watch<StrayViewModel>();
+    final count = strayVm.activeCount;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+      child: InkWell(
+        onTap: () {
+          locator<NavigationService>().pushNamed(Routes.strayRadar,
+              data: null, args: TransitionType.slideRight);
+        },
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF3D1B00), Color(0xFFFF7700)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black26,
+                blurRadius: 6,
+                offset: Offset(0, 3),
+              ),
+            ],
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.radar_rounded,
+                  color: Colors.white,
+                  size: 26,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Text(
+                          'Stray Rescue Radar',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade600,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            '$count Active',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    const Text(
+                      'Report strays, dispatch rescue triage & claim custody.',
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.arrow_forward_ios_rounded,
+                color: Colors.white,
+                size: 16,
+              ),
+            ],
           ),
         ),
       ),

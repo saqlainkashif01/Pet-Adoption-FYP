@@ -3,7 +3,7 @@ const db=require('../../config/database').promise();
 const {success,failure,isAdmin,normalizeMedia}=require('../common/response');
 router.use(require('../auth/token_validation').checkToken);
 router.use((req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
-const select=`SELECT v.*,u.name AS user_name,u.role AS user_role FROM user_verifications v JOIN users u ON u.user_id=v.user_id`;
+const select=`SELECT v.*,u.name AS user_name,u.role AS user_role,u.is_rescuer,u.organization_name FROM user_verifications v JOIN users u ON u.user_id=v.user_id`;
 const owns=(req,row)=>isAdmin(req)||String(row.user_id)===String(req.user.id);
 router.get('/',async(req,res)=>{const [rows]=await db.query(select+(isAdmin(req)?'':' WHERE v.user_id=?'),isAdmin(req)?[]:[req.user.id]);return success(res,normalizeMedia(req,rows));});
 router.get('/user/:id',async(req,res)=>{
@@ -28,6 +28,11 @@ router.get('/:id',async(req,res)=>{const [rows]=await db.query(select+' WHERE v.
 router.post('/',async(req,res)=>{
  const address=typeof req.body.address==='string'?req.body.address.trim():'';
  if(address.length<5||address.length>500)return failure(res,400,'Enter your address (5–500 characters)');
+ if (req.body.is_rescuer != null || req.body.organization_name != null) {
+   const isRescuer = Boolean(req.body.is_rescuer);
+   const orgName = req.body.organization_name ? String(req.body.organization_name).trim() : null;
+   await db.query('UPDATE users SET is_rescuer=?, organization_name=? WHERE user_id=?', [isRescuer, orgName, req.user.id]);
+ }
  await db.query(`INSERT INTO user_verifications (user_id,address,verification_status) VALUES (?,?,'Pending')
  ON DUPLICATE KEY UPDATE address=VALUES(address),verification_status='Pending',rejection_reason=NULL`,[req.user.id,address]);
  const [rows]=await db.query(select+' WHERE v.user_id=?',[req.user.id]);

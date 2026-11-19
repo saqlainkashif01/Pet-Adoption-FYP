@@ -2,12 +2,14 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/request_models/signup_request.dart';
 import 'package:petadoption/models/request_models/userinforequest.dart';
 import 'package:petadoption/services/api_service.dart';
 import 'package:petadoption/services/dialog_service.dart';
 import 'package:petadoption/services/global_service.dart';
+import 'package:petadoption/services/http_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/services/pref_service.dart';
 import 'package:petadoption/viewModel/base_view_model.dart';
@@ -20,6 +22,7 @@ import '../services/db_service.dart';
 class SignupViewModel extends BaseViewModel {
   PrefService get _prefService => locator<PrefService>();
   IAPIService get _apiService => locator<IAPIService>();
+  HttpService get _httpService => locator<HttpService>();
   NavigationService get _navigationService => locator<NavigationService>();
   GlobalService get _globalService => locator<GlobalService>();
   IDialogService get _dialogService => locator<IDialogService>();
@@ -30,6 +33,49 @@ class SignupViewModel extends BaseViewModel {
   // 🚀 Added explicit busy state tracking for the CustomButton loader
   bool _isBusy = false;
   bool get isBusy => _isBusy;
+
+  // NGO / Animal Shelter Registration toggle & state
+  bool _isNgo = false;
+  bool get isNgo => _isNgo;
+
+  void setIsNgo(bool value) {
+    _isNgo = value;
+    if (_isNgo) {
+      role = 'ngo';
+    } else {
+      role = 'Adopter';
+    }
+    notifyListeners();
+  }
+
+  String? certificatePath;
+  Uint8List? certificateBytes;
+  String? certificateFileName;
+
+  Future<void> pickCertificate() async {
+    try {
+      final picker = ImagePicker();
+      final photo = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      if (photo != null) {
+        certificatePath = photo.path;
+        certificateBytes = await photo.readAsBytes();
+        certificateFileName = photo.name;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint("Failed to pick certificate: $e");
+    }
+  }
+
+  void clearCertificate() {
+    certificatePath = null;
+    certificateBytes = null;
+    certificateFileName = null;
+    notifyListeners();
+  }
 
   void setShowPassword() {
     showPassword = !showPassword;
@@ -73,7 +119,9 @@ class SignupViewModel extends BaseViewModel {
   // ==========================================
   Future<bool> Signup(
       String email, String password, String phoneNumber, String name,
-      {bool fromQuestionnaire = false}) async {
+      {bool fromQuestionnaire = false,
+      String? orgName,
+      String? registrationNumber}) async {
     if (_isBusy) return false;
     email = email.trim().toLowerCase();
     phoneNumber = phoneNumber.trim();
@@ -86,6 +134,22 @@ class SignupViewModel extends BaseViewModel {
       _dialogService.showBeautifulToast('Name must be at least 3 characters');
       return false;
     }
+
+    if (_isNgo) {
+      if (orgName == null || orgName.trim().isEmpty) {
+        _dialogService.showBeautifulToast('Please enter the shelter or NGO name');
+        return false;
+      }
+      if (registrationNumber == null || registrationNumber.trim().isEmpty) {
+        _dialogService.showBeautifulToast('Please enter the registration number');
+        return false;
+      }
+      if (certificatePath == null && certificateBytes == null) {
+        _dialogService.showBeautifulToast('Please upload the shelter registration certificate photo');
+        return false;
+      }
+    }
+
     String? emailError = validateEmail(email);
     String? passError = validatePassword(password);
     String? phoneError = validatePhone(phoneNumber);
@@ -128,23 +192,61 @@ class SignupViewModel extends BaseViewModel {
       String? firebaseUid = userCredential.user?.uid;
       debugPrint("✅ Firebase Auth Success. UID: $firebaseUid");
 
+      // --- Optional Certificate Upload for Shelter ---
+      String? docUrl;
+      if (_isNgo && (certificatePath != null || certificateBytes != null)) {
+        try {
+          final streamed = await _httpService.sendMultipartWithImage(
+            'POST',
+            'api/auth/upload-doc',
+            {},
+            filePath: certificatePath,
+            bytes: certificateBytes,
+            fieldName: 'certificate',
+          );
+          final resStr = await streamed.stream.bytesToString();
+          final resJson = json.decode(resStr);
+          if (resJson['success'] == true && resJson['data'] != null) {
+            docUrl = resJson['data']['url']?.toString();
+          }
+        } catch (e) {
+          debugPrint("Certificate upload warning: $e");
+        }
+      }
+
       // --- 2. BACKEND DATABASE SIGNUP ---
       await _globalService.init();
       setEmail(email);
       setPassword(password);
 
+      final effectiveRole = _isNgo ? 'ngo' : role;
       var signupRes = await _apiService.signUp(SignupRequest(
         email: email,
         password: password,
         phoneNumber: phoneNumber,
-        role: role,
-        deviceId: generateUniqueId(role),
+        role: effectiveRole,
+        deviceId: generateUniqueId(effectiveRole),
         name: name,
         firebaseUid: firebaseUid,
+        orgName: _isNgo ? orgName?.trim() : null,
+        registrationNumber: _isNgo ? registrationNumber?.trim() : null,
+        verificationDocUrl: _isNgo ? docUrl : null,
       ));
 
       // Account creation and login
       if (signupRes.errorCode == "PA0004" || signupRes.statusCode == 409) {
+        if (_isNgo) {
+          clearCertificate();
+          _dialogService.showBeautifulToast(
+            signupRes.statusCode == 409
+                ? "This shelter account is already registered. Please sign in."
+                : "Shelter registration submitted! Your account is pending Admin verification.",
+          );
+          _navigationService.pushNamedAndRemoveUntil(Routes.login,
+              args: TransitionType.fade);
+          return true;
+        }
+
         var loginRes = await _apiService.login(LoginRequest(
           email: email,
           password: password,

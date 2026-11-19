@@ -1,0 +1,535 @@
+const fs = require('fs');
+const path = require('path');
+const db = require('../../config/database').promise();
+const { success, failure, isAdmin, normalizeMedia } = require('../common/response');
+const inference = require('../recognition/inference');
+
+// Haversine formula to compute distance in km
+function haversineDistanceKm(lat1, lon1, lat2, lon2) {
+  const toRad = (x) => (x * Math.PI) / 180;
+  const R = 6371; // Earth radius in km
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Number((R * c).toFixed(2));
+}
+
+// Helper to get user email and name
+async function getUserInfo(userId) {
+  const [users] = await db.query(
+    'SELECT user_id, name, email, role, is_rescuer, organization_name, org_name, verification_status FROM users WHERE user_id=? LIMIT 1',
+    [userId]
+  );
+  return users[0] || null;
+}
+
+// Helper to check verified rescuer/shelter status
+async function isVerifiedRescuer(req) {
+  if (isAdmin(req)) return true;
+  const user = await getUserInfo(req.user.id);
+  if (!user) return false;
+
+  const [verifications] = await db.query(
+    'SELECT verification_status FROM user_verifications WHERE user_id=? LIMIT 1',
+    [req.user.id]
+  );
+  const vStatus = (verifications[0]?.verification_status || '').trim().toLowerCase();
+  const isVerified = ['approved', 'verified', 'valid', 'done'].includes(vStatus);
+
+  const isRescuerRole =
+    Boolean(user.is_rescuer) ||
+    Boolean(user.organization_name && user.organization_name.trim().length > 0) ||
+    user.role === 'Admin';
+
+  return isVerified && isRescuerRole;
+}
+
+module.exports = {
+  // 1. Report a Stray (POST /api/strays)
+  createReport: async (req, res) => {
+    try {
+      const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+      const reporter_email = user.email || req.user.email || '';
+
+      let photo_url = req.body.photo_url || '';
+      let imageBuffer = null;
+
+      if (req.file) {
+        photo_url = `/uploads/${req.file.filename}`;
+        if (req.file.buffer) {
+          imageBuffer = req.file.buffer;
+        } else if (req.file.path && fs.existsSync(req.file.path)) {
+          imageBuffer = fs.readFileSync(req.file.path);
+        }
+      } else if (photo_url && photo_url.startsWith('/uploads/')) {
+        const filePath = path.join(__dirname, '../../uploads', path.basename(photo_url));
+        if (fs.existsSync(filePath)) {
+          imageBuffer = fs.readFileSync(filePath);
+        }
+      }
+
+      let species = (req.body.species || '').trim();
+      let detected_breed = (req.body.detected_breed || '').trim() || null;
+
+      // Validate animal photo with AI classifier if image buffer is available
+      if (imageBuffer) {
+        try {
+          const aiResult = await inference.recognize(imageBuffer);
+          const isAnimal =
+            Boolean(aiResult.species) ||
+            (Array.isArray(aiResult.candidates) && aiResult.candidates.length > 0);
+
+          if (!isAnimal) {
+            return failure(res, 400, 'Image is not recognized as a valid animal. Please upload a clear photo of the stray animal.');
+          }
+
+          if (!species && aiResult.species) {
+            species = aiResult.species.charAt(0).toUpperCase() + aiResult.species.slice(1);
+          }
+          if (!detected_breed && aiResult.candidates && aiResult.candidates.length > 0) {
+            detected_breed = aiResult.candidates[0].label;
+          }
+        } catch (err) {
+          console.warn('AI recognition check warning in createReport:', err.message);
+          // If recognition model throws, allow proceeding if species was explicitly provided
+        }
+      }
+
+      if (!species) {
+        return failure(res, 400, 'Species is required (e.g., Dog, Cat, Bird)');
+      }
+
+      const rawSeverity = req.body.condition_severity;
+      const validSeverities = ['Critical', 'Injured', 'Needs Shelter'];
+      const condition_severity = validSeverities.includes(rawSeverity) ? rawSeverity : 'Injured';
+
+      const latitude = Number(req.body.latitude);
+      const longitude = Number(req.body.longitude);
+      if (isNaN(latitude) || isNaN(longitude)) {
+        return failure(res, 400, 'Valid latitude and longitude coordinates are required');
+      }
+
+      const description = req.body.description || '';
+      const location_label = req.body.location_label || '';
+
+      // Haversine Spatial Deduplication:
+      // Find active reports (Reported or Claimed) of the same species
+      const [activeReports] = await db.query(
+        "SELECT * FROM stray_reports WHERE LOWER(species)=LOWER(?) AND status IN ('Reported', 'Claimed')",
+        [species]
+      );
+
+      let matchedReport = null;
+      for (const report of activeReports) {
+        const distance = haversineDistanceKm(latitude, longitude, report.latitude, report.longitude);
+        if (distance <= 0.25) { // 250 meters
+          matchedReport = report;
+          break;
+        }
+      }
+
+      if (matchedReport) {
+        // Increment report_count and escalate severity if incoming is Critical
+        let newSeverity = matchedReport.condition_severity;
+        if (condition_severity === 'Critical') {
+          newSeverity = 'Critical';
+        }
+
+        await db.query(
+          'UPDATE stray_reports SET report_count = report_count + 1, condition_severity = ? WHERE id = ?',
+          [newSeverity, matchedReport.id]
+        );
+
+        const [updatedRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [matchedReport.id]);
+        const updatedReport = normalizeMedia(req, updatedRows[0]);
+
+        return res.status(200).json({
+          success: true,
+          merged: true,
+          report: updatedReport,
+          message: 'Merged with existing nearby alert — sighting count updated!'
+        });
+      }
+
+      // Otherwise insert new report
+      const [insertResult] = await db.query(
+        `INSERT INTO stray_reports
+          (reporter_email, species, detected_breed, condition_severity, description, photo_url, latitude, longitude, location_label, report_count, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Reported')`,
+        [
+          reporter_email,
+          species,
+          detected_breed,
+          condition_severity,
+          description,
+          photo_url,
+          latitude,
+          longitude,
+          location_label
+        ]
+      );
+
+      const [newRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [insertResult.insertId]);
+      const newReport = normalizeMedia(req, newRows[0]);
+
+      return res.status(201).json({
+        success: true,
+        merged: false,
+        report: newReport,
+        message: 'Stray reported successfully'
+      });
+    } catch (error) {
+      console.error('Error in createReport:', error);
+      return failure(res, 500, 'Failed to submit stray report: ' + error.message);
+    }
+  },
+
+  // 2. Proximity & Triage Radar Feed (GET /api/strays)
+  getReports: async (req, res) => {
+    try {
+      const userLat = Number(req.query.lat) || 31.5204;
+      const userLng = Number(req.query.lng) || 74.3587;
+      const radiusKm = req.query.radius_km ? Number(req.query.radius_km) : null;
+      const includeAll = req.query.include_all === 'true' || req.query.include_all === true;
+      const statusFilter = req.query.status;
+
+      let sql = 'SELECT * FROM stray_reports';
+      const params = [];
+
+      if (!includeAll) {
+        sql += " WHERE status != 'Dismissed'";
+        if (statusFilter) {
+          sql += ' AND status = ?';
+          params.push(statusFilter);
+        }
+      } else if (statusFilter) {
+        sql += ' WHERE status = ?';
+        params.push(statusFilter);
+      }
+
+      const [rows] = await db.query(sql, params);
+
+      // Compute Haversine distance and filter by radius
+      const severityRank = {
+        Critical: 1,
+        Injured: 2,
+        'Needs Shelter': 3
+      };
+
+      let reports = rows.map((row) => {
+        const item = normalizeMedia(req, row);
+        item.distance_km = haversineDistanceKm(userLat, userLng, item.latitude, item.longitude);
+        return item;
+      });
+
+      if (radiusKm && !isNaN(radiusKm)) {
+        reports = reports.filter((r) => r.distance_km <= radiusKm);
+      }
+
+      // Sort by triage severity (Critical first, then Injured, then Needs Shelter), then nearest distance_km
+      reports.sort((a, b) => {
+        const rankA = severityRank[a.condition_severity] || 4;
+        const rankB = severityRank[b.condition_severity] || 4;
+        if (rankA !== rankB) return rankA - rankB;
+        return a.distance_km - b.distance_km;
+      });
+
+      return success(res, reports);
+    } catch (error) {
+      console.error('Error in getReports:', error);
+      return failure(res, 500, 'Failed to fetch stray reports: ' + error.message);
+    }
+  },
+
+  // 3. Get Single Report (GET /api/strays/:id)
+  getReportById: async (req, res) => {
+    try {
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      const userLat = Number(req.query.lat) || 31.5204;
+      const userLng = Number(req.query.lng) || 74.3587;
+
+      const report = normalizeMedia(req, rows[0]);
+      report.distance_km = haversineDistanceKm(userLat, userLng, report.latitude, report.longitude);
+
+      return success(res, report);
+    } catch (error) {
+      console.error('Error in getReportById:', error);
+      return failure(res, 500, 'Failed to fetch stray report');
+    }
+  },
+
+  // 4. Claim Custody (PATCH /api/strays/:id/claim)
+  claimReport: async (req, res) => {
+    try {
+      const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+
+      const role = String(user.role || '').toLowerCase();
+      const vStatus = String(user.verification_status || '').trim();
+      const isAdminUser = role === 'admin' || isAdmin(req);
+      const isVerifiedNgo = role === 'ngo' && vStatus.toLowerCase() === 'verified';
+
+      // Restrict claim so ONLY users with (role === 'ngo' && verification_status === 'Verified') or role === 'admin' can claim
+      if (!isAdminUser && !isVerifiedNgo) {
+        return failure(
+          res,
+          403,
+          'Claiming custody requires an approved Animal Shelter / NGO account or Admin privileges. Only verified NGOs or admins can claim a rescue.'
+        );
+      }
+
+      const claimed_by_email = user.email || req.user.email;
+      const claimed_by_name = user.org_name || user.organization_name || user.name || 'Verified Animal Shelter';
+
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      const report = rows[0];
+      if (report.status !== 'Reported') {
+        return failure(res, 400, 'This stray report is already ' + report.status.toLowerCase());
+      }
+
+      await db.query(
+        "UPDATE stray_reports SET status = 'Claimed', claimed_by_email = ?, claimed_by_name = ? WHERE id = ?",
+        [claimed_by_email, claimed_by_name, req.params.id]
+      );
+
+      const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      return success(res, normalizeMedia(req, updated[0]));
+    } catch (error) {
+      console.error('Error in claimReport:', error);
+      return failure(res, 500, 'Failed to claim stray report: ' + error.message);
+    }
+  },
+
+  // 5. Mark as Rescued with AI Proof Photo (PATCH /api/strays/:id/rescue)
+  markRescued: async (req, res) => {
+    try {
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+      const report = rows[0];
+
+      const user = await getUserInfo(req.user.id);
+      const userEmail = (user.email || req.user.email || '').toLowerCase();
+      const claimedEmail = (report.claimed_by_email || '').toLowerCase();
+
+      // Verify single-rescuer ownership lock
+      if (!isAdmin(req) && userEmail !== claimedEmail) {
+        return failure(res, 403, 'Only the rescuer who claimed this stray can mark it as rescued.');
+      }
+
+      let rescue_proof_url = req.body.rescue_proof_url || '';
+      let imageBuffer = null;
+
+      if (req.file) {
+        rescue_proof_url = `/uploads/${req.file.filename}`;
+        if (req.file.buffer) {
+          imageBuffer = req.file.buffer;
+        } else if (req.file.path && fs.existsSync(req.file.path)) {
+          imageBuffer = fs.readFileSync(req.file.path);
+        }
+      } else if (rescue_proof_url && rescue_proof_url.startsWith('/uploads/')) {
+        const filePath = path.join(__dirname, '../../uploads', path.basename(rescue_proof_url));
+        if (fs.existsSync(filePath)) {
+          imageBuffer = fs.readFileSync(filePath);
+        }
+      }
+
+      if (!rescue_proof_url) {
+        return failure(res, 400, 'A valid rescue proof photo is required');
+      }
+
+      // Mandatory validation by AI pet classifier
+      if (imageBuffer) {
+        try {
+          const aiResult = await inference.recognize(imageBuffer);
+          const isAnimal =
+            Boolean(aiResult.species) ||
+            (Array.isArray(aiResult.candidates) && aiResult.candidates.length > 0);
+
+          if (!isAnimal) {
+            return failure(
+              res,
+              400,
+              'The rescue proof photo must clearly show the rescued animal. The AI classifier could not confirm an animal in this image.'
+            );
+          }
+        } catch (err) {
+          console.warn('AI validation warning in markRescued:', err.message);
+        }
+      }
+
+      await db.query(
+        "UPDATE stray_reports SET status = 'Rescued', rescue_proof_url = ? WHERE id = ?",
+        [rescue_proof_url, req.params.id]
+      );
+
+      const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      return success(res, normalizeMedia(req, updated[0]));
+    } catch (error) {
+      console.error('Error in markRescued:', error);
+      return failure(res, 500, 'Failed to mark stray as rescued: ' + error.message);
+    }
+  },
+
+  // 6. Adoption Pipeline Bridge (POST /api/strays/:id/convert-to-adoption)
+  convertToAdoption: async (req, res) => {
+    try {
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+      const report = rows[0];
+
+      const user = await getUserInfo(req.user.id);
+      const userEmail = (user.email || req.user.email || '').toLowerCase();
+      const claimedEmail = (report.claimed_by_email || '').toLowerCase();
+
+      if (!isAdmin(req) && userEmail !== claimedEmail) {
+        return failure(res, 403, 'Only the rescuer who claimed and rescued this stray can list it for adoption.');
+      }
+
+      if (report.status !== 'Rescued' && report.status !== 'Claimed') {
+        return failure(res, 400, 'Only rescued animals can be converted to adoption listings');
+      }
+
+      // 1. Resolve animal type
+      const speciesName = report.species || 'Dog';
+      const [typeRows] = await db.query(
+        'SELECT type_id FROM animaltypes WHERE LOWER(type_name) = LOWER(?) LIMIT 1',
+        [speciesName]
+      );
+      const typeId = typeRows.length ? typeRows[0].type_id : 1;
+
+      // 2. Resolve breed
+      let resolvedBreedId = null;
+      let resolvedBreedName = report.detected_breed || 'Mixed Breed';
+
+      if (report.detected_breed) {
+        const [breedRows] = await db.query(
+          'SELECT breed_id, breed_name FROM breeds WHERE type_id=? AND LOWER(breed_name)=LOWER(?) LIMIT 1',
+          [typeId, report.detected_breed]
+        );
+        if (breedRows.length) {
+          resolvedBreedId = breedRows[0].breed_id;
+          resolvedBreedName = breedRows[0].breed_name;
+        } else {
+          try {
+            const [newBreed] = await db.query(
+              'INSERT INTO breeds (type_id, breed_name) VALUES (?, ?)',
+              [typeId, report.detected_breed]
+            );
+            resolvedBreedId = newBreed.insertId;
+          } catch (_) {}
+        }
+      }
+
+      // 3. Ensure donor record exists
+      await db.query('INSERT IGNORE INTO donors (donor_id, name) VALUES (?, ?)', [
+        req.user.id,
+        user.name || 'Verified Rescuer'
+      ]);
+
+      const photoUrl = report.rescue_proof_url || report.photo_url || '/uploads/demo-dog.png';
+      const petName = req.body.name || `Rescued ${report.detected_breed || report.species}`;
+      const age = req.body.age || 'Young';
+      const gender = req.body.gender || 'Unknown';
+      const description =
+        req.body.description ||
+        `Rescued from ${report.location_label || 'street'}. Backstory: ${report.description || 'Saved by verified community rescuer.'}`;
+
+      // Insert into pets with status = 'Pending' and is_approved = 'Pending'
+      const [insertPetResult] = await db.query(
+        `INSERT INTO pets
+          (donor_id, user_id, name, type_id, breed_id, breed, age, gender, description, image_url, category, status, is_approved, is_live)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', 'Pending', 0)`,
+        [
+          req.user.id,
+          req.user.id,
+          petName,
+          typeId,
+          resolvedBreedId,
+          resolvedBreedName,
+          age,
+          gender,
+          description,
+          photoUrl,
+          speciesName.toLowerCase()
+        ]
+      );
+
+      const petId = insertPetResult.insertId;
+
+      // 4. Update stray_reports status to ListedForAdoption
+      await db.query(
+        "UPDATE stray_reports SET status = 'ListedForAdoption', converted_pet_id = ? WHERE id = ?",
+        [petId, req.params.id]
+      );
+
+      const [updatedReportRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+
+      return res.status(201).json({
+        success: true,
+        message: 'Rescued pet submitted for adoption approval. Awaiting admin review.',
+        pet_id: petId,
+        report: normalizeMedia(req, updatedReportRows[0])
+      });
+    } catch (error) {
+      console.error('Error in convertToAdoption:', error);
+      return failure(res, 500, 'Failed to convert stray to adoption listing: ' + error.message);
+    }
+  },
+
+  // 7. Admin Force-Close / Resolved (PATCH /api/strays/:id/admin-close)
+  adminClose: async (req, res) => {
+    try {
+      if (!isAdmin(req)) {
+        return failure(res, 403, 'Admin privileges required');
+      }
+
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      await db.query(
+        "UPDATE stray_reports SET status = 'Rescued' WHERE id = ?",
+        [req.params.id]
+      );
+
+      const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      return success(res, normalizeMedia(req, updated[0]));
+    } catch (error) {
+      console.error('Error in adminClose:', error);
+      return failure(res, 500, 'Failed to close stray report: ' + error.message);
+    }
+  },
+
+  // 8. Admin Dismiss Fake Report (PATCH /api/strays/:id/dismiss)
+  dismissReport: async (req, res) => {
+    try {
+      if (!isAdmin(req)) {
+        return failure(res, 403, 'Admin privileges required');
+      }
+
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      await db.query(
+        "UPDATE stray_reports SET status = 'Dismissed' WHERE id = ?",
+        [req.params.id]
+      );
+
+      const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      return success(res, normalizeMedia(req, updated[0]));
+    } catch (error) {
+      console.error('Error in dismissReport:', error);
+      return failure(res, 500, 'Failed to dismiss stray report: ' + error.message);
+    }
+  }
+};

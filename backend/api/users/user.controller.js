@@ -39,7 +39,10 @@ module.exports = {
 
   registerUser: async (req, res) => {
     const body = req.body;
-    if (!['Adopter', 'Donor'].includes(body.role)) return failure(res, 400, 'Choose Adopter or Donor');
+    const allowedRoles = ['Adopter', 'Donor', 'user', 'ngo', 'User', 'NGO', 'adopter', 'donor'];
+    if (!allowedRoles.includes(body.role)) return failure(res, 400, 'Choose a valid account role');
+    if (body.org_name && !body.organization_name) body.organization_name = body.org_name;
+    if (body.organization_name && !body.org_name) body.org_name = body.organization_name;
     body.email = body.email.trim().toLowerCase();
 
     // 1. BACKEND FORMAT VALIDATION
@@ -258,7 +261,15 @@ module.exports = {
       if (!result) return failure(res, 404, 'User not found');
       if (!isAdmin(req) && String(req.user.id) !== String(id)) {
         // Public contact card: never expose another user's phone or device identifier.
-        result = { user_id: result.user_id, name: result.name, role: result.role, profile_image: result.profile_image };
+        result = {
+          user_id: result.user_id,
+          name: result.name,
+          role: result.role,
+          profile_image: result.profile_image,
+          org_name: result.org_name,
+          organization_name: result.organization_name,
+          verification_status: result.verification_status
+        };
       }
       return res.status(200).json({
         success: true,
@@ -272,7 +283,7 @@ module.exports = {
     const data = { ...req.body };
     if (!isAdmin(req) && String(data.user_id) !== String(req.user.id)) return failure(res, 403, 'You can only update your own account');
     if (!isAdmin(req) && data.role != null && data.role !== req.user.role) return failure(res, 403, 'You cannot change your account role');
-    if (data.role != null && !['Admin', 'Adopter', 'Donor'].includes(data.role)) return failure(res, 400, 'Invalid role');
+    if (data.role != null && !['Admin', 'Adopter', 'Donor', 'user', 'ngo', 'User', 'NGO', 'adopter', 'donor'].includes(data.role)) return failure(res, 400, 'Invalid role');
     if (data.name != null && (typeof data.name !== 'string' || !data.name.trim() || data.name.length > 100)) return failure(res, 400, 'Enter a valid name');
     if (data.email != null && !require('../../validation/users/email')(data.email)) return failure(res, 400, 'Enter a valid email');
     if (data.phone_number != null && !/^03[0-9]{9}$/.test(data.phone_number)) return failure(res, 400, 'Enter a valid phone number');

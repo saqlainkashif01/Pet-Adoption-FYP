@@ -13,29 +13,65 @@ const { refreshTokenHandler, logout } = require("../auth/refresh_token");
 const router = require("express").Router();
 const db = require('../../config/database').promise();
 const upload = require('../middleware/upload');
-const { success, failure, isAdmin, normalizeMedia } = require('../common/response');
+const { success, failure, isAdmin, normalizeMedia, fileUrl } = require('../common/response');
 const { checkToken } = require("../auth/token_validation");
+
+function maybeUploadDoc(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('certificate')(req, res, (err) => {
+      if (err) {
+        return upload.single('image')(req, res, (err2) => {
+          if (err2) return next(err2);
+          if (req.file) {
+            req.body.verification_doc_url = `/uploads/${req.file.filename}`;
+          }
+          next();
+        });
+      }
+      if (req.file) {
+        req.body.verification_doc_url = `/uploads/${req.file.filename}`;
+      }
+      next();
+    });
+  }
+  return next();
+}
 
 // Admin accounts are seeded, never self-registered.
 const blockAdminSignup = (req, res, next) =>
   String(req.body?.role || '').trim().toLowerCase() === 'admin'
     ? failure(res, 403, 'Admin accounts cannot be created through public sign up')
     : next();
-router.post("/", blockAdminSignup, addUserValdation, registerUser);
+router.post("/", maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
+router.post("/register", maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
+router.post('/upload-ngo-doc', upload.single('certificate'), (req, res) => {
+  if (!req.file) {
+    return upload.single('image')(req, res, (err) => {
+      if (err || !req.file) return failure(res, 400, 'Choose a certificate image to upload');
+      const relative = `/uploads/${req.file.filename}`;
+      return success(res, { url: relative, full_url: fileUrl(req, relative) });
+    });
+  }
+  const relative = `/uploads/${req.file.filename}`;
+  return success(res, { url: relative, full_url: fileUrl(req, relative) });
+});
 router.get("/", checkToken, getAllUsers);
 
 // 2. ADD THIS ROUTE HERE (This fixes the /api/users/email 404 error)
 router.post("/email", checkToken, getUserByEmail);
 router.get('/profile/:id', checkToken, async (req, res) => {
-  const [rows] = await db.query(`SELECT u.user_id, u.name, a.adopter_id, d.donor_id,
+  const [rows] = await db.query(`SELECT u.user_id, u.name, u.email, u.role, u.is_rescuer, u.organization_name,
+    COALESCE(u.org_name, u.organization_name) AS org_name,
+    u.registration_number, u.verification_doc_url,
+    COALESCE(u.verification_status, uv.verification_status, 'Not Required') AS verification_status,
+    a.adopter_id, d.donor_id,
     COALESCE(d.location,a.location,'Default Location') AS location,
-    COALESCE(d.is_active,a.is_active,1) AS is_active,
-    COALESCE(uv.verification_status, 'Unverified') AS verification_status
+    COALESCE(d.is_active,a.is_active,1) AS is_active
     FROM users u LEFT JOIN adopters a ON a.adopter_id=u.user_id
     LEFT JOIN donors d ON d.donor_id=u.user_id
     LEFT JOIN user_verifications uv ON uv.user_id=u.user_id WHERE u.user_id=?`, [req.params.id]);
   if (!rows.length) return failure(res, 404, 'User not found');
-  return success(res, rows[0]);
+  return success(res, normalizeMedia(req, rows[0]));
 });
 router.post('/upload-profile/:id', checkToken, (req, res, next) => {
   if (!isAdmin(req) && String(req.user.id) !== req.params.id) return failure(res, 403, 'You can only change your own image');

@@ -15,6 +15,8 @@ final TextEditingController emailController = TextEditingController();
 final TextEditingController passwordController = TextEditingController();
 final TextEditingController nameController = TextEditingController();
 final TextEditingController numberController = TextEditingController();
+final TextEditingController shelterNameController = TextEditingController();
+final TextEditingController regNumberController = TextEditingController();
 
 class SignupPage extends StatelessWidget {
   SignupPage({super.key});
@@ -27,6 +29,8 @@ class SignupPage extends StatelessWidget {
     emailController.clear();
     numberController.clear();
     passwordController.clear();
+    shelterNameController.clear();
+    regNumberController.clear();
   }
 
   @override
@@ -77,23 +81,25 @@ class SignupPage extends StatelessWidget {
                             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                             child: Column(
                               children: [
-                                _buildLoginForm(viewModel),
+                                _buildLoginForm(context, viewModel),
                                 const SizedBox(height: 10),
-                                const Text(
-                                  "What You Are Select The Role?",
-                                  style: TextStyle(
-                                      color: Colors.black54, fontSize: 13),
-                                ),
-                                const SizedBox(height: 5),
-                                buildRoleSelector(
-                                  context: context,
-                                  roles: roles,
-                                  selectedRole: viewModel.role,
-                                  onRoleSelected: (role) {
-                                    viewModel.setRole(role);
-                                  },
-                                ),
-                                const SizedBox(height: 20),
+                                if (!viewModel.isNgo) ...[
+                                  const Text(
+                                    "What You Are Select The Role?",
+                                    style: TextStyle(
+                                        color: Colors.black54, fontSize: 13),
+                                  ),
+                                  const SizedBox(height: 5),
+                                  buildRoleSelector(
+                                    context: context,
+                                    roles: roles,
+                                    selectedRole: viewModel.role,
+                                    onRoleSelected: (role) {
+                                      viewModel.setRole(role);
+                                    },
+                                  ),
+                                  const SizedBox(height: 20),
+                                ],
                                 _buildLoginButton(context, viewModel),
                                 _buildLogin(viewModel),
                               ],
@@ -123,7 +129,187 @@ class SignupPage extends StatelessWidget {
     );
   }
 
-  Widget _buildLoginForm(SignupViewModel viewModel) {
+  Widget _buildAccountTypeToggle(BuildContext context, SignupViewModel viewModel) {
+    return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 14),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: const Color.fromARGB(255, 246, 235, 225),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => viewModel.setIsNgo(false),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: BoxDecoration(
+                  color: !viewModel.isNgo ? const Color(0xFF942807) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: !viewModel.isNgo
+                      ? const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          )
+                        ]
+                      : [],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.person,
+                      size: 16,
+                      color: !viewModel.isNgo ? Colors.white : Colors.black87,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Individual User',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: !viewModel.isNgo ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => viewModel.setIsNgo(true),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                decoration: BoxDecoration(
+                  color: viewModel.isNgo ? const Color(0xFF942807) : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: viewModel.isNgo
+                      ? const [
+                          BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          )
+                        ]
+                      : [],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.apartment_rounded,
+                      size: 16,
+                      color: viewModel.isNgo ? Colors.white : Colors.black87,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Animal Shelter / NGO',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: viewModel.isNgo ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCertificateUploader(BuildContext context, SignupViewModel viewModel) {
+    final bool hasDoc = viewModel.certificateBytes != null || viewModel.certificatePath != null;
+
+    return Container(
+      margin: const EdgeInsets.only(top: 10, bottom: 6),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: hasDoc ? Colors.green.shade600 : Colors.orange.shade300,
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.verified_user_outlined,
+                size: 20,
+                color: hasDoc ? Colors.green.shade700 : const Color(0xFF942807),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  "Registration Certificate Photo",
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black87,
+                  ),
+                ),
+              ),
+              if (hasDoc)
+                IconButton(
+                  tooltip: 'Remove photo',
+                  icon: const Icon(Icons.close, size: 18, color: Colors.red),
+                  onPressed: () => viewModel.clearCertificate(),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            "Upload government NGO/shelter certification for Admin verification.",
+            style: TextStyle(fontSize: 11, color: Colors.black54),
+          ),
+          const SizedBox(height: 10),
+          if (viewModel.certificateBytes != null)
+            Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(
+                  viewModel.certificateBytes!,
+                  height: 120,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                ),
+              ),
+            )
+          else
+            Center(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF942807),
+                  side: const BorderSide(color: Color(0xFF942807)),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                ),
+                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+                label: const Text(
+                  "Choose Certificate Photo",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                onPressed: () => viewModel.pickCertificate(),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLoginForm(BuildContext context, SignupViewModel viewModel) {
     return Form(
       key: formKey,
       child: Column(
@@ -135,10 +321,36 @@ class SignupPage extends StatelessWidget {
                 fontSize: 30,
                 fontWeight: FontWeight.w700),
           ),
-          const SizedBox(height: 10),
+          _buildAccountTypeToggle(context, viewModel),
+          if (viewModel.isNgo) ...[
+            DefaultTextInput(
+              controller: shelterNameController,
+              hintText: "Shelter Name",
+              icon: Icons.pets,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Enter Shelter Name Please';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 10),
+            DefaultTextInput(
+              controller: regNumberController,
+              hintText: "Registration Number",
+              icon: Icons.badge_outlined,
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Enter Registration Number Please';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
           DefaultTextInput(
             controller: nameController,
-            hintText: "Name",
+            hintText: viewModel.isNgo ? "Representative Name" : "Name",
             icon: Icons.person,
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
@@ -179,24 +391,51 @@ class SignupPage extends StatelessWidget {
             },
             validator: (value) => viewModel.validatePassword(value),
           ),
+          if (viewModel.isNgo) ...[
+            const SizedBox(height: 10),
+            _buildCertificateUploader(context, viewModel),
+          ],
         ],
       ),
     );
   }
 
-  // 🚀 FIXED: Multi-Step Routing logic applied here!
+  // 🚀 Multi-Step Routing logic with NGO registration support
   Widget _buildLoginButton(BuildContext context, SignupViewModel viewModel) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: CustomButton(
-        text: viewModel.role == "Adopter" ? "Next" : "Sign Up",
+        text: viewModel.isNgo
+            ? "Register Shelter"
+            : (viewModel.role == "Adopter" ? "Next" : "Sign Up"),
         isLoading: viewModel.isBusy,
         backgroundcolor: const Color.fromARGB(255, 148, 40, 7),
         fontcolor: Colors.white,
         height: 48,
         onTap: () async {
           if (formKey.currentState!.validate()) {
-            if (viewModel.role == "Donor") {
+            if (viewModel.isNgo) {
+              if (viewModel.certificateBytes == null && viewModel.certificatePath == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Please upload the shelter registration certificate photo'),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+                return;
+              }
+              bool success = await viewModel.Signup(
+                emailController.text.trim(),
+                passwordController.text,
+                numberController.text.trim(),
+                nameController.text.trim(),
+                orgName: shelterNameController.text.trim(),
+                registrationNumber: regNumberController.text.trim(),
+              );
+              if (success) {
+                _clearForm();
+              }
+            } else if (viewModel.role == "Donor") {
               bool success = await viewModel.Signup(
                 emailController.text.trim(),
                 passwordController.text,

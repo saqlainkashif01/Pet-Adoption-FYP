@@ -42,10 +42,18 @@ const schema = {
         "any.required": "Phone number is required",
       }),
 
-    role: Joi.string().valid("Adopter", "Donor").required().messages({ "any.only": "Only Adopter or Donor accounts can be registered" }),
+    role: Joi.string()
+      .valid("user", "ngo", "admin", "Adopter", "Donor", "User", "NGO", "adopter", "donor")
+      .required()
+      .messages({ "any.only": "Role must be user, ngo, Adopter, or Donor" }),
 
     device_id: Joi.string().allow(null, ""),
-  }),
+    org_name: Joi.string().allow(null, ""),
+    organization_name: Joi.string().allow(null, ""),
+    registration_number: Joi.string().allow(null, ""),
+    verification_doc_url: Joi.string().allow(null, ""),
+    verification_status: Joi.string().allow(null, ""),
+  }).unknown(true),
 };
 
 module.exports = schema;

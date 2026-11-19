@@ -87,7 +87,10 @@ class UserVerificationViewModel extends BaseViewModel {
         throw StateError('Upload both front and back of your CNIC.');
       }
       var res = await _apiService.addUserVerification(UserVerification(
-          userId: effectiveUserId, address: verification.address));
+          userId: effectiveUserId,
+          address: verification.address,
+          isRescuer: verification.isRescuer,
+          organizationName: verification.organizationName));
       if (res.errorCode != 'PA0004') {
         throw StateError('Could not save your address. Please retry.');
       }

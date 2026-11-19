@@ -13,7 +13,7 @@ function normalizeMedia(req, value) {
   if (Array.isArray(value)) return value.map(item => normalizeMedia(req, item));
   if (!value || typeof value !== 'object' || value instanceof Date || Buffer.isBuffer(value)) return value;
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key,
-    ['image','image_url','profile_image','cnic_pic','cnic_back_pic','proof_of_residence','proof_pic_url','adopter_id_front_url','adopter_id_back_url'].includes(key) &&
-    typeof item === 'string' && /^\/?uploads\//.test(item) ? (['cnic_pic','cnic_back_pic','proof_of_residence','proof_pic_url','adopter_id_front_url','adopter_id_back_url'].includes(key) ? require('./media').privateUrl(req,item) : fileUrl(req, item)) : normalizeMedia(req, item)]));
+    ['image','image_url','profile_image','cnic_pic','cnic_back_pic','proof_of_residence','proof_pic_url','adopter_id_front_url','adopter_id_back_url','verification_doc_url'].includes(key) &&
+    typeof item === 'string' && /^\/?uploads\//.test(item) ? (['cnic_pic','cnic_back_pic','proof_of_residence','proof_pic_url','adopter_id_front_url','adopter_id_back_url','verification_doc_url'].includes(key) ? require('./media').privateUrl(req,item) : fileUrl(req, item)) : normalizeMedia(req, item)]));
 }
 module.exports = { fileUrl, success, failure, isAdmin, normalizeMedia };

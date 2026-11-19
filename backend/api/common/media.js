@@ -16,9 +16,10 @@ async function serve(req,res) {
   if (!/^[a-zA-Z0-9_.-]+$/.test(filename)) return res.sendStatus(404);
   const relative = `/uploads/${filename}`;
   const [privateRows] = await db.query(`SELECT user_id FROM user_verifications WHERE cnic_pic=? OR cnic_back_pic=? OR proof_of_residence=?
+    UNION ALL SELECT user_id FROM users WHERE verification_doc_url=?
     UNION ALL SELECT m.adopter_id AS user_id FROM SecureMeetup s JOIN MeetupRequest m ON m.meetup_id=s.meetup_id WHERE s.proof_pic_url=? OR s.adopter_id_front_url=? OR s.adopter_id_back_url=?
     UNION ALL SELECT adopter_id AS user_id FROM transfer_payment_requests WHERE receipt_path=?
-    UNION ALL SELECT donor_id AS user_id FROM transfer_payment_requests WHERE receipt_path=?`,Array(8).fill(relative));
+    UNION ALL SELECT donor_id AS user_id FROM transfer_payment_requests WHERE receipt_path=?`,Array(9).fill(relative));
   if (privateRows.length) {
     let actor;
     try {
@@ -35,7 +36,8 @@ async function serve(req,res) {
     res.set('Cache-Control','private, no-store');
   } else {
     const [publicRows] = await db.query(`SELECT user_id FROM users WHERE profile_image=?
-      UNION ALL SELECT user_id FROM pets WHERE image_url=? LIMIT 1`,[relative,relative]);
+      UNION ALL SELECT user_id FROM pets WHERE image_url=?
+      UNION ALL SELECT id AS user_id FROM stray_reports WHERE photo_url=? OR rescue_proof_url=? LIMIT 1`,[relative,relative,relative,relative]);
     if (!publicRows.length) return res.sendStatus(404);
   }
   res.set('X-Content-Type-Options','nosniff');

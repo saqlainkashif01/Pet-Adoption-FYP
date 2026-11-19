@@ -20,6 +20,8 @@ class UserVerificationPage extends StatefulWidget {
 
 class _UserVerificationPageState extends State<UserVerificationPage> {
   final address = TextEditingController();
+  final orgNameController = TextEditingController();
+  bool isRescuer = false;
 
   String? get effectiveUserId {
     if (widget.userId != null) return widget.userId;
@@ -39,13 +41,20 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
       if (!mounted) return;
       final vm = context.read<UserVerificationViewModel>();
       await vm.loadOwn(effectiveUserId);
-      if (mounted) address.text = vm.own?.address ?? '';
+      if (mounted) {
+        address.text = vm.own?.address ?? '';
+        setState(() {
+          isRescuer = vm.own?.isRescuer ?? false;
+          orgNameController.text = vm.own?.organizationName ?? '';
+        });
+      }
     });
   }
 
   @override
   void dispose() {
     address.dispose();
+    orgNameController.dispose();
     super.dispose();
   }
 
@@ -171,6 +180,55 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
                         maxLength: 500,
                         decoration: const InputDecoration(
                             labelText: 'Your full address')),
+                    Card(
+                      color: const Color(0xFFFFF8EE),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: Colors.brown.shade200),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: const Text(
+                                'Register as Verified Rescuer / Animal Shelter',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                              ),
+                              subtitle: const Text(
+                                'Grants authority to claim, rescue, and list stray animals for adoption.',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                              value: isRescuer,
+                              activeColor: const Color(0xFFFF7700),
+                              onChanged: vm.submitting
+                                  ? null
+                                  : (val) {
+                                      setState(() => isRescuer = val);
+                                    },
+                            ),
+                            if (isRescuer) ...[
+                              const SizedBox(height: 8),
+                              TextField(
+                                enabled: !vm.submitting,
+                                controller: orgNameController,
+                                maxLength: 150,
+                                decoration: const InputDecoration(
+                                  labelText: 'Shelter / Organization Name (optional)',
+                                  hintText: 'e.g., Lahore Animal Rescue / TWS',
+                                  border: OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     photo('CNIC front', vm.cnicpath, vm.own?.cnicPic, (p) {
                       vm.cnicpath = p;
                       vm.notifyListeners();
@@ -195,7 +253,11 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
                                 final saved = await vm.addUserVerification(
                                     widget.meetup,
                                     UserVerification(
-                                        address: address.text.trim()),
+                                        address: address.text.trim(),
+                                        isRescuer: isRescuer,
+                                        organizationName: orgNameController.text.trim().isNotEmpty
+                                            ? orgNameController.text.trim()
+                                            : null),
                                     effectiveUserId);
                                 if (saved && context.mounted) {
                                   locator<IDialogService>().showCustomPetDialog(

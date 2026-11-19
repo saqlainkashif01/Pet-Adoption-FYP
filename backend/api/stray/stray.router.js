@@ -1,0 +1,34 @@
+const router = require('express').Router();
+const { checkToken } = require('../auth/token_validation');
+const upload = require('../middleware/upload');
+const controller = require('./stray.controller');
+
+function maybeUploadImage(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('image')(req, res, (err) => {
+      if (err) return next(err);
+      next();
+    });
+  }
+  return next();
+}
+
+router.use(checkToken);
+
+// Proximity feed & report creation
+router.get('/', controller.getReports);
+router.post('/', maybeUploadImage, controller.createReport);
+router.get('/:id', controller.getReportById);
+
+// Custody claiming & rescue verification
+router.patch('/:id/claim', controller.claimReport);
+router.patch('/:id/rescue', maybeUploadImage, controller.markRescued);
+
+// Conversion to standard pet adoption listing
+router.post('/:id/convert-to-adoption', controller.convertToAdoption);
+
+// Admin Moderation
+router.patch('/:id/admin-close', controller.adminClose);
+router.patch('/:id/dismiss', controller.dismissReport);
+
+module.exports = router;

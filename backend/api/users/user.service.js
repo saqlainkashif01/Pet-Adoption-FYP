@@ -7,12 +7,39 @@ module.exports = {
       const connection = await pool.promise().getConnection();
       try {
         await connection.beginTransaction();
-        const [result] = await connection.query(`INSERT INTO users (name,email,phone_number,password,role,device_id,firebase_uid) VALUES (?,?,?,?,?,?,?)`,
-          [data.name,data.email,data.phone_number || null,data.password,data.role,data.device_id || null,data.firebase_uid || null]);
-        if (data.role === 'Adopter' || data.role === 'Donor') {
-          const table = data.role === 'Adopter' ? 'adopters' : 'donors';
-          const id = data.role === 'Adopter' ? 'adopter_id' : 'donor_id';
+        const roleLower = String(data.role || '').toLowerCase();
+        const isNgo = roleLower === 'ngo';
+        const verificationStatus = isNgo ? 'Pending' : (data.verification_status || 'Not Required');
+        const isRescuer = isNgo ? 1 : (data.is_rescuer ? 1 : 0);
+        const orgName = data.org_name || data.organization_name || null;
+        const regNumber = data.registration_number || null;
+        const docUrl = data.verification_doc_url || null;
+
+        const [result] = await connection.query(
+          `INSERT INTO users (name, email, phone_number, password, role, device_id, firebase_uid, is_rescuer, organization_name, org_name, registration_number, verification_doc_url, verification_status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            data.name,
+            data.email,
+            data.phone_number || null,
+            data.password,
+            data.role,
+            data.device_id || null,
+            data.firebase_uid || null,
+            isRescuer,
+            orgName,
+            orgName,
+            regNumber,
+            docUrl,
+            verificationStatus
+          ]
+        );
+        if (data.role === 'Adopter' || data.role === 'Donor' || roleLower === 'user') {
+          const table = (data.role === 'Donor') ? 'donors' : 'adopters';
+          const id = (data.role === 'Donor') ? 'donor_id' : 'adopter_id';
           await connection.query(`INSERT INTO ${table} (${id},name,location,is_active) VALUES (?,?,'',1)`,[result.insertId,data.name]);
+        } else if (isNgo) {
+          await connection.query(`INSERT IGNORE INTO donors (donor_id,name,location,is_active) VALUES (?,?,'',1)`,[result.insertId,orgName || data.name]);
         }
         await connection.commit();
         return result;
@@ -54,7 +81,7 @@ module.exports = {
   // 4. Get User by ID (Profile)
   getUserById: (id, callBack) => {
     pool.query(
-      `SELECT user_id, name, email, phone_number, role, profile_image, device_id, created_at FROM users WHERE user_id = ?`,
+      `SELECT user_id, name, email, phone_number, role, profile_image, device_id, is_rescuer, organization_name, org_name, registration_number, verification_doc_url, verification_status, created_at FROM users WHERE user_id = ?`,
       [id],
       (error, results) => {
         if (error) {
@@ -69,7 +96,7 @@ module.exports = {
   // 5. Get All Users
   getUsers: (callBack) => {
     pool.query(
-      `SELECT user_id, name, email, phone_number, role, profile_image, created_at FROM users`,
+      `SELECT user_id, name, email, phone_number, role, profile_image, is_rescuer, organization_name, created_at FROM users`,
       [],
       (error, results) => {
         if (error) {
@@ -84,7 +111,7 @@ module.exports = {
   // 6. Update User
   updateUser: (data, callBack) => {
     (async () => {
-      const keys = ['name','email','phone_number','role','device_id'].filter(key => data[key] != null);
+      const keys = ['name','email','phone_number','role','device_id','is_rescuer','organization_name'].filter(key => data[key] != null);
       if (!keys.length) { const error = new Error('No changes supplied'); error.status=400; throw error; }
       const connection = await pool.promise().getConnection();
       try {

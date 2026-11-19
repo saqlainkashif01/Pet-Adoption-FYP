@@ -3,6 +3,9 @@
 import 'package:flutter/material.dart';
 import '../views/transfer_payments.dart';
 import '../views/admin_views/identity_admin.dart';
+import '../views/stray/stray_radar_screen.dart';
+import '../views/admin_views/stray_admin_monitor.dart';
+import '../views/admin_views/ngo_admin_view.dart';
 import 'package:petadoption/models/health_info.dart';
 import 'package:petadoption/models/message.dart';
 import 'package:petadoption/models/hive_models/user.dart';
@@ -111,6 +114,9 @@ class Routes {
   static const String meetup_modal = "meetup_modal";
   static const String payment_modal = "payment_modal";
   static const String questionnaire = "questionnaire";
+  static const String strayRadar = "strayRadar";
+  static const String strayAdmin = "strayAdmin";
+  static const String ngoAdmin = "ngoAdmin";
 }
 
 class NavigationService {
@@ -647,6 +653,51 @@ class RouteManager {
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
               return const QuestionnaireScreen(); 
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.strayRadar:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const StrayRadarScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.strayAdmin:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const AdminStrayMonitorScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.ngoAdmin:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const NgoAdminView();
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,
