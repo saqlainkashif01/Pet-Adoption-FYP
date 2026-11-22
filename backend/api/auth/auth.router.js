@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const upload = require('../middleware/upload');
-const { registerUser } = require('../users/user.controller');
+const { registerUser, checkAvailability } = require('../users/user.controller');
+const { forgotPassword, resetPassword } = require('./password_reset');
 const { addUserValdation } = require('../../validation/users/user.validation');
 const { failure, success, fileUrl } = require('../common/response');
 
@@ -46,6 +47,9 @@ router.post('/upload-doc', upload.single('certificate'), (req, res) => {
   return success(res, { url: relative, full_url: fileUrl(req, relative) });
 });
 
+router.post('/check-availability', checkAvailability);
+router.post('/forgot-password', forgotPassword);
+router.post('/reset-password', resetPassword);
 router.post('/register', maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
 router.post('/signup', maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
 

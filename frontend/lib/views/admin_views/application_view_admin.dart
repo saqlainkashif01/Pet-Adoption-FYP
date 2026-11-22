@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/viewModel/application_view_model.dart';
@@ -233,7 +234,12 @@ class ApplicationAdmin extends StatelessWidget {
   }
 
   Widget _buildLoading() {
-    return const Center(child: CircularProgressIndicator());
+    return const Center(
+      child: CupertinoActivityIndicator(
+        radius: 16,
+        color: Color(0xFF3E2723),
+      ),
+    );
   }
 
   void _showFilter(BuildContext context, ApplicationViewModel viewModel) {

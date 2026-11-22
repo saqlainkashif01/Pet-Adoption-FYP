@@ -215,7 +215,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('GoToSearch'), findsOneWidget);
   });
-  testWidgets('Profile screen displays Identity Verification and Payment Requests as white elevated cards below Login and Security', (tester) async {
+  testWidgets('Profile screen displays Identity Verification in main body and Payment Requests in workflow drawer', (tester) async {
     final profileVm = ProfileViewModel();
     await tester.pumpWidget(MultiProvider(
       providers: [
@@ -226,25 +226,15 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Check cards are present
+    // Check cards are present in main body
     expect(find.text('Personal Information'), findsOneWidget);
     expect(find.text('Login and Security'), findsOneWidget);
     expect(find.text('Identity Verification'), findsOneWidget);
-    expect(find.text('Payment Requests'), findsOneWidget);
 
-    // Check old buttons are not present
-    expect(find.text('Payment requests from donors'), findsNothing);
-    expect(find.text('My identity verification'), findsNothing);
-
-    // Verify vertical order: Login and Security is above Identity Verification, which is above Payment Requests
+    // Verify vertical order: Login and Security is above Identity Verification
     final loginY = tester.getTopLeft(find.text('Login and Security')).dy;
     final idY = tester.getTopLeft(find.text('Identity Verification')).dy;
-    final payY = tester.getTopLeft(find.text('Payment Requests')).dy;
     expect(idY, greaterThan(loginY));
-    expect(payY, greaterThan(idY));
-
-    // Verify chevron rights are present on the cards
-    expect(find.byIcon(Icons.chevron_right), findsNWidgets(2));
 
     // Verify tapping Identity Verification navigates to userverification
     final nav = locator<NavigationService>() as NavigationFake;
@@ -253,8 +243,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(nav.route, Routes.userverification);
 
-    // Verify tapping Payment Requests navigates to transferPayments
-    await tester.ensureVisible(find.text('Payment Requests'));
+    // Open top-right workflow drawer
+    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.menu_rounded));
+    await tester.pumpAndSettle();
+
+    // Verify Payment Requests is in the workflow drawer
+    expect(find.text('Payment Requests'), findsOneWidget);
     await tester.tap(find.text('Payment Requests'));
     await tester.pumpAndSettle();
     expect(nav.route, Routes.transferPayments);

@@ -4,8 +4,8 @@
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/helpers/constants.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/services/global_service.dart';
@@ -105,17 +105,9 @@ class SearchPage extends StatelessWidget {
                 Expanded(
                   child: vm.isBusy
                       ? const Center(
-                          child: SizedBox(
-                            width: 80,
-                            height: 80,
-                            child: Center(
-                              child: FadingCircularDots(
-                                count: 10,
-                                radius: 20,
-                                dotRadius: 4,
-                                duration: Duration(milliseconds: 1200),
-                              ),
-                            ),
+                          child: CupertinoActivityIndicator(
+                            radius: 16,
+                            color: Color(0xFF3E2723),
                           ),
                         )
                       : SingleChildScrollView(
@@ -511,16 +503,9 @@ class _PetCard extends StatelessWidget {
                         placeholder: (context, url) => Container(
                           color: Colors.grey.shade200,
                           child: const Center(
-                            child: SizedBox(
-                              width: 80,
-                              height: 80,
-                              child: Center(
-                                  child: FadingCircularDots(
-                                count: 10,
-                                radius: 20,
-                                dotRadius: 4,
-                                duration: Duration(milliseconds: 1200),
-                              )),
+                            child: CupertinoActivityIndicator(
+                              radius: 14,
+                              color: Color(0xFF3E2723),
                             ),
                           ),
                         ),

@@ -1,6 +1,6 @@
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/viewModel/message_view_model.dart';
 import '../custom_widgets/stateful_wrapper.dart';
@@ -149,8 +149,9 @@ class _MessageInfoState extends State<MessageInfo> {
                     Expanded(
                       child: Builder(
                         builder: (context) {
-                          final displayMessages = MessageViewModel.deduplicateThreads(
-                              viewModel.filteredMessage ?? []);
+                          final displayMessages =
+                              MessageViewModel.deduplicateThreads(
+                                  viewModel.filteredMessage ?? []);
                           if (displayMessages.isEmpty) {
                             return Center(
                               child: Padding(
@@ -168,7 +169,8 @@ class _MessageInfoState extends State<MessageInfo> {
                                       emptyText,
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
-                                        color: darkBrown.withValues(alpha: 0.75),
+                                        color:
+                                            darkBrown.withValues(alpha: 0.75),
                                         fontSize: 15,
                                         fontWeight: FontWeight.w500,
                                       ),
@@ -184,7 +186,8 @@ class _MessageInfoState extends State<MessageInfo> {
                             itemBuilder: (context, index) {
                               final msg = displayMessages[index];
                               return InkWell(
-                                key: ValueKey('thread_${msg.userId}_${msg.petId ?? msg.petName ?? "direct"}'),
+                                key: ValueKey(
+                                    'thread_${msg.userId}_${msg.petId ?? msg.petName ?? "direct"}'),
                                 onTap: () => viewModel.gotoMessagePage(msg),
                                 child: MessageCard(
                                   email: msg.name ?? msg.email ?? 'User',
@@ -205,17 +208,11 @@ class _MessageInfoState extends State<MessageInfo> {
                   ],
                 )
               : const Center(
-                  child: SizedBox(
-                  width: 80,
-                  height: 80,
-                  child: Center(
-                      child: FadingCircularDots(
-                    count: 10,
-                    radius: 20,
-                    dotRadius: 4,
-                    duration: Duration(milliseconds: 1200),
-                  )),
-                )),
+                  child: CupertinoActivityIndicator(
+                    radius: 16,
+                    color: Color(0xFF3E2723),
+                  ),
+                ),
         ),
       ),
     );
@@ -259,9 +256,7 @@ class MessageCard extends StatelessWidget {
         color: cardBackground,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: hasUnread
-              ? const Color(0xFFE65100)
-              : const Color(0xFFBCAAA4),
+          color: hasUnread ? const Color(0xFFE65100) : const Color(0xFFBCAAA4),
           width: hasUnread ? 1.5 : 1,
         ),
         boxShadow: [
@@ -293,16 +288,9 @@ class MessageCard extends StatelessWidget {
                             child: Icon(Icons.person, color: darkBrown),
                           ),
                           placeholder: (context, url) => const Center(
-                            child: SizedBox(
-                              width: 80,
-                              height: 80,
-                              child: Center(
-                                  child: FadingCircularDots(
-                                count: 10,
-                                radius: 20,
-                                dotRadius: 4,
-                                duration: Duration(milliseconds: 1200),
-                              )),
+                            child: CupertinoActivityIndicator(
+                              radius: 14,
+                              color: Color(0xFF3E2723),
                             ),
                           ),
                         ),

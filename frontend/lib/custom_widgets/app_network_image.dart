@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import '../helpers/constants.dart';
 import '../helpers/locator.dart';
 import '../services/http_service.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 /// Use Flutter's image decoder consistently on web and mobile. In-memory
@@ -58,7 +59,12 @@ class AppNetworkImage extends StatelessWidget {
               width: width,
               height: height,
               child: placeholder?.call(context, targetUrl) ??
-                  const Center(child: CircularProgressIndicator())),
+                  const Center(
+                    child: CupertinoActivityIndicator(
+                      radius: 12,
+                      color: Color(0xFF3E2723),
+                    ),
+                  )),
     );
   }
 }
@@ -115,7 +121,12 @@ class _PrivatePhotoState extends State<_PrivatePhoto> {
               width: widget.width,
               height: widget.height,
               child: widget.placeholder ??
-                  const Center(child: CircularProgressIndicator()));
+                  const Center(
+                    child: CupertinoActivityIndicator(
+                      radius: 12,
+                      color: Color(0xFF3E2723),
+                    ),
+                  ));
         }
         return Image.memory(snapshot.data!,
             width: widget.width,

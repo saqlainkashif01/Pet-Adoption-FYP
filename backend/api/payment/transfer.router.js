@@ -70,6 +70,19 @@ router.post('/',async(req,res)=>{
    (meetup_id,donor_id,adopter_id,amount,method,account_title,account_number,bank_name,instructions) VALUES (?,?,?,?,?,?,?,?,?)`,
    [m?.meetup_id??null,req.user.id,adopter,b.amount,b.method,b.account_title.trim(),b.account_number.trim(),b.bank_name.trim(),b.instructions?.trim()||'']);
   await connection.commit();
+
+  // Notify Adopter of payment request
+  try {
+    const { sendNotification } = require('../notification/notification.service');
+    sendNotification({
+      userId: adopter,
+      targetRole: 'adopter',
+      title: 'New Payment Request',
+      message: `A payment request of PKR ${b.amount.toLocaleString()} was created for your adoption via ${b.method.toUpperCase()}.`,
+      type: 'payment',
+      referenceId: result.insertId
+    }).catch(() => {});
+  } catch (_) {}
   const [rows]=await db.query(select+' WHERE r.request_id=?',[result.insertId]);return success(res,present(req,rows[0]),201);
  }catch(error){await connection.rollback();if(error.code==='ER_DUP_ENTRY')return failure(res,409,'A request already exists for this meetup');throw error;}
  finally{connection.release();}
@@ -88,11 +101,30 @@ router.post('/:id/receipt',async(req,res,next)=>{
    submitted_at=NOW(),reviewed_at=NULL,reviewed_by=NULL,rejection_reason=NULL WHERE request_id=? AND adopter_id=? AND status IN ('Requested','Rejected')`,
    [reference,`/uploads/${req.file.filename}`,req.params.id,req.user.id]);
   if(!result.affectedRows){discard();return failure(res,409,'Payment changed while uploading; refresh the page');}
+
+  // Cross-role notification: notify Donor/NGO and Admins that payment receipt was submitted
+  try {
+   const { sendNotification, notifyAdmins } = require('../notification/notification.service');
+   sendNotification({
+    userId: row.donor_id,
+    targetRole: 'donor',
+    title: 'Payment Receipt Submitted',
+    message: `Adopter submitted receipt for payment request #${req.params.id} (Ref: ${reference}).`,
+    type: 'payment',
+    referenceId: req.params.id
+   }).catch(() => {});
+   notifyAdmins({
+    title: 'Payment Receipt Submitted',
+    message: `Payment receipt submitted for request #${req.params.id} (Ref: ${reference}, PKR ${row.amount.toLocaleString()}).`,
+    type: 'payment',
+    referenceId: req.params.id
+   }).catch(() => {});
+  } catch (_) {}
+
   const [rows]=await db.query(select+' WHERE r.request_id=?',[req.params.id]);return success(res,present(req,rows[0]));
  }catch(error){discard();if(error.code==='ER_DUP_ENTRY')return failure(res,409,'That transaction reference is already used by another payment request');throw error;}
 });
 router.post('/:id/review',async(req,res)=>{
- if(!isAdmin(req))return failure(res,403,'Only administrators can review payments');
  const status=req.body.status;
  if(!['Verified','Rejected'].includes(status))return failure(res,400,'Choose Verified or Rejected');
  if(status==='Verified'&&req.body.confirmed_funds_received!==true)return failure(res,400,'Confirm receipt of funds against the recipient account statement before verifying');
@@ -104,6 +136,10 @@ router.post('/:id/review',async(req,res)=>{
   const [requests]=await connection.query('SELECT * FROM transfer_payment_requests WHERE request_id=? FOR UPDATE',[req.params.id]);
   const row=requests[0];
   if(!row||row.status!=='Submitted'){await connection.rollback();return failure(res,409,'Only a submitted payment can be reviewed');}
+  if(!isAdmin(req) && String(row.donor_id) !== String(req.user.id)){
+   await connection.rollback();
+   return failure(res,403,'Only administrators or the recipient donor/shelter can review payments');
+  }
   let targetMeetupId = row.meetup_id;
   if(status==='Verified'){
    // Automatically find corresponding active meetup if meetup_id is null
@@ -140,6 +176,69 @@ router.post('/:id/review',async(req,res)=>{
   await connection.query('UPDATE transfer_payment_requests SET status=?,reviewed_by=?,reviewed_at=NOW(),rejection_reason=? WHERE request_id=?',
    [status,req.user.id,status==='Rejected'?reason:null,row.request_id]);
   await connection.commit();
+
+  // Dual-authority cross-role notifications
+  try {
+   const isReviewerAdmin = isAdmin(req);
+   const { sendNotification, notifyAdmins } = require('../notification/notification.service');
+   if (status === 'Verified') {
+    // Notify Adopter
+    sendNotification({
+     userId: row.adopter_id,
+     targetRole: 'adopter',
+     title: 'Payment Verified',
+     message: `Your payment of PKR ${row.amount.toLocaleString()} has been verified!`,
+     type: 'payment',
+     referenceId: row.request_id
+    }).catch(() => {});
+
+    // Notify the other reviewer
+    if (isReviewerAdmin) {
+     sendNotification({
+      userId: row.donor_id,
+      targetRole: 'donor',
+      title: 'Payment Verified by Admin',
+      message: `Payment #${row.request_id} (PKR ${row.amount.toLocaleString()}) was verified by administrator.`,
+      type: 'payment',
+      referenceId: row.request_id
+     }).catch(() => {});
+    } else {
+     notifyAdmins({
+      title: 'Payment Verified by Donor',
+      message: `Payment #${row.request_id} (PKR ${row.amount.toLocaleString()}) was verified by recipient donor/shelter.`,
+      type: 'payment',
+      referenceId: row.request_id
+     }).catch(() => {});
+    }
+   } else if (status === 'Rejected') {
+    sendNotification({
+     userId: row.adopter_id,
+     targetRole: 'adopter',
+     title: 'Payment Rejected',
+     message: `Your payment submission for request #${row.request_id} was rejected: ${reason}`,
+     type: 'payment',
+     referenceId: row.request_id
+    }).catch(() => {});
+
+    if (isReviewerAdmin) {
+     sendNotification({
+      userId: row.donor_id,
+      targetRole: 'donor',
+      title: 'Payment Rejected by Admin',
+      message: `Payment #${row.request_id} was rejected by administrator: ${reason}`,
+      type: 'payment',
+      referenceId: row.request_id
+     }).catch(() => {});
+    } else {
+     notifyAdmins({
+      title: 'Payment Rejected by Donor',
+      message: `Payment #${row.request_id} was rejected by recipient donor/shelter: ${reason}`,
+      type: 'payment',
+      referenceId: row.request_id
+     }).catch(() => {});
+    }
+   }
+  } catch (_) {}
   if (targetMeetupId != null) {
     await checkAndAutoCompleteAdoption(targetMeetupId);
   }

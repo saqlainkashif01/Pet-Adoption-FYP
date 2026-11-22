@@ -102,6 +102,35 @@ class MeetupVerificationViewModel extends BaseViewModel {
                 MeetupVerification.fromJson(json as Map<String, dynamic>))
             .toList();
 
+        // Sort by numeric meetupId ascending if available to ensure deterministic, clean sequential numbering
+        verifymeetups!.sort((a, b) {
+          final idA = int.tryParse(a.meetupId ?? '');
+          final idB = int.tryParse(b.meetupId ?? '');
+          if (idA != null && idB != null) return idA.compareTo(idB);
+          return (a.meetupId ?? '').compareTo(b.meetupId ?? '');
+        });
+
+        // Assign clean 1-based sequential display IDs (Meetup #1, #2... and Application #1, #2...)
+        for (int i = 0; i < verifymeetups!.length; i++) {
+          verifymeetups![i].displayMeetupNumber = i + 1;
+          verifymeetups![i].displayApplicationNumber = i + 1;
+        }
+
+        // Cache user emails for search matching
+        final Map<String, String> userEmailMap = {};
+        try {
+          if (_userModel.users == null || _userModel.users!.isEmpty) {
+            await _userModel.getUsers();
+          }
+          if (_userModel.users != null) {
+            for (var u in _userModel.users!) {
+              if (u.email != null) {
+                userEmailMap[u.userId.toString()] = u.email!;
+              }
+            }
+          }
+        } catch (_) {}
+
         for (var a in verifymeetups!) {
           debugPrint(a.toJson().toString());
           if (a.applicationId != null && a.applicationId!.isNotEmpty) {
@@ -122,6 +151,14 @@ class MeetupVerificationViewModel extends BaseViewModel {
           if (a.verificationId != null && a.verificationId!.isNotEmpty) {
             var res = await getUserVerificationBYId(a.verificationId ?? "");
             a.userVerification = res;
+          }
+
+          final targetUserId = a.userVerification?.userId ?? a.application?.userId;
+          if (targetUserId != null && userEmailMap.containsKey(targetUserId.toString())) {
+            a.userEmail = userEmailMap[targetUserId.toString()];
+          }
+          if (a.userEmail == null && a.application?.user?.email != null) {
+            a.userEmail = a.application!.user!.email;
           }
         }
 
@@ -161,6 +198,9 @@ class MeetupVerificationViewModel extends BaseViewModel {
       return;
     }
 
+    final q = searchQuery.trim().toLowerCase();
+    final numMatch = RegExp(r'\d+').stringMatch(q);
+
     fiteredMeetups = verifymeetups!.where((meetup) {
       final meetsVerification = verificationStatusFilter == null ||
           (meetup.adopterVerificationStatus?.toLowerCase() ==
@@ -191,13 +231,40 @@ class MeetupVerificationViewModel extends BaseViewModel {
               applicationVerificationStatus ==
                   applicationVerificationStatusFilter;
 
-      final meetsSearch = searchQuery.isEmpty ||
-          (meetup.meetupId?.toLowerCase().contains(searchQuery) ?? false) ||
+      final meetsDisplayMeetup = meetup.displayMeetupNumber != null &&
+          (meetup.displayMeetupNumber.toString() == q ||
+              "#${meetup.displayMeetupNumber}" == q ||
+              "meetup #${meetup.displayMeetupNumber}".toLowerCase().contains(q) ||
+              "meetup ${meetup.displayMeetupNumber}".toLowerCase().contains(q) ||
+              (numMatch != null && meetup.displayMeetupNumber.toString() == numMatch));
+
+      final meetsDisplayApp = meetup.displayApplicationNumber != null &&
+          (meetup.displayApplicationNumber.toString() == q ||
+              "#${meetup.displayApplicationNumber}" == q ||
+              "application #${meetup.displayApplicationNumber}".toLowerCase().contains(q) ||
+              "application ${meetup.displayApplicationNumber}".toLowerCase().contains(q) ||
+              (numMatch != null && meetup.displayApplicationNumber.toString() == numMatch));
+
+      final meetsUnderlyingId =
+          (meetup.meetupId?.toLowerCase().contains(q) ?? false) ||
+          (meetup.applicationId?.toLowerCase().contains(q) ?? false) ||
+          (meetup.verificationId?.toLowerCase().contains(q) ?? false) ||
+          (meetup.paymentId?.toLowerCase().contains(q) ?? false);
+
+      final meetsUser =
+          (meetup.userEmail?.toLowerCase().contains(q) ?? false) ||
           (meetup.userVerification?.userId
                   .toString()
                   .toLowerCase()
-                  .contains(searchQuery) ??
-              false);
+                  .contains(q) ??
+              false) ||
+          (meetup.application?.userId?.toLowerCase().contains(q) ?? false);
+
+      final meetsSearch = q.isEmpty ||
+          meetsDisplayMeetup ||
+          meetsDisplayApp ||
+          meetsUnderlyingId ||
+          meetsUser;
 
       return meetsVerification &&
           meetsPayment &&
@@ -207,7 +274,7 @@ class MeetupVerificationViewModel extends BaseViewModel {
     }).toList();
 
     fiteredMeetups!.sort((a, b) =>
-        (b.paymentInfo?.amount ?? 0).compareTo(a.paymentInfo?.amount ?? 0));
+        (a.displayMeetupNumber ?? 0).compareTo(b.displayMeetupNumber ?? 0));
 
     notifyListeners();
   }

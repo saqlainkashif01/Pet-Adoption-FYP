@@ -9,6 +9,7 @@ class UserVerification {
   final String? address;
   final bool? isRescuer;
   final String? organizationName;
+  final String? cnicNumber;
 
   UserVerification({
     this.verificationId,
@@ -21,6 +22,7 @@ class UserVerification {
     this.proofOfResidence,
     this.isRescuer,
     this.organizationName,
+    this.cnicNumber,
   });
 
   factory UserVerification.fromJson(Map<String, dynamic> json) {
@@ -35,6 +37,7 @@ class UserVerification {
       proofOfResidence: json['proof_of_residence'],
       isRescuer: json['is_rescuer'] == 1 || json['is_rescuer'] == true,
       organizationName: json['organization_name']?.toString(),
+      cnicNumber: json['cnic_number']?.toString() ?? json['cnicNumber']?.toString(),
     );
   }
 
@@ -49,6 +52,7 @@ class UserVerification {
     }
     if (isRescuer != null) data['is_rescuer'] = isRescuer;
     if (organizationName != null) data['organization_name'] = organizationName;
+    if (cnicNumber != null) data['cnic_number'] = cnicNumber;
 
     return data;
   }
@@ -61,10 +65,11 @@ class UserVerification {
       cnicBackPic: other.cnicBackPic ?? cnicBackPic,
       verificationStatus: other.verificationStatus ?? verificationStatus,
       rejectionReason: other.rejectionReason ?? rejectionReason,
-      proofOfResidence: other.proofOfResidence ?? proofOfResidence,
       address: other.address ?? address,
+      proofOfResidence: other.proofOfResidence ?? proofOfResidence,
       isRescuer: other.isRescuer ?? isRescuer,
       organizationName: other.organizationName ?? organizationName,
+      cnicNumber: other.cnicNumber ?? cnicNumber,
     );
   }
 }

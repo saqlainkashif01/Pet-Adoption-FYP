@@ -18,6 +18,10 @@ class MeetupVerification {
   ApplicationModel? application;
   Payment? paymentInfo;
 
+  int? displayMeetupNumber;
+  int? displayApplicationNumber;
+  String? userEmail;
+
   MeetupVerification({
     this.meetupId,
     this.adopterVerificationStatus,
@@ -28,6 +32,9 @@ class MeetupVerification {
     this.paymentAmount,
     this.time,
     this.createdAt,
+    this.displayMeetupNumber,
+    this.displayApplicationNumber,
+    this.userEmail,
   });
 
   factory MeetupVerification.fromJson(Map<String, dynamic> json) {

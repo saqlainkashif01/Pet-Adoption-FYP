@@ -1,8 +1,8 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:provider/provider.dart';
 
-import '../custom_widgets/blinking_dots.dart';
 import '../viewModel/startup_viewmodel.dart';
 
 class Startup extends StatelessWidget {
@@ -67,7 +67,10 @@ class Startup extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            const BlinkingDotsLoader(),
+                            const CupertinoActivityIndicator(
+                              radius: 16,
+                              color: Color(0xFF3E2723),
+                            ),
                           ],
                         ),
                       ),

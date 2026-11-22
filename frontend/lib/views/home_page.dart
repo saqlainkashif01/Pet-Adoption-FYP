@@ -1,4 +1,5 @@
 import 'package:carousel_slider/carousel_slider.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
@@ -10,7 +11,10 @@ import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/viewModel/home_view_model.dart';
+import 'package:petadoption/viewModel/profile_view_model.dart';
 import 'package:petadoption/viewModel/stray_view_model.dart';
+import 'package:petadoption/viewModel/notification_view_model.dart';
+import 'package:petadoption/views/widgets/home_drawer.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({super.key});
@@ -25,15 +29,22 @@ class HomePage extends StatelessWidget {
       onInit: () {
         vm.getPets();
         context.read<StrayViewModel>().fetchStrays();
+        context.read<NotificationViewModel>().fetchNotifications(silent: true);
+        if (vm.isSignedIn) {
+          context.read<ProfileViewModel>().getUser();
+        }
       },
       onDispose: () {},
       child: Scaffold(
+        drawer: const HomeDrawer(),
         backgroundColor: Colors.white,
         body: RefreshIndicator(
           onRefresh: () async {
             await Future.wait([
               vm.getPets(),
               context.read<StrayViewModel>().fetchStrays(),
+              context.read<NotificationViewModel>().fetchNotifications(silent: true),
+              if (vm.isSignedIn) context.read<ProfileViewModel>().getUser(),
             ]);
           },
           child: SingleChildScrollView(
@@ -46,7 +57,8 @@ class HomePage extends StatelessWidget {
                 _buildStrayRadarActionCard(context),
                 if (!vm.isSignedIn) _buildSignInPrompt(vm),
                 if (vm.isSignedIn &&
-                    (vm.userRole.toLowerCase() == 'adopter' || isNgo))
+                    vm.userRole.toLowerCase() == 'adopter' &&
+                    !isNgo)
                   LifestyleRecommendations(onOpenPet: vm.gotoDetail),
                 _buildPetsListView(vm, context),
                 const SizedBox(height: 24),
@@ -160,6 +172,68 @@ class HomePage extends StatelessWidget {
     );
   }
 
+  Widget _buildNotificationBell(BuildContext context, HomeViewModel vm) {
+    if (!vm.isSignedIn) return const SizedBox.shrink();
+
+    final notifVm = context.watch<NotificationViewModel>();
+    final count = notifVm.unreadCount;
+    const brown = Color(0xff532406);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        IconButton(
+          tooltip: 'Notification Center',
+          icon: const Icon(Icons.notifications_outlined, color: brown, size: 26),
+          onPressed: () async {
+            await locator<NavigationService>().pushNamed(
+              Routes.notifications,
+              data: null,
+              args: TransitionType.slideRight,
+            );
+            if (context.mounted) {
+              context.read<NotificationViewModel>().fetchNotifications(silent: true);
+            }
+          },
+        ),
+        if (count > 0)
+          Positioned(
+            top: 6,
+            right: 6,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD32F2F),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 3,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Center(
+                  child: Text(
+                    count > 99 ? '99+' : '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      height: 1.0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildHeroWithCategoryCard(
       BuildContext context, HomeViewModel vm, bool isDonor, bool isNgo) {
     return Stack(
@@ -182,7 +256,7 @@ class HomePage extends StatelessWidget {
     const brown = Color(0xff532406);
     final topPadding = MediaQuery.of(context).padding.top;
     final bannerHeight =
-        (vm.isSearching ? 370.0 : (isNgo ? 350.0 : 330.0)) + topPadding;
+        (vm.isSearching ? 370.0 : 330.0) + topPadding;
 
     return Container(
       height: bannerHeight,
@@ -232,63 +306,14 @@ class HomePage extends StatelessWidget {
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final textBlockWidth =
-                      (constraints.maxWidth * (isNgo ? 0.72 : 0.54))
+                      (constraints.maxWidth * (isNgo ? 0.65 : 0.54))
                           .clamp(160.0, 420.0);
                   return Stack(
                     children: [
-                      // Search bar if active
-                      if (vm.isSearching)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          top: 8,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  autofocus: true,
-                                  onChanged: vm.searchPets,
-                                  decoration: const InputDecoration(
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    hintText: 'Search pets by name...',
-                                    prefixIcon:
-                                        Icon(Icons.search, color: brown),
-                                    contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 10),
-                                    border: OutlineInputBorder(
-                                      borderRadius:
-                                          BorderRadius.all(Radius.circular(28)),
-                                      borderSide: BorderSide.none,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                onPressed: vm.toggleSearch,
-                                tooltip: 'Close search',
-                                icon: const Icon(Icons.close, color: brown),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: IconButton(
-                            tooltip: 'Search pets',
-                            onPressed: vm.toggleSearch,
-                            icon: const Icon(Icons.search,
-                                color: brown, size: 26),
-                          ),
-                        ),
-
                       // Left-aligned text block
                       Positioned(
                         left: 20,
-                        top: vm.isSearching ? 66 : 18,
+                        top: vm.isSearching ? 66 : 56,
                         bottom: 20,
                         width: textBlockWidth,
                         child: Align(
@@ -340,122 +365,47 @@ class HomePage extends StatelessWidget {
                                             height: 1.2,
                                           ),
                                         ),
-                                        const SizedBox(height: 10),
-                                        Wrap(
-                                          spacing: 6,
-                                          runSpacing: 6,
-                                          children: [
-                                            FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor:
-                                                    const Color(0xff532406),
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                ),
-                                              ),
-                                              onPressed: () async {
-                                                final result = await locator<
-                                                        NavigationService>()
-                                                    .pushNamed(
-                                                  Routes.petpage,
-                                                  data: null,
-                                                  args:
-                                                      TransitionType.slideRight,
-                                                );
-                                                if (result != true) {
-                                                  await refreshDonorPetLists();
-                                                  await vm.getPets();
-                                                }
-                                              },
-                                              icon: const Icon(Icons.add,
-                                                  size: 15),
-                                              label: const Text(
-                                                'List Shelter Pet',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
+                                        const SizedBox(height: 12),
+                                        FilledButton.icon(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                const Color(0xff532406),
+                                            foregroundColor: Colors.white,
+                                            padding:
+                                                const EdgeInsets.symmetric(
+                                                    horizontal: 16,
+                                                    vertical: 10),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(20),
                                             ),
-                                            OutlinedButton.icon(
-                                              style: OutlinedButton.styleFrom(
-                                                foregroundColor: brown,
-                                                side: const BorderSide(
-                                                    color: brown, width: 1.2),
-                                                backgroundColor: Colors.white
-                                                    .withValues(alpha: 0.85),
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                ),
-                                              ),
-                                              onPressed: () async {
-                                                await vm.getPets();
-                                                if (!vm.isSearching)
-                                                  vm.toggleSearch();
-                                                vm.viewAll(true);
-                                              },
-                                              icon: const Icon(Icons.search,
-                                                  size: 15),
-                                              label: const Text(
-                                                'Browse & Adopt Pets',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
+                                            elevation: 2,
+                                          ),
+                                          onPressed: () async {
+                                            final result = await locator<
+                                                    NavigationService>()
+                                                .pushNamed(
+                                              Routes.petpage,
+                                              data: null,
+                                              args:
+                                                  TransitionType.slideRight,
+                                            );
+                                            if (result != true) {
+                                              await refreshDonorPetLists();
+                                              await vm.getPets();
+                                            }
+                                          },
+                                          icon: const Icon(Icons.add,
+                                              size: 16),
+                                          label: const Text(
+                                            'List Shelter Pet',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12,
                                             ),
-                                            FilledButton.icon(
-                                              style: FilledButton.styleFrom(
-                                                backgroundColor:
-                                                    const Color(0xFFFF7700),
-                                                foregroundColor: Colors.white,
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 8),
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                shape: RoundedRectangleBorder(
-                                                  borderRadius:
-                                                      BorderRadius.circular(20),
-                                                ),
-                                              ),
-                                              onPressed: () {
-                                                locator<NavigationService>()
-                                                    .pushNamed(
-                                                  Routes.strayRadar,
-                                                  data: null,
-                                                  args:
-                                                      TransitionType.slideRight,
-                                                );
-                                              },
-                                              icon: const Icon(
-                                                  Icons.radar_rounded,
-                                                  size: 15),
-                                              label: const Text(
-                                                'Stray Rescue Radar',
-                                                style: TextStyle(
-                                                  fontWeight: FontWeight.bold,
-                                                  fontSize: 11,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                          ),
                                         ),
                                       ],
                                     )
@@ -534,6 +484,77 @@ class HomePage extends StatelessWidget {
                           ),
                         ),
                       ),
+
+                      // Top navigation row (Menu, Search, Bell) or Search Bar (placed on top for clean touch handling)
+                      if (vm.isSearching)
+                        Positioned(
+                          left: 16,
+                          right: 16,
+                          top: 8,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  autofocus: true,
+                                  onChanged: vm.searchPets,
+                                  decoration: const InputDecoration(
+                                    filled: true,
+                                    fillColor: Colors.white,
+                                    hintText: 'Search pets by name...',
+                                    prefixIcon:
+                                        Icon(Icons.search, color: brown),
+                                    contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 16, vertical: 10),
+                                    border: OutlineInputBorder(
+                                      borderRadius:
+                                          BorderRadius.all(Radius.circular(28)),
+                                      borderSide: BorderSide.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                onPressed: vm.toggleSearch,
+                                tooltip: 'Close search',
+                                icon: const Icon(Icons.close, color: brown),
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Builder(
+                                builder: (scaffoldContext) => IconButton(
+                                  tooltip: 'Open menu',
+                                  icon: const Icon(Icons.menu,
+                                      color: brown, size: 28),
+                                  onPressed: () {
+                                    Scaffold.of(scaffoldContext).openDrawer();
+                                  },
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              IconButton(
+                                tooltip: 'Search pets',
+                                onPressed: vm.toggleSearch,
+                                icon: const Icon(Icons.search,
+                                    color: brown, size: 26),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: _buildNotificationBell(context, vm),
+                        ),
+                      ],
                     ],
                   );
                 },
@@ -743,8 +764,15 @@ class HomePage extends StatelessWidget {
     final currentUserId = locator<GlobalService>().getuser()?.userId;
 
     if (pets == null) {
-      return const Padding(
-          padding: EdgeInsets.all(24), child: CircularProgressIndicator());
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: CupertinoActivityIndicator(
+            radius: 16,
+            color: Color(0xFF3E2723),
+          ),
+        ),
+      );
     }
     if (pets.isEmpty) {
       if (isDonor) {

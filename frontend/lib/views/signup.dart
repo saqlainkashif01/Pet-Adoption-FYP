@@ -11,6 +11,12 @@ import 'package:petadoption/viewModel/signup_view_model.dart';
 import 'package:provider/provider.dart';
 
 final formKey = GlobalKey<FormState>();
+final GlobalKey<FormFieldState> shelterKey = GlobalKey<FormFieldState>();
+final GlobalKey<FormFieldState> regNumberKey = GlobalKey<FormFieldState>();
+final GlobalKey<FormFieldState> nameKey = GlobalKey<FormFieldState>();
+final GlobalKey<FormFieldState> emailKey = GlobalKey<FormFieldState>();
+final GlobalKey<FormFieldState> phoneKey = GlobalKey<FormFieldState>();
+final GlobalKey<FormFieldState> passwordKey = GlobalKey<FormFieldState>();
 final TextEditingController emailController = TextEditingController();
 final TextEditingController passwordController = TextEditingController();
 final TextEditingController nameController = TextEditingController();
@@ -24,13 +30,16 @@ class SignupPage extends StatelessWidget {
 
   final List<String> roles = ["Adopter", "Donor"];
 
-  void _clearForm() {
+  void _clearForm([SignupViewModel? viewModel]) {
     nameController.clear();
     emailController.clear();
     numberController.clear();
     passwordController.clear();
     shelterNameController.clear();
     regNumberController.clear();
+    formKey.currentState?.reset();
+    viewModel?.resetAutoValidate();
+    viewModel?.clearSignupError();
   }
 
   @override
@@ -38,12 +47,49 @@ class SignupPage extends StatelessWidget {
     SignupViewModel viewModel = context.watch<SignupViewModel>();
 
     return StatefulWrapper(
-      onDispose: () {},
-      onInit: () {},
+      onDispose: () {
+        viewModel.resetAutoValidate();
+        viewModel.clearSignupError();
+      },
+      onInit: () {
+        viewModel.resetAutoValidate();
+        viewModel.clearSignupError();
+      },
       child: Scaffold(
         appBar: AppBar(
-            leading: const AppBackButton(fallbackRoute: Routes.login),
-            title: const Text('Create account')),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: Padding(
+            padding: const EdgeInsets.all(8.0),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.85),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black12,
+                    blurRadius: 4,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const AppBackButton(
+                fallbackRoute: Routes.login,
+                color: Color(0xFF3D1C06),
+              ),
+            ),
+          ),
+          centerTitle: true,
+          title: const Text(
+            'Create account',
+            style: TextStyle(
+              color: Color(0xFF3D1C06),
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
         key: scaffoldKey,
         body: Stack(
           fit: StackFit.expand,
@@ -85,7 +131,7 @@ class SignupPage extends StatelessWidget {
                                 const SizedBox(height: 10),
                                 if (!viewModel.isNgo) ...[
                                   const Text(
-                                    "What You Are Select The Role?",
+                                    "Select Your Role",
                                     style: TextStyle(
                                         color: Colors.black54, fontSize: 13),
                                   ),
@@ -296,9 +342,9 @@ class SignupPage extends StatelessWidget {
                   side: const BorderSide(color: Color(0xFF942807)),
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 ),
-                icon: const Icon(Icons.add_photo_alternate_outlined, size: 20),
+                icon: const Icon(Icons.camera_alt_outlined, size: 20),
                 label: const Text(
-                  "Choose Certificate Photo",
+                  "Tap to capture live photo via camera",
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                 ),
                 onPressed: () => viewModel.pickCertificate(),
@@ -312,84 +358,207 @@ class SignupPage extends StatelessWidget {
   Widget _buildLoginForm(BuildContext context, SignupViewModel viewModel) {
     return Form(
       key: formKey,
+      autovalidateMode: viewModel.autoValidateMode,
       child: Column(
         children: [
           const Text(
             "SIGNUP",
             style: TextStyle(
-                color: Color.fromARGB(255, 146, 61, 5),
-                fontSize: 30,
-                fontWeight: FontWeight.w700),
+                color: Color(0xFF3D1C06),
+                fontSize: 28,
+                fontWeight: FontWeight.w800),
           ),
           _buildAccountTypeToggle(context, viewModel),
+          if (viewModel.signupError != null && viewModel.signupError!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFECEB),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: const Color(0xFFFFCDD2), width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: Color(0xFFD32F2F),
+                    size: 19,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      viewModel.signupError!,
+                      style: const TextStyle(
+                        color: Color(0xFFC62828),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (viewModel.isNgo) ...[
-            DefaultTextInput(
-              controller: shelterNameController,
-              hintText: "Shelter Name",
-              icon: Icons.pets,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter Shelter Name Please';
+            Focus(
+              onFocusChange: (hasFocus) {
+                if (!hasFocus && shelterNameController.text.isNotEmpty) {
+                  shelterKey.currentState?.validate();
                 }
-                return null;
               },
+              child: DefaultTextInput(
+                fieldKey: shelterKey,
+                controller: shelterNameController,
+                hintText: "Shelter Name",
+                icon: Icons.pets,
+                borderRadius: BorderRadius.circular(30),
+                borderColor: const Color(0xFFEADBCE),
+                focusedBorderColor: const Color(0xFF5D1F00),
+                autovalidateMode: viewModel.autoValidateMode,
+                onChanged: (_) {
+                  if (viewModel.signupError != null) viewModel.clearSignupError();
+                },
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Enter Shelter Name Please';
+                  }
+                  return null;
+                },
+              ),
             ),
             const SizedBox(height: 10),
-            DefaultTextInput(
-              controller: regNumberController,
-              hintText: "Registration Number",
-              icon: Icons.badge_outlined,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter Registration Number Please';
+            Focus(
+              onFocusChange: (hasFocus) {
+                if (!hasFocus && regNumberController.text.isNotEmpty) {
+                  regNumberKey.currentState?.validate();
                 }
-                return null;
               },
+              child: DefaultTextInput(
+                fieldKey: regNumberKey,
+                controller: regNumberController,
+                hintText: "Registration Number",
+                icon: Icons.badge_outlined,
+                borderRadius: BorderRadius.circular(30),
+                borderColor: const Color(0xFFEADBCE),
+                focusedBorderColor: const Color(0xFF5D1F00),
+                autovalidateMode: viewModel.autoValidateMode,
+                onChanged: (_) {
+                  if (viewModel.signupError != null) viewModel.clearSignupError();
+                },
+                validator: (value) {
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Enter Registration Number Please';
+                  }
+                  return null;
+                },
+              ),
             ),
             const SizedBox(height: 10),
           ],
-          DefaultTextInput(
-            controller: nameController,
-            hintText: viewModel.isNgo ? "Representative Name" : "Name",
-            icon: Icons.person,
-            validator: (value) {
-              if (value == null || value.trim().isEmpty) {
-                return 'Enter Your Name Please';
+          Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus && nameController.text.isNotEmpty) {
+                nameKey.currentState?.validate();
               }
-              if (value.trim().length < 3) {
-                return 'Name must be at least 3 characters';
+            },
+            child: DefaultTextInput(
+              fieldKey: nameKey,
+              controller: nameController,
+              hintText: viewModel.isNgo ? "Representative Name" : "Name",
+              icon: Icons.person,
+              borderRadius: BorderRadius.circular(30),
+              borderColor: const Color(0xFFEADBCE),
+              focusedBorderColor: const Color(0xFF5D1F00),
+              autovalidateMode: viewModel.autoValidateMode,
+              onChanged: (_) {
+                if (viewModel.signupError != null) viewModel.clearSignupError();
+              },
+              validator: (value) {
+                if (value == null || value.trim().isEmpty) {
+                  return 'Enter Your Name Please';
+                }
+                if (value.trim().length < 3) {
+                  return 'Name must be at least 3 characters';
+                }
+                return null;
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus && emailController.text.isNotEmpty) {
+                emailKey.currentState?.validate();
               }
-              return null;
             },
+            child: DefaultTextInput(
+              fieldKey: emailKey,
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              hintText: "Email",
+              icon: Icons.email_outlined,
+              borderRadius: BorderRadius.circular(30),
+              borderColor: const Color(0xFFEADBCE),
+              focusedBorderColor: const Color(0xFF5D1F00),
+              autovalidateMode: viewModel.autoValidateMode,
+              onChanged: (_) {
+                if (viewModel.signupError != null) viewModel.clearSignupError();
+              },
+              validator: (value) => viewModel.validateEmail(value),
+            ),
           ),
           const SizedBox(height: 10),
-          DefaultTextInput(
-            controller: emailController,
-            keyboardType: TextInputType.emailAddress,
-            hintText: "Email",
-            icon: Icons.email_outlined,
-            validator: (value) => viewModel.validateEmail(value),
-          ),
-          const SizedBox(height: 10),
-          DefaultTextInput(
-            controller: numberController,
-            hintText: "PhoneNumber",
-            icon: Icons.phone,
-            validator: (value) => viewModel.validatePhone(value),
-          ),
-          const SizedBox(height: 10),
-          DefaultTextInput(
-            controller: passwordController,
-            hintText: "Password",
-            icon: Icons.lock_outline,
-            isPassword: true,
-            showPassword: viewModel.showPassword,
-            secureText: viewModel.showPassword,
-            suffixicon: true,
-            onEyePressed: () {
-              viewModel.setShowPassword();
+          Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus && numberController.text.isNotEmpty) {
+                phoneKey.currentState?.validate();
+              }
             },
-            validator: (value) => viewModel.validatePassword(value),
+            child: DefaultTextInput(
+              fieldKey: phoneKey,
+              controller: numberController,
+              hintText: "PhoneNumber",
+              icon: Icons.phone,
+              borderRadius: BorderRadius.circular(30),
+              borderColor: const Color(0xFFEADBCE),
+              focusedBorderColor: const Color(0xFF5D1F00),
+              autovalidateMode: viewModel.autoValidateMode,
+              onChanged: (_) {
+                if (viewModel.signupError != null) viewModel.clearSignupError();
+              },
+              validator: (value) => viewModel.validatePhone(value),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus && passwordController.text.isNotEmpty) {
+                passwordKey.currentState?.validate();
+              }
+            },
+            child: DefaultTextInput(
+              fieldKey: passwordKey,
+              controller: passwordController,
+              hintText: "Password",
+              icon: Icons.lock_outline,
+              isPassword: true,
+              showPassword: viewModel.showPassword,
+              secureText: viewModel.showPassword,
+              suffixicon: true,
+              borderRadius: BorderRadius.circular(30),
+              borderColor: const Color(0xFFEADBCE),
+              focusedBorderColor: const Color(0xFF5D1F00),
+              autovalidateMode: viewModel.autoValidateMode,
+              onChanged: (_) {
+                if (viewModel.signupError != null) viewModel.clearSignupError();
+              },
+              onEyePressed: () {
+                viewModel.setShowPassword();
+              },
+              validator: (value) => viewModel.validatePassword(value),
+            ),
           ),
           if (viewModel.isNgo) ...[
             const SizedBox(height: 10),
@@ -409,10 +578,11 @@ class SignupPage extends StatelessWidget {
             ? "Register Shelter"
             : (viewModel.role == "Adopter" ? "Next" : "Sign Up"),
         isLoading: viewModel.isBusy,
-        backgroundcolor: const Color.fromARGB(255, 148, 40, 7),
+        backgroundcolor: const Color(0xFF5D1F00),
         fontcolor: Colors.white,
-        height: 48,
+        height: 50,
         onTap: () async {
+          viewModel.setAutoValidateMode(AutovalidateMode.onUserInteraction);
           if (formKey.currentState!.validate()) {
             if (viewModel.isNgo) {
               if (viewModel.certificateBytes == null && viewModel.certificatePath == null) {
@@ -433,7 +603,7 @@ class SignupPage extends StatelessWidget {
                 registrationNumber: regNumberController.text.trim(),
               );
               if (success) {
-                _clearForm();
+                _clearForm(viewModel);
               }
             } else if (viewModel.role == "Donor") {
               bool success = await viewModel.Signup(
@@ -443,7 +613,7 @@ class SignupPage extends StatelessWidget {
                 nameController.text.trim(),
               );
               if (success) {
-                _clearForm();
+                _clearForm(viewModel);
               }
             } else {
               // 1. Run the Pre-Check Validation FIRST
@@ -461,7 +631,7 @@ class SignupPage extends StatelessWidget {
                 final phone = numberController.text.trim();
                 final name = nameController.text.trim();
 
-                _clearForm(); // Clear inputs for privacy & security
+                _clearForm(viewModel); // Clear inputs for privacy & security
 
                 Navigator.push(
                   context,
@@ -486,7 +656,7 @@ class SignupPage extends StatelessWidget {
   Widget _buildLogin(SignupViewModel viewModel) {
     return TextButton(
       onPressed: () {
-        _clearForm();
+        _clearForm(viewModel);
         viewModel.gotoLogin();
       },
       child: Row(
@@ -515,51 +685,116 @@ class SignupPage extends StatelessWidget {
     required String selectedRole,
     required Function(String) onRoleSelected,
   }) {
-    final screenSize = MediaQuery.of(context).size;
     final imagePaths = {
       'Donor': 'assets/images/donor.png',
       'Adopter': 'assets/images/adopter.png',
     };
+    final subtitles = {
+      'Adopter': 'Adopt a matched companion',
+      'Donor': 'Rehome & list pets',
+    };
+    const espresso = Color(0xFF3D1C06);
+    const darkAmber = Color(0xFFE65100);
+    const cardBorder = Color(0xFFEADBCE);
 
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: roles.map((role) {
         final isSelected = role == selectedRole;
+        final subtitle = subtitles[role] ?? '';
 
-        return InkWell(
-          onTap: () => onRoleSelected(role),
-          child: Container(
-            width: 100,
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? Colors.orange.shade100
-                  : const Color.fromARGB(255, 255, 247, 240),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isSelected ? Colors.orange : Colors.transparent,
-                width: 2,
-              ),
+        return Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: role == roles.first ? 0 : 6,
+              right: role == roles.last ? 0 : 6,
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Image.asset(
-                  imagePaths[role] ?? '',
-                  height: screenSize.height * 0.08,
-                  width: screenSize.width * 0.15,
-                  fit: BoxFit.contain,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  role,
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: isSelected ? Colors.orange.shade900 : Colors.black87,
+            child: InkWell(
+              onTap: () => onRoleSelected(role),
+              borderRadius: BorderRadius.circular(18),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                decoration: BoxDecoration(
+                  color: isSelected ? const Color(0xFFFFF8F2) : Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: isSelected ? darkAmber : cardBorder,
+                    width: isSelected ? 2 : 1.2,
                   ),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: darkAmber.withValues(alpha: 0.12),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : [
+                          const BoxShadow(
+                            color: Colors.black12,
+                            blurRadius: 4,
+                            offset: Offset(0, 2),
+                          ),
+                        ],
                 ),
-              ],
+                child: Stack(
+                  children: [
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset(
+                            imagePaths[role] ?? '',
+                            height: 48,
+                            fit: BoxFit.contain,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            role,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: isSelected ? espresso : Colors.black87,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: isSelected
+                                  ? const Color(0xFF795548)
+                                  : Colors.black54,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isSelected)
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: Container(
+                          width: 18,
+                          height: 18,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: darkAmber,
+                          ),
+                          child: const Icon(
+                            Icons.check_rounded,
+                            size: 13,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         );

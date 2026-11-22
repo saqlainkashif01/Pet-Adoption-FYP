@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 class BlinkingDot extends StatelessWidget {
   final double size;
@@ -29,49 +29,19 @@ class BlinkingDot extends StatelessWidget {
     );
   }
 }
-class BlinkingDotsLoader extends StatefulWidget {
+
+class BlinkingDotsLoader extends StatelessWidget {
   final int dotCount;
 
   const BlinkingDotsLoader({super.key, this.dotCount = 6});
 
   @override
-  State<BlinkingDotsLoader> createState() => _BlinkingDotsLoaderState();
-}
-
-class _BlinkingDotsLoaderState extends State<BlinkingDotsLoader>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-  int _currentIndex = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 300))
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) {
-          setState(() {
-            _currentIndex = (_currentIndex + 1) % widget.dotCount;
-          });
-          _controller.forward(from: 0);
-        }
-      })
-      ..forward();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: List.generate(widget.dotCount, (index) {
-        return BlinkingDot(isVisible: _currentIndex == index);
-      }),
+    return const Center(
+      child: CupertinoActivityIndicator(
+        radius: 16,
+        color: Color(0xFF3E2723),
+      ),
     );
   }
 }

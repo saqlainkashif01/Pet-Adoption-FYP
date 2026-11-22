@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -155,7 +156,7 @@ class _PetLocationPickerFieldState extends State<PetLocationPickerField> {
                     ? const SizedBox(
                         width: 14,
                         height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: amber),
+                        child: CupertinoActivityIndicator(radius: 7, color: Color(0xFF3E2723)),
                       )
                     : const Icon(Icons.my_location, size: 15, color: amber),
                 label: Text(
@@ -182,7 +183,7 @@ class _PetLocationPickerFieldState extends State<PetLocationPickerField> {
                       child: SizedBox(
                         width: 14,
                         height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: amber),
+                        child: CupertinoActivityIndicator(radius: 7, color: Color(0xFF3E2723)),
                       ),
                     )
                   : null,
@@ -191,15 +192,15 @@ class _PetLocationPickerFieldState extends State<PetLocationPickerField> {
               labelText: 'Area / Landmark',
               labelStyle: const TextStyle(fontSize: 13, color: espresso),
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(30),
                 borderSide: BorderSide(color: Colors.brown.shade200),
               ),
               enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(30),
                 borderSide: BorderSide(color: Colors.brown.shade200),
               ),
               focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(30),
                 borderSide: const BorderSide(color: amber, width: 1.5),
               ),
             ),

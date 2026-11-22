@@ -1,19 +1,48 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/selection_box_model.dart';
+import 'package:petadoption/services/navigation_service.dart';
+import 'package:petadoption/viewModel/notification_view_model.dart';
+import 'package:petadoption/views/widgets/home_drawer.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/viewModel/admin_view_models/admin_view_model.dart';
 
-class AdminPage extends StatelessWidget {
+class AdminPage extends StatefulWidget {
   const AdminPage({super.key});
+
+  @override
+  State<AdminPage> createState() => _AdminPageState();
+}
+
+class _AdminPageState extends State<AdminPage> {
+  bool _isSearching = false;
+  String _searchQuery = '';
 
   @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<AdminViewModel>();
     final List<Widget> listItems = [];
 
-    for (final box in viewModel.boxes) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        context.read<NotificationViewModel>().fetchNotifications(silent: true);
+      }
+    });
+
+    final query = _searchQuery.trim().toLowerCase();
+    final displayedBoxes = query.isEmpty
+        ? viewModel.boxes
+        : viewModel.boxes.where((box) {
+            final matchesBox = box.name.toLowerCase().contains(query);
+            final subItems = viewModel.subItemsMap[box.id] ?? [];
+            final matchesSub =
+                subItems.any((sub) => sub.toLowerCase().contains(query));
+            return matchesBox || matchesSub;
+          }).toList();
+
+    for (final box in displayedBoxes) {
       listItems.add(_buildMainBox(box, viewModel));
       if (viewModel.expandedBoxId == box.id) {
         final subItems = viewModel.subItemsMap[box.id] ?? [];
@@ -23,8 +52,27 @@ class AdminPage extends StatelessWidget {
       }
     }
 
+    if (displayedBoxes.isEmpty) {
+      listItems.add(
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 48),
+            child: Text(
+              "No modules match '$_searchQuery'",
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF5D1F00),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.white,
+      drawer: const HomeDrawer(),
       body: Container(
         decoration: const BoxDecoration(
           image: DecorationImage(
@@ -34,40 +82,140 @@ class AdminPage extends StatelessWidget {
         child: Column(
           children: [
             const SizedBox(height: 40),
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                Align(
-                  alignment: Alignment.topRight,
-                  child: GestureDetector(
-                    onTap: () {
-                      viewModel.logout();
-                    },
+            if (_isSearching)
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      autofocus: true,
+                      onChanged: (val) => setState(() => _searchQuery = val),
+                      decoration: InputDecoration(
+                        filled: true,
+                        fillColor: Colors.white,
+                        hintText: 'Search admin modules...',
+                        prefixIcon: const Icon(Icons.search,
+                            color: Color(0xFF5D1F00)),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide:
+                              const BorderSide(color: Color(0xFF5D1F00)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => setState(() {
+                      _isSearching = false;
+                      _searchQuery = '';
+                    }),
                     child: Container(
-                      padding: EdgeInsets.all(8),
+                      padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(10),
-                        color: Color(0xFF5D1F00),
+                        color: const Color(0xFF5D1F00),
                       ),
-                      child: Icon(
-                        Icons.logout_rounded,
+                      child: const Icon(
+                        Icons.close,
                         color: Colors.white,
+                        size: 24,
                       ),
                     ),
                   ),
-                ),
-                const Center(
-                  child: Text(
-                    "Admin Dashboard  ",
-                    style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF5D1F00),
+                  const SizedBox(width: 8),
+                  _buildAdminNotificationBell(context),
+                ],
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  // Left Side: [Menu Drawer Icon (☰)] followed immediately by [Search Icon (🔍)]
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Builder(
+                        builder: (scaffoldContext) => GestureDetector(
+                          onTap: () {
+                            Scaffold.of(scaffoldContext).openDrawer();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(10),
+                              color: const Color(0xFF5D1F00),
+                            ),
+                            child: const Icon(
+                              Icons.menu,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () => setState(() => _isSearching = true),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            color: const Color(0xFF5D1F00),
+                          ),
+                          child: const Icon(
+                            Icons.search,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // Center: Title
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        "Admin Dashboard",
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF5D1F00),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+
+                  // Right Side: Logout and [Notification Bell Icon + Unread Count Badge] on the far right
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          viewModel.logout();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(10),
+                            color: const Color(0xFF5D1F00),
+                          ),
+                          child: const Icon(
+                            Icons.logout_rounded,
+                            color: Colors.white,
+                            size: 24,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildAdminNotificationBell(context),
+                    ],
+                  ),
+                ],
+              ),
             const SizedBox(height: 10),
             Divider(
               color: Color(0xFF5D1F00),
@@ -173,6 +321,66 @@ class AdminPage extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildAdminNotificationBell(BuildContext context) {
+    final notifVm = context.watch<NotificationViewModel>();
+    final count = notifVm.unreadCount;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        GestureDetector(
+          onTap: () async {
+            await locator<NavigationService>().pushNamed(
+              Routes.notifications,
+              data: null,
+              args: TransitionType.slideRight,
+            );
+            if (context.mounted) {
+              context.read<NotificationViewModel>().fetchNotifications(silent: true);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: const Color(0xFF5D1F00),
+            ),
+            child: const Icon(
+              Icons.notifications_outlined,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        if (count > 0)
+          Positioned(
+            top: -4,
+            right: -4,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD32F2F),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white, width: 1.5),
+                ),
+                child: Center(
+                  child: Text(
+                    count > 99 ? '99+' : '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

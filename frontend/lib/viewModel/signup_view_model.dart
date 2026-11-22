@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/request_models/signup_request.dart';
-import 'package:petadoption/models/request_models/userinforequest.dart';
 import 'package:petadoption/services/api_service.dart';
 import 'package:petadoption/services/dialog_service.dart';
 import 'package:petadoption/services/global_service.dart';
@@ -38,6 +38,68 @@ class SignupViewModel extends BaseViewModel {
   bool _isNgo = false;
   bool get isNgo => _isNgo;
 
+  AutovalidateMode _autoValidateMode = AutovalidateMode.disabled;
+  AutovalidateMode get autoValidateMode => _autoValidateMode;
+
+  String? signupError;
+
+  void clearSignupError() {
+    if (signupError != null) {
+      signupError = null;
+      notifyListeners();
+    }
+  }
+
+  void setAutoValidateMode(AutovalidateMode mode) {
+    if (_autoValidateMode != mode) {
+      _autoValidateMode = mode;
+      notifyListeners();
+    }
+  }
+
+  void resetAutoValidate() {
+    signupError = null;
+    if (_autoValidateMode != AutovalidateMode.disabled) {
+      _autoValidateMode = AutovalidateMode.disabled;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> checkAvailability({required String email, required String phoneNumber}) async {
+    try {
+      final res = await _apiService.checkAvailability(email: email, phone: phoneNumber);
+      if (res.errorCode == "PA0004" && (res.statusCode == 200 || res.statusCode == 201)) {
+        signupError = null;
+        notifyListeners();
+        return true;
+      }
+
+      String message = "This email or phone number is already registered.";
+      if (res.data is Map && res.data['message'] != null) {
+        message = res.data['message'].toString();
+      } else if (res.data is String && res.data.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(res.data);
+          if (decoded is Map && decoded['message'] != null) {
+            message = decoded['message'].toString();
+          } else {
+            message = res.data;
+          }
+        } catch (_) {
+          message = res.data;
+        }
+      }
+
+      signupError = message;
+      notifyListeners();
+      _dialogService.showBeautifulToast(message);
+      return false;
+    } catch (e) {
+      debugPrint("Error checking availability: $e");
+      return true;
+    }
+  }
+
   void setIsNgo(bool value) {
     _isNgo = value;
     if (_isNgo) {
@@ -45,6 +107,8 @@ class SignupViewModel extends BaseViewModel {
     } else {
       role = 'Adopter';
     }
+    signupError = null;
+    _autoValidateMode = AutovalidateMode.disabled;
     notifyListeners();
   }
 
@@ -56,7 +120,7 @@ class SignupViewModel extends BaseViewModel {
     try {
       final picker = ImagePicker();
       final photo = await picker.pickImage(
-        source: ImageSource.gallery,
+        source: ImageSource.camera,
         imageQuality: 85,
       );
       if (photo != null) {
@@ -162,6 +226,14 @@ class SignupViewModel extends BaseViewModel {
     try {
       _isBusy = true;
       notifyListeners();
+
+      clearSignupError();
+      final isAvailable = await checkAvailability(email: email, phoneNumber: phoneNumber);
+      if (!isAvailable) {
+        _isBusy = false;
+        notifyListeners();
+        return false;
+      }
 
       // --- 1. FIREBASE AUTH SIGNUP ---
       debugPrint("🔥 Attempting Firebase Auth Signup for: $email");
@@ -407,10 +479,8 @@ class SignupViewModel extends BaseViewModel {
       _isBusy = true;
       notifyListeners();
 
-      var userRes = await _apiService.userInfo(UserInfoRequest(email: email));
-      if (userRes.errorCode == "PA0004" && userRes.data != null) {
-        _dialogService
-            .showBeautifulToast("This email is already registered. Please log in.");
+      final isAvailable = await checkAvailability(email: email, phoneNumber: phoneNumber);
+      if (!isAvailable) {
         return false;
       }
       return true;
@@ -447,7 +517,7 @@ class SignupViewModel extends BaseViewModel {
     final passwordRegex = RegExp(
         r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,72}$');
     if (!passwordRegex.hasMatch(password)) {
-      return "Password must be at least 8 chars, include uppercase, lowercase, number & special character";
+      return "Use 8+ characters with upper & lowercase letters, a number, and a symbol";
     }
     return null;
   }

@@ -73,7 +73,7 @@ app.use(['/api/meetup','/api/meetups','/api/secureMeetup','/api/secure-meetups',
   '/api/health','/api/disability','/api/disabilities','/api/breed','/api/animal/breed'], require('./api/auth/token_validation').checkToken);
 app.use('/api/animal/type', compatibility(routes.animals, 'animal_id'));
 app.use('/api/animal/breed', compatibility(routes.breeds, 'breed_id'));
-app.use('/api/messages', compatibility(routes.messages, 'message_id'));
+app.use(['/api/chat', '/api/messages'], compatibility(routes.messages, 'message_id'));
 app.use('/api/vaccines', compatibility(routes.vaccinations, 'vaccine_id'));
 app.use('/api/diseases', compatibility(routes.diseases, 'disease_id'));
 app.use('/api/disabilities', compatibility(routes.disabilities, 'disability_id', true));
@@ -110,14 +110,19 @@ app.post('/api/payment/create-intent', require('./api/auth/token_validation').ch
 app.use('/api/payments', payments.router);
 app.use('/api/transfer-payments', require('./api/payment/transfer.router'));
 app.use('/api/strays', require('./api/stray/stray.router'));
+app.use('/api/notifications', require('./api/notification/notification.router'));
 app.use('/api/auth', require('./api/auth/auth.router'));
 app.use('/api/admin', require('./api/admin/admin.router'));
 app.use('/api/welfare', require('./routes/welfareRoutes'));
+app.use(['/api/adoptions', '/api/adoption'], require('./routes/adoptionRoutes'));
 
 // Initialize stray reporting and welfare tables on startup
 require('./api/stray/stray.setup').setupStrayReportsTable();
 require('./routes/welfareRoutes').setupWelfareTables();
 require('./api/pet/pet.setup').setupPetGeolocationColumns();
+require('./api/notification/notification.setup').setupNotificationsTable();
+require('./api/auth/password_reset').setupPasswordResetsTable();
+require('./routes/adoption.setup').setupAdoptionTables();
 
 app.get('/api/healthz', async (req, res) => {
   try {

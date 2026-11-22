@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../custom_widgets/app_network_image.dart';
 import '../../helpers/locator.dart';
@@ -97,7 +98,12 @@ class _IdentityAdminPageState extends State<IdentityAdminPage> {
       ]),
       body: SafeArea(
           child: loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(
+                  child: CupertinoActivityIndicator(
+                    radius: 16,
+                    color: Color(0xFF3E2723),
+                  ),
+                )
               : ListView(padding: const EdgeInsets.all(16), children: [
                   if (error != null) Text(error!),
                   if (rows.isEmpty) const Text('No identity submissions yet.'),
@@ -115,6 +121,8 @@ class _IdentityAdminPageState extends State<IdentityAdminPage> {
                                         style: const TextStyle(
                                             fontWeight: FontWeight.bold,
                                             fontSize: 20)),
+                                    Text(
+                                        'CNIC: ${row['cnic_number'] ?? "Not provided"}'),
                                     Text(
                                         'Address: ${row['address'] ?? "Not provided"}'),
                                     Text(

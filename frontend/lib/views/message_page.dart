@@ -1,9 +1,9 @@
 import 'dart:ui';
 
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/models/request_models/message_model.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -43,6 +43,10 @@ class _MessagePageState extends State<MessagePage> {
       onInit: () {
         if (viewModel.senderId != null && viewModel.receiverId != null) {
           viewModel.initSocket(viewModel.senderId!, viewModel.receiverId!);
+        }
+        if (viewModel.activePetId != null &&
+            viewModel.activePetId!.trim().isNotEmpty) {
+          viewModel.fetchActiveAdoptionApplication();
         }
       },
       onDispose: () {
@@ -136,8 +140,8 @@ class _MessagePageState extends State<MessagePage> {
                                   vertical: 8, horizontal: 16),
                               onTap: () {
                                 Navigator.of(context).pop();
-                                viewModel
-                                    .onMenuItemTap(viewModel.listItems[index]);
+                                viewModel.onMenuItemTap(
+                                    viewModel.listItems[index], context);
                               },
                               hoverColor: Colors.orange.withValues(alpha: 0.1),
                               splashColor: Colors.orange.withValues(alpha: 0.2),
@@ -164,6 +168,9 @@ class _MessagePageState extends State<MessagePage> {
           child: Column(
             children: [
               _buildHeader(context, viewModel),
+              if (viewModel.activePetId != null &&
+                  viewModel.activePetId!.trim().isNotEmpty)
+                _buildPetActionBar(context, viewModel),
               const SizedBox(height: 10),
               Expanded(
                 child: ListView.builder(
@@ -224,16 +231,9 @@ class _MessagePageState extends State<MessagePage> {
                       height: 48,
                       fit: BoxFit.cover,
                       placeholder: (context, url) => const Center(
-                        child: SizedBox(
-                          width: 80,
-                          height: 80,
-                          child: Center(
-                              child: FadingCircularDots(
-                            count: 10,
-                            radius: 20,
-                            dotRadius: 4,
-                            duration: Duration(milliseconds: 1200),
-                          )),
+                        child: CupertinoActivityIndicator(
+                          radius: 12,
+                          color: Color(0xFF3E2723),
                         ),
                       ),
                       errorWidget: (context, url, error) => const Icon(
@@ -317,6 +317,169 @@ class _MessagePageState extends State<MessagePage> {
               scaffoldKey.currentState!.openEndDrawer();
             },
             icon: const Icon(Icons.menu, color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPetActionBar(BuildContext context, MessageViewModel viewModel) {
+    final petName = viewModel.currentInfo?.petName ?? 'Pet';
+    final petImage = viewModel.currentInfo?.petImage;
+    final app = viewModel.activeAdoptionApplication;
+    final isDonor = viewModel.isDonorMode;
+
+    String actionText = 'Apply for Adoption';
+    IconData actionIcon = Icons.pets;
+    VoidCallback? onAction;
+
+    if (isDonor) {
+      if (app != null) {
+        actionText = 'Review Application';
+        actionIcon = Icons.rate_review;
+        onAction = () => viewModel.reviewApplicationModal(context);
+      } else {
+        actionText = 'Awaiting Application';
+        actionIcon = Icons.hourglass_top;
+        onAction = null;
+      }
+    } else {
+      if (app == null) {
+        actionText = 'Apply for Adoption';
+        actionIcon = Icons.pets;
+        onAction = () => viewModel.applyForAdoptionModal(context);
+      } else {
+        actionText = 'View Application';
+        actionIcon = Icons.assignment_outlined;
+        onAction = () => viewModel.reviewApplicationModal(context);
+      }
+    }
+
+    Color statusColor = const Color(0xFFFF7700);
+    String statusLabel = 'In Discussion';
+    if (app != null) {
+      statusLabel = app['status']?.toString() ?? 'In Discussion';
+      final s = statusLabel.toLowerCase();
+      if (s.contains('approved')) {
+        statusColor = Colors.green.shade700;
+      } else if (s.contains('pending')) {
+        statusColor = const Color(0xFFD97706);
+      } else if (s.contains('rejected')) {
+        statusColor = Colors.red.shade700;
+      } else if (s.contains('completed')) {
+        statusColor = const Color(0xFF5D1F00);
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF9F0),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFFF7700).withValues(alpha: 0.3),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: (petImage != null && petImage.isNotEmpty)
+                ? AppNetworkImage(
+                    imageUrl: petImage,
+                    width: 42,
+                    height: 42,
+                    fit: BoxFit.cover,
+                    placeholder: (_, __) => Container(
+                      width: 42,
+                      height: 42,
+                      color: const Color(0xFFD7CCC8),
+                    ),
+                    errorWidget: (_, __, ___) => Container(
+                      width: 42,
+                      height: 42,
+                      color: const Color(0xFFD7CCC8),
+                      child: const Icon(Icons.pets,
+                          size: 20, color: Color(0xFF5D4037)),
+                    ),
+                  )
+                : Container(
+                    width: 42,
+                    height: 42,
+                    color: const Color(0xFFD7CCC8),
+                    child: const Icon(Icons.pets,
+                        size: 20, color: Color(0xFF5D4037)),
+                  ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  petName,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Color(0xFF5D1F00),
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  decoration: BoxDecoration(
+                    color: statusColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: statusColor.withValues(alpha: 0.4),
+                      width: 0.8,
+                    ),
+                  ),
+                  child: Text(
+                    statusLabel,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: statusColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: onAction != null
+                  ? const Color(0xFF5D1F00)
+                  : Colors.grey.shade400,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: onAction,
+            icon: Icon(actionIcon, size: 14),
+            label: Text(
+              actionText,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),

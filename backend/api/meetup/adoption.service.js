@@ -32,10 +32,16 @@ async function evaluateMeetupStatus(meetupId, connection = null) {
   );
   const app = apps[0];
 
-  const appStatus = (app?.verification_status || mv.adopter_verification_status || m.add_verification || '').toLowerCase();
-  const hasApp = Boolean(app) || String(m.add_verification || '').toLowerCase() === 'applied';
+  const [adoptionApps] = await conn.query(
+    'SELECT * FROM adoption_applications WHERE pet_id = ? AND adopter_id = ? ORDER BY application_id DESC LIMIT 1',
+    [m.pet_id, m.adopter_id]
+  );
+  const adoptApp = adoptionApps[0];
+
+  const appStatus = (adoptApp?.status || app?.verification_status || mv.adopter_verification_status || m.add_verification || '').toLowerCase();
+  const hasApp = Boolean(adoptApp) || Boolean(app) || String(m.add_verification || '').toLowerCase() === 'applied';
   const applicationApproved = hasApp
-    ? ['approved', 'valid', 'done'].includes(appStatus)
+    ? ['approved', 'valid', 'done', 'completed'].includes(appStatus)
     : true;
 
   // Fetch SecureMeetup early so CNIC documents can be evaluated
@@ -116,12 +122,49 @@ async function checkAndAutoCompleteAdoption(meetupId, connection = null) {
         [evalResult.meetup.pet_id]
       );
       try {
+        await conn.query(
+          "UPDATE adoption_applications SET status = 'Completed' WHERE pet_id = ? AND adopter_id = ?",
+          [evalResult.meetup.pet_id, evalResult.meetup.adopter_id]
+        );
+      } catch (_) {}
+      try {
         const { scheduleAdoptionCheckups } = require('../../routes/welfareRoutes');
         await scheduleAdoptionCheckups(meetupId, evalResult.meetup.pet_id, evalResult.meetup.adopter_id, conn);
       } catch (err) {
         // Non-blocking for welfare schedule hook
       }
     }
+
+    // Cross-role notifications: Adopter, Donor/NGO, and Admins
+    try {
+      const { sendNotification, notifyAdmins } = require('../notification/notification.service');
+      const petName = evalResult.meetup.pet_name || 'Pet';
+      sendNotification({
+        userId: evalResult.meetup.adopter_id,
+        targetRole: 'adopter',
+        title: 'Adoption & Meetup Verified!',
+        message: `Congratulations! Adoption for ${petName} is officially verified and completed.`,
+        type: 'meetup',
+        referenceId: meetupId
+      }).catch(() => {});
+
+      sendNotification({
+        userId: evalResult.meetup.donor_id,
+        targetRole: 'donor',
+        title: 'Adoption & Meetup Verified!',
+        message: `Handover and adoption for ${petName} is officially verified and completed.`,
+        type: 'meetup',
+        referenceId: meetupId
+      }).catch(() => {});
+
+      notifyAdmins({
+        title: 'Meetup & Adoption Verified',
+        message: `Meetup #${meetupId} (${petName}) was successfully verified and completed.`,
+        type: 'meetup',
+        referenceId: meetupId
+      }).catch(() => {});
+    } catch (_) {}
+
     return { completed: true, newlyCompleted: true, ...evalResult };
   }
 

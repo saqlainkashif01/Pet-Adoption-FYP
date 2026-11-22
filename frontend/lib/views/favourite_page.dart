@@ -1,7 +1,7 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
@@ -202,7 +202,8 @@ class _FavouritePageState extends State<FavouritePage> {
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: Row(
         children: speciesList.map((species) {
-          final isSelected = viewModel.selectedSpecies.toLowerCase() == species.toLowerCase();
+          final isSelected =
+              viewModel.selectedSpecies.toLowerCase() == species.toLowerCase();
 
           return Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -210,7 +211,8 @@ class _FavouritePageState extends State<FavouritePage> {
               borderRadius: BorderRadius.circular(20),
               onTap: () => viewModel.setSpeciesFilter(species),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
                 decoration: BoxDecoration(
                   color: isSelected ? const Color(0xFF5D2E14) : Colors.white,
                   borderRadius: BorderRadius.circular(20),
@@ -225,7 +227,8 @@ class _FavouritePageState extends State<FavouritePage> {
                   species,
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight:
+                        isSelected ? FontWeight.w600 : FontWeight.normal,
                     color: isSelected ? Colors.white : const Color(0xFF4A3525),
                   ),
                 ),
@@ -241,17 +244,9 @@ class _FavouritePageState extends State<FavouritePage> {
   Widget _buildBodyContent(BuildContext context, FavouriteViewmodel viewModel) {
     if (viewModel.filteredFavourite == null) {
       return const Center(
-        child: SizedBox(
-          width: 80,
-          height: 80,
-          child: Center(
-            child: FadingCircularDots(
-              count: 10,
-              radius: 20,
-              dotRadius: 4,
-              duration: Duration(milliseconds: 1200),
-            ),
-          ),
+        child: CupertinoActivityIndicator(
+          radius: 16,
+          color: Color(0xFF3E2723),
         ),
       );
     }
@@ -280,7 +275,8 @@ class _FavouritePageState extends State<FavouritePage> {
               borderRadius: BorderRadius.circular(12),
             ),
             alignment: Alignment.centerRight,
-            child: const Icon(Icons.delete_outline_rounded, color: Colors.white, size: 24),
+            child: const Icon(Icons.delete_outline_rounded,
+                color: Colors.white, size: 24),
           ),
           confirmDismiss: (_) async {
             final ok = await viewModel.deleteFavourites(pet.petId!);
@@ -305,9 +301,10 @@ class _FavouritePageState extends State<FavouritePage> {
     final rawBreed = (pet.breed as String?)?.trim() ?? '';
     final rawSpecies = (pet.animal as String?)?.trim() ?? '';
     final breed = rawBreed.isNotEmpty ? rawBreed : 'Unknown Breed';
-    final breedSubtitle = rawSpecies.isNotEmpty && rawSpecies.toLowerCase() != breed.toLowerCase()
-        ? '$breed • $rawSpecies'
-        : breed;
+    final breedSubtitle =
+        rawSpecies.isNotEmpty && rawSpecies.toLowerCase() != breed.toLowerCase()
+            ? '$breed • $rawSpecies'
+            : breed;
 
     // Age & gender subtitle (e.g., 2 yrs • Male)
     String ageText;
@@ -365,15 +362,9 @@ class _FavouritePageState extends State<FavouritePage> {
                     height: 84,
                     width: 84,
                     child: Center(
-                      child: SizedBox(
-                        width: 32,
-                        height: 32,
-                        child: FadingCircularDots(
-                          count: 8,
-                          radius: 10,
-                          dotRadius: 2.5,
-                          duration: Duration(milliseconds: 1000),
-                        ),
+                      child: CupertinoActivityIndicator(
+                        radius: 12,
+                        color: Color(0xFF3E2723),
                       ),
                     ),
                   ),
@@ -439,8 +430,10 @@ class _FavouritePageState extends State<FavouritePage> {
             // Simple red heart icon button on the right
             Builder(
               builder: (context) {
-                final currentUserId = locator<GlobalService>().getuser()?.userId;
-                final isOwnPet = pet.donorId != null && pet.donorId == currentUserId;
+                final currentUserId =
+                    locator<GlobalService>().getuser()?.userId;
+                final isOwnPet =
+                    pet.donorId != null && pet.donorId == currentUserId;
                 if (isOwnPet) {
                   return const Padding(
                     padding: EdgeInsets.symmetric(horizontal: 8.0),
@@ -456,8 +449,8 @@ class _FavouritePageState extends State<FavouritePage> {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
+                          child: CupertinoActivityIndicator(
+                            radius: 8,
                             color: Colors.red,
                           ),
                         )
@@ -471,7 +464,8 @@ class _FavouritePageState extends State<FavouritePage> {
                       ? null
                       : () async {
                           if (isFav) {
-                            final ok = await viewModel.deleteFavourites(pet.petId!);
+                            final ok =
+                                await viewModel.deleteFavourites(pet.petId!);
                             if (ok && context.mounted) {
                               _showRemovedSnackbar(context, pet.name);
                             }
@@ -510,7 +504,9 @@ class _FavouritePageState extends State<FavouritePage> {
             ),
             const SizedBox(height: 14),
             Text(
-              hasNoFavouritesAtAll ? "No favourites found." : "No matching pets found",
+              hasNoFavouritesAtAll
+                  ? "No favourites found."
+                  : "No matching pets found",
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 18,
@@ -539,7 +535,8 @@ class _FavouritePageState extends State<FavouritePage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 11),
                 ),
                 child: const Text('Explore Pets'),
               )
@@ -555,7 +552,8 @@ class _FavouritePageState extends State<FavouritePage> {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
                 ),
                 child: const Text('Reset Filters'),
               ),

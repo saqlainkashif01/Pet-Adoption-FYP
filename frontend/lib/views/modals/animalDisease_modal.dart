@@ -1,8 +1,8 @@
 // ignore_for_file: file_names
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/extenshions/string_ext.dart';
 import 'package:petadoption/models/request_models/add_bulk.dart';
@@ -48,7 +48,9 @@ class _AnimalDiseaseModalState extends State<AnimalDiseaseModal> {
 
     try {
       var addAnimalRes = await _apiService.addDisease(
-        AddInBulk(name: petController.text.trim().toTitleCase(), animalId: widget.animalId),
+        AddInBulk(
+            name: petController.text.trim().toTitleCase(),
+            animalId: widget.animalId),
       );
 
       if (addAnimalRes.errorCode == "PA0004") {
@@ -146,17 +148,10 @@ class _AnimalDiseaseModalState extends State<AnimalDiseaseModal> {
                               ? const SizedBox(
                                   height: 20,
                                   width: 20,
-                                  child:SizedBox(
-                      width: 80,
-                      height: 80,
-                      child: Center(
-                          child: FadingCircularDots(
-                        count: 10,
-                        radius: 20,
-                        dotRadius: 4,
-                        duration: Duration(milliseconds: 1200),
-                      )),
-                    )
+                                  child: CupertinoActivityIndicator(
+                                    radius: 10,
+                                    color: Colors.white,
+                                  ),
                                 )
                               : const Text(
                                   "Add Animal Disease",

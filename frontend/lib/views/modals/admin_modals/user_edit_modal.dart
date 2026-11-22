@@ -1,8 +1,8 @@
 import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/models/hive_models/user.dart';
 import 'package:petadoption/viewModel/admin_view_models/user_admin_view_model.dart';
 import 'package:provider/provider.dart';
@@ -176,19 +176,14 @@ class _UserEditModalState extends State<UserEditModal> {
                         height: 130,
                         width: 130,
                         fit: BoxFit.cover,
-                        placeholder: (context, url) => SizedBox(
+                        placeholder: (context, url) => const SizedBox(
                           height: 130,
                           width: 130,
-                          child: SizedBox(
-                            width: 80,
-                            height: 80,
-                            child: Center(
-                                child: FadingCircularDots(
-                              count: 10,
-                              radius: 20,
-                              dotRadius: 4,
-                              duration: Duration(milliseconds: 1200),
-                            )),
+                          child: Center(
+                            child: CupertinoActivityIndicator(
+                              radius: 14,
+                              color: Color(0xFF3E2723),
+                            ),
                           ),
                         ),
                         errorWidget: (context, url, error) => Image.asset(
@@ -317,4 +312,3 @@ class _UserEditModalState extends State<UserEditModal> {
     );
   }
 }
-

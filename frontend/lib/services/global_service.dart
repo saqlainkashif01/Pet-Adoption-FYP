@@ -34,8 +34,15 @@ class GlobalService {
   /// Role the current session is acting as (defaults to [primaryRole]).
   String get activeRole => _activeRole ?? primaryRole;
 
-  bool get canSwitchToAdopter => primaryRole.toLowerCase() == 'donor';
-  bool get canSwitchToDonor => primaryRole.toLowerCase() == 'adopter';
+  bool get isNgoUser =>
+      primaryRole.toLowerCase() == 'ngo' ||
+      (_user?.isNgo == true) ||
+      (_user?.orgName != null && _user!.orgName!.trim().isNotEmpty);
+
+  bool get canSwitchToAdopter =>
+      !isNgoUser && primaryRole.toLowerCase() == 'donor';
+  bool get canSwitchToDonor =>
+      !isNgoUser && primaryRole.toLowerCase() == 'adopter';
   bool get canSwitchMode => canSwitchToAdopter || canSwitchToDonor;
   bool get isInAdopterMode =>
       canSwitchToAdopter && activeRole.toLowerCase() == 'adopter';
@@ -46,6 +53,7 @@ class GlobalService {
       _activeRole!.toLowerCase() != primaryRole.toLowerCase();
 
   void setActiveRole(String role) {
+    if (isNgoUser) return;
     final target = role.toLowerCase();
     final primary = primaryRole.toLowerCase();
     if (target == primary) {

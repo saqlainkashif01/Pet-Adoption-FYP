@@ -165,6 +165,18 @@ module.exports = {
             });
           }
 
+          if (String(body.role).toLowerCase() === 'ngo') {
+            try {
+              const { notifyAdmins } = require('../notification/notification.service');
+              notifyAdmins({
+                title: 'New NGO Registration',
+                message: `New Animal Shelter / NGO "${body.org_name || body.organization_name || body.name}" registered and submitted verification docs.`,
+                type: 'kyc',
+                referenceId: results.insertId
+              }).catch(() => {});
+            } catch (_) {}
+          }
+
           userService.getUserById(results.insertId, (err, user) => {
             if (err || !user) {
               return res.status(201).json({
@@ -190,11 +202,11 @@ module.exports = {
 
   login: async (req,res) => {
     const { email,password } = req.body;
-    if (typeof email !== 'string' || typeof password !== 'string' || !password || password.length > 128) return failure(res,400,'Enter email and password');
-    if (!require('../../validation/users/email')(email)) return failure(res,400,'Please enter a valid email address');
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password || password.length > 128) return failure(res,400,'Please enter your login and password');
+    if (!require('../../validation/users/email')(email)) return failure(res,401,'Incorrect login or password');
     const db = require('../../config/database').promise();
     const [rows] = await db.query('SELECT * FROM users WHERE email=?',[email.trim().toLowerCase()]);
-    if (!rows.length) return failure(res,401,'Invalid email or password');
+    if (!rows.length) return failure(res,401,'Incorrect login or password');
     const user = rows[0];
     const profileTable = user.role === 'Adopter' ? 'adopters' : user.role === 'Donor' ? 'donors' : null;
     if (profileTable) {
@@ -221,13 +233,51 @@ module.exports = {
           verified = true;
         }
       }
-      if (!verified) return failure(res, 401, 'Invalid email or password');
-    } else if (!compareSync(password,user.password)) return failure(res,401,'Invalid email or password');
+      if (!verified) return failure(res, 401, 'Incorrect login or password');
+    } else if (!compareSync(password,user.password)) return failure(res,401,'Incorrect login or password');
     delete user.password;
     const payload = { id:user.user_id,email:user.email,role:user.role };
     const refreshToken = await generateRefreshToken(payload);
     const accessToken = generateAccessToken(payload);
     return res.json({ success:true,responseStatusCode:200,errorCode:'PA0004',data:{ accessToken,refreshToken,expiresIn:'3600',user } });
+  },
+
+  checkAvailability: async (req, res) => {
+    try {
+      const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+      const phone = typeof req.body.phone === 'string'
+        ? req.body.phone.trim()
+        : typeof req.body.phone_number === 'string'
+          ? req.body.phone_number.trim()
+          : '';
+
+      const db = require('../../config/database').promise();
+
+      if (email) {
+        const [emailRows] = await db.query('SELECT user_id FROM users WHERE LOWER(email) = ? LIMIT 1', [email]);
+        if (emailRows && emailRows.length > 0) {
+          return failure(res, 409, 'This email is already registered. Please log in or use a different email.');
+        }
+      }
+
+      if (phone) {
+        const [phoneRows] = await db.query('SELECT user_id FROM users WHERE phone_number = ? LIMIT 1', [phone]);
+        if (phoneRows && phoneRows.length > 0) {
+          return failure(res, 409, 'This phone number is already registered.');
+        }
+      }
+
+      return res.status(200).json({
+        success: true,
+        responseStatusCode: 200,
+        errorCode: 'PA0004',
+        message: 'Available',
+        data: { available: true }
+      });
+    } catch (error) {
+      console.error('Error checking availability:', error);
+      return failure(res, 500, 'Database error while checking availability');
+    }
   },
 
   getAllUsers: (req, res) => {

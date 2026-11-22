@@ -1,9 +1,9 @@
-const router = require("express").Router();
 const db = require('../../config/database').promise();
 const { success, failure, isAdmin } = require('../common/response');
 const upload = require('../middleware/upload');
 const { checkToken } = require('../auth/token_validation');
 const { checkAndAutoCompleteAdoption, evaluateMeetupStatus } = require('./adoption.service');
+const router = require("express").Router();
 router.use(checkToken);
 const meetupSelect = `SELECT m.*, m.location AS location_name, m.location AS address, donor.name AS donor_name, adopter.name AS adopter_name,
   donor.email AS donor_email, adopter.email AS adopter_email, p.name AS pet_name,
@@ -78,6 +78,34 @@ router.post('/',async (req,res) => {
     accepted[key]=(isAdmin(req)||String(owner)===String(req.user.id))&&Boolean(body[key]);
   }
   const [result] = await db.query('INSERT INTO MeetupRequest (pet_id,donor_id,adopter_id,location,time,latitude,longitude,add_verification,is_accepted_by_donor,is_accepted_by_adopter) VALUES (?,?,?,?,?,?,?,?,?,?)',[body.pet_id,donor,adopter,body.location.trim(),new Date(body.time),latitude,longitude,verification,accepted.is_accepted_by_donor,accepted.is_accepted_by_adopter]);
+
+  // Dispatch cross-role notifications
+  try {
+    const { sendNotification, notifyAdmins } = require('../notification/notification.service');
+    const otherUserId = String(donor) === String(req.user.id) ? adopter : donor;
+    const isAdopterInitiator = String(req.user.id) === String(adopter);
+
+    // Notify the other participant
+    sendNotification({
+      userId: otherUserId,
+      targetRole: isAdopterInitiator ? 'donor' : 'adopter',
+      title: isAdopterInitiator ? 'New Adoption Request' : 'New Meetup Scheduled',
+      message: isAdopterInitiator
+        ? `An adopter requested to meet and adopt ${pet.name || 'your pet'} at ${body.location.trim()}.`
+        : `A meetup for ${pet.name || 'pet'} has been scheduled at ${body.location.trim()} for ${new Date(body.time).toLocaleDateString()}.`,
+      type: isAdopterInitiator ? 'adoption' : 'meetup',
+      referenceId: result.insertId
+    }).catch(() => {});
+
+    // Notify Admins
+    notifyAdmins({
+      title: 'New Meetup Proposed',
+      message: `Meetup #${result.insertId} scheduled for pet "${pet.name || 'Pet'}" between user #${donor} and user #${adopter}.`,
+      type: 'meetup',
+      referenceId: result.insertId
+    }).catch(() => {});
+  } catch (_) {}
+
   const [rows] = await db.query(meetupSelect+' WHERE m.meetup_id=?',[result.insertId]);
   return success(res,rows[0],201);
 });
@@ -240,6 +268,61 @@ async function update(req, res) {
   }
 
   await db.query('UPDATE MeetupRequest SET ? WHERE meetup_id=?', [data, row.meetup_id]);
+
+  // Notify other participant and admins on changes
+  try {
+    const { sendNotification, notifyAdmins } = require('../notification/notification.service');
+    const otherUserId = String(row.donor_id) === String(req.user.id) ? row.adopter_id : row.donor_id;
+    const otherUserRole = String(row.donor_id) === String(req.user.id) ? 'adopter' : 'donor';
+
+    if (locationChanged || timeChanged) {
+      sendNotification({
+        userId: otherUserId,
+        targetRole: otherUserRole,
+        title: 'Meetup Rescheduled',
+        message: `The meetup arrangement was updated to ${data.location || row.location} on ${new Date(data.time || row.time).toLocaleDateString()}. Please confirm.`,
+        type: 'meetup',
+        referenceId: row.meetup_id
+      }).catch(() => {});
+
+      notifyAdmins({
+        title: 'Meetup Rescheduled',
+        message: `Meetup #${row.meetup_id} was rescheduled to ${data.location || row.location}.`,
+        type: 'meetup',
+        referenceId: row.meetup_id
+      }).catch(() => {});
+    }
+
+    if (data.is_accepted_by_donor === true || data.is_accepted_by_donor === 1) {
+      sendNotification({
+        userId: row.adopter_id,
+        targetRole: 'adopter',
+        title: 'Adoption Request Approved',
+        message: 'The donor approved your meetup & adoption request!',
+        type: 'adoption',
+        referenceId: row.meetup_id
+      }).catch(() => {});
+    } else if (data.is_accepted_by_adopter === true || data.is_accepted_by_adopter === 1) {
+      sendNotification({
+        userId: row.donor_id,
+        targetRole: 'donor',
+        title: 'Meetup Confirmed',
+        message: 'The adopter confirmed the meetup arrangement.',
+        type: 'meetup',
+        referenceId: row.meetup_id
+      }).catch(() => {});
+    } else if (data.status === 'rejected' || data.is_accepted_by_donor === false || data.is_accepted_by_donor === -1) {
+      sendNotification({
+        userId: row.adopter_id,
+        targetRole: 'adopter',
+        title: 'Adoption Request Rejected',
+        message: 'Your meetup / adoption request was not accepted.',
+        type: 'adoption',
+        referenceId: row.meetup_id
+      }).catch(() => {});
+    }
+  } catch (_) {}
+
   await checkAndAutoCompleteAdoption(row.meetup_id);
   const [updatedRows] = await db.query(meetupSelect + ' WHERE m.meetup_id=?', [row.meetup_id]);
   return success(res, updatedRows[0] || { ...row, ...data });

@@ -1,6 +1,7 @@
 // ignore_for_file: unused_local_variable
 
 import 'dart:async';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
@@ -45,7 +46,7 @@ void main() {
           debugShowCheckedModeBanner: false,
           builder: EasyLoading.init(),
           home: const Scaffold(
-            backgroundColor: Colors.white,
+            backgroundColor: Color(0xFFFAF6F0),
             body: SizedBox(), // Blank screen behind the loading spinner
           ),
         ),
@@ -142,17 +143,20 @@ Future<void> configSettingsWithTimeout() async {
 Future<void> registerLoader() async {
   EasyLoading.instance
     ..displayDuration = const Duration(milliseconds: 2000)
-    ..indicatorType = EasyLoadingIndicatorType.pulse
-    ..loadingStyle = EasyLoadingStyle.dark
-    ..indicatorSize = 45.0
-    ..radius = 10.0
-    ..progressColor = Colors.yellow
-    ..backgroundColor = Colors.green
-    ..indicatorColor = Colors.yellow
-    ..textColor = Colors.yellow
-    ..maskColor = Colors.blue.withValues(alpha: 0.5)
+    ..indicatorWidget = const CupertinoActivityIndicator(
+      radius: 16,
+      color: Color(0xFF3E2723),
+    )
+    ..loadingStyle = EasyLoadingStyle.custom
+    ..backgroundColor = Colors.transparent
+    ..boxShadow = const <BoxShadow>[]
+    ..radius = 0.0
+    ..contentPadding = const EdgeInsets.all(16)
+    ..indicatorColor = const Color(0xFF3E2723)
+    ..textColor = const Color(0xFF3E2723)
+    ..maskColor = const Color(0xFFFAF6F0).withOpacity(0.65)
+    ..maskType = EasyLoadingMaskType.custom
     ..userInteractions = false
-    ..maskType = EasyLoadingMaskType.black
     ..dismissOnTap = false;
 }
 

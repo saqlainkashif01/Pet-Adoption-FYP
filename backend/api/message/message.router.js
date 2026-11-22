@@ -10,6 +10,28 @@ const participant = (req, a, b) =>
 const validContent = (value) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= 5000;
 
+// Rate limiting & spam detection map: userId -> [timestamps]
+const recentMessageTimes = new Map();
+const lastMessageContent = new Map();
+
+function checkRateAndSpam(userId, content) {
+  const now = Date.now();
+  const times = recentMessageTimes.get(userId) || [];
+  // Keep only timestamps from last 60 seconds
+  const windowTimes = times.filter((t) => now - t < 60000);
+  if (windowTimes.length >= 30) {
+    return 'Too many messages sent. Please slow down and try again shortly.';
+  }
+  const last = lastMessageContent.get(userId);
+  if (last && last.content === content && now - last.time < 2000) {
+    return 'Duplicate message detected. Please wait a moment before sending.';
+  }
+  windowTimes.push(now);
+  recentMessageTimes.set(userId, windowTimes);
+  lastMessageContent.set(userId, { content, time: now });
+  return null;
+}
+
 function normalizeParticipantPair(u1, u2) {
   const n1 = Number(u1);
   const n2 = Number(u2);
@@ -420,6 +442,22 @@ router.post('/', async (req, res) => {
   if (!validContent(req.body.content)) {
     return failure(res, 400, 'Enter a message of 1 to 5000 characters');
   }
+
+  // Rate & spam protection
+  const spamErr = checkRateAndSpam(req.user.id, req.body.content.trim());
+  if (spamErr) {
+    return failure(res, 429, spamErr);
+  }
+
+  // Scam / Block check
+  const [blockRows] = await db.query(
+    'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+    [req.user.id, req.body.receiver_id, req.body.receiver_id, req.user.id]
+  );
+  if (blockRows.length) {
+    return failure(res, 403, 'Communication between these accounts is restricted.');
+  }
+
   const context = await resolveMessageContext(req, req.body.receiver_id);
   if (context.error) {
     return failure(res, 400, context.error);
@@ -443,6 +481,29 @@ router.post('/', async (req, res) => {
       context.adopterId,
     ]
   );
+
+  // Dispatch cross-role chat notification safely
+  try {
+    const { sendNotification } = require('../notification/notification.service');
+    const [senderRows] = await db.query('SELECT name FROM users WHERE user_id = ?', [req.user.id]);
+    const senderName = senderRows[0]?.name || 'Someone';
+    const previewText = req.body.content.trim().slice(0, 100);
+    const targetRole = (context.donorId && String(context.donorId) === String(req.body.receiver_id))
+      ? 'donor'
+      : (context.adopterId && String(context.adopterId) === String(req.body.receiver_id))
+        ? 'adopter'
+        : (String(req.user.role || '').toLowerCase() === 'donor' ? 'adopter' : 'donor');
+
+    sendNotification({
+      userId: req.body.receiver_id,
+      targetRole: targetRole,
+      title: `New Message from ${senderName}`,
+      message: previewText,
+      type: 'chat',
+      referenceId: context.petId || result.insertId || req.user.id
+    }).catch(() => {});
+  } catch (_) {}
+
   const [rows] = await db.query('SELECT * FROM Message WHERE message_id=?', [
     result.insertId,
   ]);
@@ -626,6 +687,140 @@ router.delete('/:message_id', async (req, res) => {
   if (!row) return;
   await db.query('DELETE FROM Message WHERE message_id=?', [row.message_id]);
   return success(res, { message_id: row.message_id });
+});
+
+// STEP 1: Pet-Scoped In-App Chat Initiation (No Premature Application/Meetup)
+router.post('/initiate', async (req, res) => {
+  await ensureMessageColumns();
+  const petId = req.body.petId || req.body.pet_id;
+  if (!petId) {
+    return failure(res, 400, 'petId is required');
+  }
+  const [pets] = await db.query(
+    'SELECT pet_id, name, user_id, donor_id, image_url, status, is_adopted FROM pets WHERE pet_id=?',
+    [petId]
+  );
+  if (!pets.length) {
+    return failure(res, 404, 'Pet not found');
+  }
+  const pet = pets[0];
+  const donorId = pet.owner_id ?? pet.user_id ?? pet.donor_id;
+  const adopterId = req.user.id;
+
+  if (String(donorId) === String(adopterId)) {
+    return failure(res, 400, 'Cannot start a chat on your own pet listing');
+  }
+
+  // Check if either participant has blocked the other
+  const [blockRows] = await db.query(
+    'SELECT 1 FROM user_blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?) LIMIT 1',
+    [adopterId, donorId, donorId, adopterId]
+  );
+  if (blockRows.length) {
+    return failure(res, 403, 'Communication between these accounts is restricted.');
+  }
+
+  // Check if an active conversation / thread already exists for (pet_id, adopter_id, donor_id)
+  const [existingMessages] = await db.query(
+    `SELECT message_id, content, timestamp FROM Message
+     WHERE pet_id = ? AND ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+     ORDER BY message_id DESC LIMIT 1`,
+    [pet.pet_id, adopterId, donorId, donorId, adopterId]
+  );
+
+  // Return public non-sensitive donor info (NEVER expose phone, CNIC, or private address)
+  const [donorUsers] = await db.query(
+    'SELECT user_id, name, email, profile_image, role FROM users WHERE user_id = ?',
+    [donorId]
+  );
+  const donor = donorUsers[0] || {};
+
+  return success(res, {
+    pet_id: pet.pet_id,
+    petId: pet.pet_id,
+    pet_name: pet.name,
+    petName: pet.name,
+    pet_image: pet.image_url ? fileUrl(req, pet.image_url) : null,
+    petImage: pet.image_url ? fileUrl(req, pet.image_url) : null,
+    donor_id: donorId,
+    donorId: donorId,
+    adopter_id: adopterId,
+    adopterId: adopterId,
+    donor_name: donor.name || 'Pet Owner',
+    donorName: donor.name || 'Pet Owner',
+    donor_email: donor.email || '',
+    donorEmail: donor.email || '',
+    donor_profile_image: donor.profile_image ? fileUrl(req, donor.profile_image) : null,
+    donorProfileImage: donor.profile_image ? fileUrl(req, donor.profile_image) : null,
+    has_existing: existingMessages.length > 0,
+    last_message: existingMessages[0]?.content || null,
+  });
+});
+
+// STEP 2: Scam Prevention - Report & Block User Actions
+router.post('/report', async (req, res) => {
+  const reportedUserId = req.body.reported_user_id || req.body.reportedUserId;
+  const reason = (req.body.reason || '').trim();
+  const details = (req.body.details || '').trim();
+  const petId = req.body.pet_id || req.body.petId || null;
+
+  if (!reportedUserId) {
+    return failure(res, 400, 'reported_user_id is required');
+  }
+  if (!reason || reason.length > 255) {
+    return failure(res, 400, 'Please provide a valid reason (up to 255 characters)');
+  }
+  if (String(reportedUserId) === String(req.user.id)) {
+    return failure(res, 400, 'You cannot report yourself');
+  }
+
+  const [result] = await db.query(
+    'INSERT INTO user_reports (reporter_id, reported_user_id, reason, details, pet_id) VALUES (?, ?, ?, ?, ?)',
+    [req.user.id, reportedUserId, reason, details, petId]
+  );
+
+  try {
+    const { notifyAdmins } = require('../notification/notification.service');
+    notifyAdmins({
+      title: 'User Report Submitted',
+      message: `User #${req.user.id} reported User #${reportedUserId} for: ${reason}`,
+      type: 'support',
+      referenceId: result.insertId,
+    }).catch(() => {});
+  } catch (_) {}
+
+  return success(res, { report_id: result.insertId, message: 'Report submitted successfully. PetMatch AI administrators will review it.' });
+});
+
+router.post('/block', async (req, res) => {
+  const blockedUserId = req.body.blocked_user_id || req.body.blockedUserId;
+  if (!blockedUserId) {
+    return failure(res, 400, 'blocked_user_id is required');
+  }
+  if (String(blockedUserId) === String(req.user.id)) {
+    return failure(res, 400, 'You cannot block yourself');
+  }
+  await db.query(
+    'INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)',
+    [req.user.id, blockedUserId]
+  );
+  return success(res, { message: 'User blocked successfully' });
+});
+
+router.delete('/block/:id', async (req, res) => {
+  await db.query(
+    'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
+    [req.user.id, req.params.id]
+  );
+  return success(res, { message: 'User unblocked successfully' });
+});
+
+router.get('/blocks', async (req, res) => {
+  const [rows] = await db.query(
+    'SELECT blocked_id, created_at FROM user_blocks WHERE blocker_id = ?',
+    [req.user.id]
+  );
+  return success(res, rows);
 });
 
 module.exports = router;

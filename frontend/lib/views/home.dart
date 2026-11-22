@@ -3,11 +3,13 @@ import 'package:circle_nav_bar/circle_nav_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/viewModel/home_view_model.dart';
 import 'package:petadoption/viewModel/message_view_model.dart';
+import 'package:petadoption/viewModel/notification_view_model.dart';
 import 'package:petadoption/views/message_info.dart';
 import 'package:petadoption/views/profile_page.dart';
 import 'package:petadoption/views/home_page.dart';
 import 'package:provider/provider.dart';
 import 'favourite_page.dart';
+import 'my_adopted_pets_view.dart';
 import 'my_pets_page.dart';
 import 'search_page.dart';
 
@@ -28,6 +30,7 @@ class _HomeState extends State<Home> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<MessageViewModel>().getMessagesInfo();
+        context.read<NotificationViewModel>().fetchNotifications(silent: true);
       }
     });
   }
@@ -122,6 +125,9 @@ class _HomeState extends State<Home> {
         controller: pageController,
         onPageChanged: (v) {
           viewModel.tabIndex = v;
+          if (v == 2 && mounted) {
+            context.read<NotificationViewModel>().fetchNotifications(silent: true);
+          }
         },
         children: [
           isDonor
@@ -131,9 +137,11 @@ class _HomeState extends State<Home> {
                       viewModel.tabIndex = 1;
                       pageController.jumpToPage(1);
                     })
-                  : FavouritePage(
-                      onBack: goHome,
-                      onExplore: goHome,
+                  : AdopterHybridPetsPage(
+                      onExplore: () {
+                        viewModel.tabIndex = 1;
+                        pageController.jumpToPage(1);
+                      },
                     )),
           const SearchPage(),
           const HomePage(),
@@ -248,8 +256,122 @@ class _NgoHybridPetsPageState extends State<NgoHybridPetsPage> {
         ),
       ),
       body: _selectedTab == 0
-          ? const MyPetsPage()
+          ? const MyPetsPage(isNgo: true)
           : FavouritePage(
+              title: 'Favourites',
+              onBack: () => setState(() => _selectedTab = 0),
+              onExplore: widget.onExplore,
+            ),
+    );
+  }
+}
+
+class AdopterHybridPetsPage extends StatefulWidget {
+  final VoidCallback? onExplore;
+  const AdopterHybridPetsPage({super.key, this.onExplore});
+
+  @override
+  State<AdopterHybridPetsPage> createState() => _AdopterHybridPetsPageState();
+}
+
+class _AdopterHybridPetsPageState extends State<AdopterHybridPetsPage> {
+  int _selectedTab = 0; // 0: My Adopted Pets, 1: Saved Favorites
+
+  @override
+  Widget build(BuildContext context) {
+    const espresso = Color(0xFF3D1B00);
+    const cream = Color(0xFFF7EEDD);
+
+    return Scaffold(
+      backgroundColor: const Color(0xfffbf9f6),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(60),
+        child: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: Color(0xFFEFE6DA), width: 1)),
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: cream,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedTab = 0),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _selectedTab == 0 ? espresso : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.pets,
+                              size: 16,
+                              color: _selectedTab == 0 ? Colors.white : espresso,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'My Adopted Pets',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedTab == 0 ? Colors.white : espresso,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedTab = 1),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        decoration: BoxDecoration(
+                          color: _selectedTab == 1 ? espresso : Colors.transparent,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.favorite,
+                              size: 16,
+                              color: _selectedTab == 1 ? Colors.white : espresso,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Saved Favorites',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: _selectedTab == 1 ? Colors.white : espresso,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: _selectedTab == 0
+          ? MyAdoptedPetsView(onExplore: widget.onExplore)
+          : FavouritePage(
+              title: 'Favourites',
               onBack: () => setState(() => _selectedTab = 0),
               onExplore: widget.onExplore,
             ),

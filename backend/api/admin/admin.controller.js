@@ -66,6 +66,22 @@ module.exports = {
         [targetStatus, isRescuer, ngoId]
       );
 
+      // Notify the NGO of Admin verification status
+      try {
+        const { sendNotification } = require('../notification/notification.service');
+        const isApproved = targetStatus === 'Verified';
+        sendNotification({
+          userId: ngoId,
+          targetRole: 'ngo',
+          title: isApproved ? 'NGO Registration Approved' : 'NGO Registration Rejected',
+          message: isApproved
+            ? 'Your Animal Shelter / NGO registration has been verified and approved!'
+            : 'Your Animal Shelter / NGO registration request was not approved.',
+          type: 'kyc',
+          referenceId: ngoId
+        }).catch(() => {});
+      } catch (_) {}
+
       const [updated] = await db.query(
         `SELECT user_id, name, email, phone_number, role,
           COALESCE(org_name, organization_name) AS org_name,

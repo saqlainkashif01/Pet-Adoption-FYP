@@ -28,15 +28,25 @@ router.get('/:id',async(req,res)=>{const [rows]=await db.query(select+' WHERE v.
 router.post('/',async(req,res)=>{
  const address=typeof req.body.address==='string'?req.body.address.trim():'';
  if(address.length<5||address.length>500)return failure(res,400,'Enter your address (5–500 characters)');
+ const cnicNumber=typeof req.body.cnic_number==='string'?req.body.cnic_number.trim():(typeof req.body.cnicNumber==='string'?req.body.cnicNumber.trim():null);
  if (req.body.is_rescuer != null || req.body.organization_name != null) {
    const isRescuer = Boolean(req.body.is_rescuer);
    const orgName = req.body.organization_name ? String(req.body.organization_name).trim() : null;
    await db.query('UPDATE users SET is_rescuer=?, organization_name=? WHERE user_id=?', [isRescuer, orgName, req.user.id]);
  }
- await db.query(`INSERT INTO user_verifications (user_id,address,verification_status) VALUES (?,?,'Pending')
- ON DUPLICATE KEY UPDATE address=VALUES(address),verification_status='Pending',rejection_reason=NULL`,[req.user.id,address]);
+ await db.query(`INSERT INTO user_verifications (user_id,address,cnic_number,verification_status) VALUES (?,?,?,'Pending')
+ ON DUPLICATE KEY UPDATE address=VALUES(address),cnic_number=COALESCE(VALUES(cnic_number),cnic_number),verification_status='Pending',rejection_reason=NULL`,[req.user.id,address,cnicNumber]);
  const [rows]=await db.query(select+' WHERE v.user_id=?',[req.user.id]);
  await db.query("UPDATE meetup_verifications SET adopter_verification_status='Pending' WHERE verification_id=?",[rows[0].verification_id]);
+ try {
+  const { notifyAdmins } = require('../notification/notification.service');
+  notifyAdmins({
+   title: 'New CNIC Verification Request',
+   message: `User #${req.user.id} (${req.user.name || req.user.email || 'User'}) submitted CNIC verification documents.`,
+   type: 'kyc',
+   referenceId: rows[0].verification_id
+  }).catch(() => {});
+ } catch (_) {}
  return success(res,normalizeMedia(req,rows[0]),201);
 });
 router.put('/:id',async(req,res)=>{
@@ -49,6 +59,66 @@ router.put('/:id',async(req,res)=>{
  const reason=String(req.body.rejection_reason||'').trim();if(reason.length>500||(status==='Rejected'&&!reason))return failure(res,400,'Enter a rejection reason (up to 500 characters)');
  await db.query('UPDATE user_verifications SET verification_status=?,rejection_reason=? WHERE verification_id=?',[status,status==='Rejected'?reason:null,req.params.id]);
  await db.query('UPDATE meetup_verifications SET adopter_verification_status=? WHERE verification_id=?',[status,req.params.id]);
+ if (status === 'Approved') {
+   await db.query('UPDATE users SET verification_status="Verified" WHERE user_id=?', [rows[0].user_id]);
+ }
+
+ // Transition pending adoption applications and send cross-role notifications
+ try {
+  const { sendNotification } = require('../notification/notification.service');
+  const isApproved = status === 'Approved';
+
+  if (isApproved) {
+    // 1. Transition any 'Pending Identity Verification' applications by that adopter to 'Pending Owner Approval'
+    const [pendingApps] = await db.query(
+      `SELECT a.application_id, a.pet_id, a.donor_id, p.name AS pet_name
+       FROM adoption_applications a
+       JOIN pets p ON p.pet_id = a.pet_id
+       WHERE a.adopter_id = ? AND a.status = 'Pending Identity Verification'`,
+      [rows[0].user_id]
+    );
+
+    if (pendingApps.length) {
+      await db.query(
+        `UPDATE adoption_applications SET status = 'Pending Owner Approval'
+         WHERE adopter_id = ? AND status = 'Pending Identity Verification'`,
+        [rows[0].user_id]
+      );
+
+      // Notify relevant pet Donors/NGOs
+      for (const app of pendingApps) {
+        sendNotification({
+          userId: app.donor_id,
+          targetRole: 'donor',
+          title: 'Verified Adoption Application',
+          message: `KYC Verified: Adopter ${rows[0].user_name || 'an adopter'} has applied to adopt ${app.pet_name}. Please review their application.`,
+          type: 'adoption',
+          referenceId: app.application_id,
+        }).catch(() => {});
+      }
+    }
+
+    // Notify Adopter
+    sendNotification({
+      userId: rows[0].user_id,
+      targetRole: 'adopter',
+      title: 'CNIC Identity Verified! 🎉',
+      message: 'Your CNIC identity verification has been approved! Your pending adoption application has advanced to owner review.',
+      type: 'kyc',
+      referenceId: req.params.id,
+    }).catch(() => {});
+  } else {
+    // Rejected: notify Adopter with reason
+    sendNotification({
+      userId: rows[0].user_id,
+      targetRole: 'adopter',
+      title: 'CNIC Verification Update',
+      message: `Your CNIC identity verification was rejected: ${reason || 'Please review your uploaded documents.'}. You can re-upload from your profile.`,
+      type: 'kyc',
+      referenceId: req.params.id,
+    }).catch(() => {});
+  }
+ } catch (_) {}
  if (status === 'Approved') {
    try {
      const [meetups] = await db.query(

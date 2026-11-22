@@ -161,7 +161,7 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Your 6-D Adopter Profile Calibrated',
+                            'Your 6-D Compatibility Profile',
                             style: TextStyle(
                               color: espresso,
                               fontSize: 18,
@@ -191,31 +191,31 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                 ),
                 _buildDimensionRow(
                   icon: Icons.directions_run_rounded,
-                  label: 'Activity & Exercise',
+                  label: 'Activity',
                   score: scores['activity_level'] ?? 50,
                   description: 'Daily energy matching',
                 ),
                 _buildDimensionRow(
                   icon: Icons.schedule_rounded,
-                  label: 'Time Availability',
+                  label: 'Schedule',
                   score: scores['time_availability'] ?? 50,
                   description: 'Presence & alone-time tolerance',
                 ),
                 _buildDimensionRow(
                   icon: Icons.verified_user_rounded,
-                  label: 'Experience Level',
+                  label: 'Experience',
                   score: scores['experience_level'] ?? 50,
                   description: 'Handling comfort & readiness',
                 ),
                 _buildDimensionRow(
                   icon: Icons.savings_rounded,
-                  label: 'Care & Grooming Budget',
+                  label: 'Care Budget',
                   score: scores['care_budget'] ?? 50,
                   description: 'Maintenance & medical readiness',
                 ),
                 _buildDimensionRow(
                   icon: Icons.family_restroom_rounded,
-                  label: 'Household Safety & Fit',
+                  label: 'Household Fit',
                   score: scores['household_fit'] ?? 50,
                   description: 'Kid & other pet compatibility',
                 ),
@@ -246,8 +246,8 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                 ),
                 const SizedBox(height: 22),
                 CustomButton(
-                  text: 'View Personalized Matches',
-                  backgroundcolor: deepBrown,
+                  text: 'View My Best Matches',
+                  backgroundcolor: espresso,
                   fontcolor: Colors.white,
                   height: 50,
                   onTap: () {
@@ -389,7 +389,7 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                         QuestionnaireProgressBar(
                           currentStep: vm.currentStep,
                           totalSteps: QuestionnaireViewModel.totalSteps,
-                          activeColor: darkAmber,
+                          activeColor: espresso,
                           inactiveColor: cardBorder,
                         ),
                         const SizedBox(height: 10),
@@ -399,8 +399,8 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                             Text(
                               'Step ${vm.currentStep + 1} of ${QuestionnaireViewModel.totalSteps}',
                               style: const TextStyle(
-                                color: darkAmber,
-                                fontSize: 12.5,
+                                color: espresso,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: 0.2,
                               ),
@@ -409,7 +409,7 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                               _getStepHeadline(vm.currentStep),
                               style: const TextStyle(
                                 color: Color(0xFF795548),
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -446,21 +446,23 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                         if (vm.currentStep > 0) ...[
                           Expanded(
                             flex: 2,
-                            child: OutlinedButton(
-                              onPressed: isSaving ? null : () => vm.previousStep(),
-                              style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: cardBorder, width: 1.4),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
+                            child: SizedBox(
+                              height: 50,
+                              child: OutlinedButton(
+                                onPressed: isSaving ? null : () => vm.previousStep(),
+                                style: OutlinedButton.styleFrom(
+                                  side: const BorderSide(color: cardBorder, width: 1.4),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(30),
+                                  ),
                                 ),
-                                padding: const EdgeInsets.symmetric(vertical: 14),
-                              ),
-                              child: const Text(
-                                'Back',
-                                style: TextStyle(
-                                  color: deepBrown,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
+                                child: const Text(
+                                  'Back',
+                                  style: TextStyle(
+                                    color: espresso,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
                                 ),
                               ),
                             ),
@@ -468,15 +470,15 @@ class _QuestionnaireBodyState extends State<_QuestionnaireBody> {
                           const SizedBox(width: 12),
                         ],
                         Expanded(
-                          flex: 3,
+                          flex: vm.currentStep > 0 ? 3 : 1,
                           child: CustomButton(
                             text: vm.currentStep == (QuestionnaireViewModel.totalSteps - 1)
-                                ? 'Save & Calibrate Profile'
-                                : 'Next Step',
+                                ? 'Complete Profile'
+                                : 'Next',
                             isLoading: isSaving || vm.busy,
-                            backgroundcolor: deepBrown,
+                            backgroundcolor: espresso,
                             fontcolor: Colors.white,
-                            height: 48,
+                            height: 50,
                             onTap: (isSaving || vm.busy)
                                 ? null
                                 : () async {
@@ -1032,25 +1034,24 @@ class _SelectableCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const Color espresso = Color(0xFF3D1C06);
-    const Color deepBrown = Color(0xFF5D1F00);
     const Color darkAmber = Color(0xFFE65100);
     const Color cardBorder = Color(0xFFEADBCE);
     const Color selectedBg = Color(0xFFFFF4EB);
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 11),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(18),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
           decoration: BoxDecoration(
             color: selected ? selectedBg : Colors.white,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(18),
             border: Border.all(
               color: selected ? darkAmber : cardBorder,
-              width: selected ? 1.8 : 1.0,
+              width: selected ? 2.0 : 1.2,
             ),
             boxShadow: selected
                 ? [
@@ -1060,23 +1061,29 @@ class _SelectableCard extends StatelessWidget {
                       offset: const Offset(0, 2),
                     ),
                   ]
-                : null,
+                : [
+                    const BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 4,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
                   color: selected
                       ? darkAmber.withValues(alpha: 0.16)
                       : const Color(0xFFF7EFE9),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Icon(
                   icon,
-                  color: selected ? deepBrown : const Color(0xFF8D6E63),
+                  color: selected ? espresso : const Color(0xFF8D6E63),
                   size: 22,
                 ),
               ),
@@ -1138,21 +1145,21 @@ class _SelectableCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Container(
-                width: 22,
-                height: 22,
+                width: 24,
+                height: 24,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: selected ? darkAmber : Colors.transparent,
+                  color: selected ? espresso : Colors.transparent,
                   border: Border.all(
-                    color: selected ? darkAmber : const Color(0xFFD6C7BC),
-                    width: 1.6,
+                    color: selected ? espresso : const Color(0xFFD6C7BC),
+                    width: 1.8,
                   ),
                 ),
                 child: selected
                     ? const Icon(
                         Icons.check_rounded,
                         color: Colors.white,
-                        size: 14,
+                        size: 15,
                       )
                     : null,
               ),

@@ -29,23 +29,93 @@ class PetCareFields extends StatelessWidget {
     'dogs': 'Comfortable with dogs',
     'apartment': 'Suitable for apartment living',
   };
+
+  InputDecoration _dropdownDecoration(String label) => InputDecoration(
+        labelText: label,
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(30),
+          borderSide: const BorderSide(color: Colors.grey),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(30),
+          borderSide: const BorderSide(color: Colors.grey),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(30),
+          borderSide: const BorderSide(color: Color(0xFF5D1F00), width: 1.5),
+        ),
+      );
+
+  Widget _buildAiCalloutBanner() => Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 8, bottom: 6),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF8EE),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFFFE0B2), width: 1),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 16,
+                  color: Colors.amber.shade900,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'Help Our AI Find the Best Forever Home',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF5D1F00),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              "Sharing honest, accurate details about this pet's behavior and care needs powers our compatibility engine—matching them with adopters whose lifestyle truly fits and preventing stressful returns. Leave any field as 'Unknown' if you're unsure.",
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.35,
+                color: Colors.brown.shade800,
+              ),
+            ),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => ExpansionTile(
         tilePadding: EdgeInsets.zero,
-        title: const Text('Care & lifestyle details'),
-        subtitle: const Text('Help adopters find a suitable companion'),
+        title: const Text(
+          'Care & lifestyle details',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF5D1F00),
+          ),
+        ),
+        subtitle: _buildAiCalloutBanner(),
         children: [
-          const Text(
-              'Describe this individual pet. Choose Unknown when unsure; these details help matching and are not guarantees.'),
           for (final entry in options.entries)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: DropdownButtonFormField<String>(
                 initialValue: value[entry.key] as String? ?? 'unknown',
                 isExpanded: true,
-                decoration: InputDecoration(
-                    labelText: labels[entry.key],
-                    border: const OutlineInputBorder()),
+                decoration: _dropdownDecoration(labels[entry.key] ?? ''),
                 items: ['unknown', ...entry.value]
                     .map((v) => DropdownMenuItem(
                         value: v, child: Text(v.replaceAll('_', ' '))))
@@ -59,11 +129,9 @@ class PetCareFields extends StatelessWidget {
               child: DropdownButtonFormField<int>(
                 initialValue: value[key] as int? ?? -1,
                 isExpanded: true,
-                decoration: InputDecoration(
-                    labelText: key == 'exercise_minutes'
-                        ? 'Daily exercise needed (minutes)'
-                        : 'Maximum hours comfortably alone',
-                    border: const OutlineInputBorder()),
+                decoration: _dropdownDecoration(key == 'exercise_minutes'
+                    ? 'Daily exercise needed (minutes)'
+                    : 'Maximum hours comfortably alone'),
                 items: [
                   -1,
                   if (key == 'exercise_minutes')

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
@@ -108,7 +109,7 @@ class _StrayRadarScreenState extends State<StrayRadarScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                    child: CupertinoActivityIndicator(color: Colors.white, radius: 9),
                   )
                 : const Icon(Icons.my_location, color: Colors.white),
             onPressed: _fetchUserGps,

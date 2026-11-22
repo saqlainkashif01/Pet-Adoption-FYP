@@ -21,7 +21,8 @@ router.get('/', async (req, res) => {
 
   // Fetch adopter's existing favorites for behavioral re-ranking
   const [favorites] = await db.query(
-    'SELECT f.pet_id, p.animal, p.category, p.breed, p.care_profile FROM favorites f JOIN pets p ON f.pet_id=p.pet_id WHERE f.user_id=?',
+    'SELECT f.pet_id, p.category, COALESCE(a.type_name, p.category) AS animal, p.breed, p.care_profile ' +
+      'FROM favorites f JOIN pets p ON f.pet_id=p.pet_id LEFT JOIN animaltypes a ON a.type_id=p.type_id WHERE f.user_id=?',
     [req.user.id]
   );
 
@@ -68,7 +69,8 @@ router.get('/:petId', async (req, res) => {
   }
 
   const [favorites] = await db.query(
-    'SELECT f.pet_id, p.animal, p.category, p.breed, p.care_profile FROM favorites f JOIN pets p ON f.pet_id=p.pet_id WHERE f.user_id=?',
+    'SELECT f.pet_id, p.category, COALESCE(a.type_name, p.category) AS animal, p.breed, p.care_profile ' +
+      'FROM favorites f JOIN pets p ON f.pet_id=p.pet_id LEFT JOIN animaltypes a ON a.type_id=p.type_id WHERE f.user_id=?',
     [req.user.id]
   );
 

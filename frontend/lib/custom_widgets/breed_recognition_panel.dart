@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/pet_discovery_service.dart';
@@ -79,7 +80,16 @@ class _BreedRecognitionPanelState extends State<BreedRecognitionPanel> {
               icon: const Icon(Icons.add_a_photo_outlined),
               label: Text(
                   busy ? 'Analysing photo…' : 'Choose photo & check breed')),
-          if (busy) const LinearProgressIndicator(),
+          if (busy)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: CupertinoActivityIndicator(
+                  radius: 14,
+                  color: Color(0xFF3E2723),
+                ),
+              ),
+            ),
           if (error != null)
             Text(error!, style: const TextStyle(color: Colors.deepOrange)),
           if (result != null) ...[

@@ -132,6 +132,32 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
     if (!await validLinks(req,res,{ ...rows[0],...changes, payment_status: changes.payment_status })) return;
     await db.query(`UPDATE ${table} SET ${keys.map(key => `${key}=?`).join(',')} WHERE ${id}=?`, [...keys.map(key => req.body[key]), req.params.id]);
     const [updated] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [req.params.id]);
+
+    if (table === 'applications' && req.body.verification_status && updated[0]?.user_id) {
+      try {
+        const { sendNotification } = require('../notification/notification.service');
+        const st = String(req.body.verification_status).toLowerCase();
+        if (st === 'approved' || st === 'accepted') {
+          sendNotification({
+            userId: updated[0].user_id,
+            targetRole: 'adopter',
+            title: 'Adoption Request Approved',
+            message: 'Your adoption application has been approved!',
+            type: 'adoption',
+            referenceId: updated[0].application_id
+          }).catch(() => {});
+        } else if (st === 'rejected') {
+          sendNotification({
+            userId: updated[0].user_id,
+            targetRole: 'adopter',
+            title: 'Adoption Request Rejected',
+            message: 'Your adoption application was reviewed and not approved at this time.',
+            type: 'adoption',
+            referenceId: updated[0].application_id
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
     try {
       const meetupId = table === 'meetup_verifications' ? req.params.id : updated[0]?.meetup_id;
       if (meetupId) {

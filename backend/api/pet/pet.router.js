@@ -52,7 +52,7 @@ const owns = (req, pet) => isAdmin(req) || String(pet.user_id || pet.donor_id) =
 const canListOrManage = (req) => isAdmin(req) || ['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase());
 const canEdit = (req, pet) => isAdmin(req) ||
   (['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase()) && owns(req, pet));
-const visible = (req, pet) => owns(req, pet) || pet.is_approved === 'Approved';
+const visible = (req, pet) => owns(req, pet) || String(pet.is_approved || '').toLowerCase() === 'approved';
 
 async function list(req, res, field, value) {
   const conditions = []; const values = [];
@@ -224,6 +224,13 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   } catch (err) {
     // Non-blocking embedding generation
   }
+
+  // Cross-role notification: calculate 6-D compatibility score and notify adopters scoring >= 80%
+  try {
+    const { notifyMatchingAdoptersForPet } = require('../notification/notification.service');
+    notifyMatchingAdoptersForPet({ petId: result.insertId }).catch(() => {});
+  } catch (_) {}
+
   return success(res, pets.present(req, await pets.find(result.insertId)), 201);
 });
 async function update(req, res) {

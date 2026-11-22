@@ -18,6 +18,7 @@ class MyPetsViewModel extends BaseViewModel {
   List<PetResponse>? myPets;
   List<PetResponse>? filteredPets;
   String searchQuery = '';
+  String statusFilter = 'All Pets';
 
   Color getStatusColor(String? status) {
     final s = (status ?? '').trim().toLowerCase();
@@ -68,13 +69,34 @@ class MyPetsViewModel extends BaseViewModel {
     }
   }
 
+  void setStatusFilter(String filter) {
+    statusFilter = filter;
+    filterPets(searchQuery);
+  }
+
   void filterPets(String query) {
     searchQuery = query;
+    var list = myPets ?? [];
+
+    if (statusFilter == 'Listed Pets') {
+      list = list
+          .where((p) =>
+              !p.isAdoptedClean &&
+              (p.isLive == true ||
+                  p.isAvailable ||
+                  (p.status != null &&
+                      p.status!.toLowerCase() == 'available') ||
+                  !p.isRejectedClean))
+          .toList();
+    } else if (statusFilter == 'Adopted Pets') {
+      list = list.where((p) => p.isAdoptedClean).toList();
+    }
+
     if (query.trim().isEmpty) {
-      filteredPets = myPets != null ? List.from(myPets!) : [];
+      filteredPets = List.from(list);
     } else {
       final q = query.toLowerCase();
-      filteredPets = myPets?.where((p) {
+      filteredPets = list.where((p) {
         final name = p.name?.toLowerCase() ?? '';
         final breed = p.breed?.toLowerCase() ?? '';
         final animal = p.animal?.toLowerCase() ?? '';

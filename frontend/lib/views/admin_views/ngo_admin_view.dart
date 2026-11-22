@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../custom_widgets/app_back_button.dart';
 import '../../custom_widgets/app_network_image.dart';
@@ -236,7 +237,12 @@ class _NgoAdminViewState extends State<NgoAdminView> {
           _buildFilterChips(),
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(
+                    child: CupertinoActivityIndicator(
+                      radius: 16,
+                      color: Color(0xFF3E2723),
+                    ),
+                  )
                 : _errorMessage != null
                     ? _buildErrorView()
                     : _filteredNgos.isEmpty

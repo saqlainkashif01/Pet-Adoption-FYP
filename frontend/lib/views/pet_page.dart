@@ -4,6 +4,7 @@ import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/services/global_service.dart';
 import '../custom_widgets/pet_care_fields.dart';
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -573,10 +574,9 @@ class _PetPageState extends State<PetPage> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                            child: CupertinoActivityIndicator(
+                              radius: 8,
+                              color: Colors.white,
                             ),
                           )
                         : const Icon(
@@ -689,6 +689,7 @@ class _PetPageState extends State<PetPage> {
             controller: nameController,
             hintText: "Name",
             icon: Icons.pets,
+            borderRadius: BorderRadius.circular(30),
             validator: (value) => value == null || value.isEmpty
                 ? 'Enter Your Animal Name Please'
                 : null,
@@ -700,6 +701,7 @@ class _PetPageState extends State<PetPage> {
             icon: viewModel.hasPhoto ? Icons.lock_outline : Icons.animation,
             readOnly: true,
             enabled: false,
+            borderRadius: BorderRadius.circular(30),
             autovalidateMode: AutovalidateMode.disabled,
             fillColor: Colors.grey.shade200,
             onTap: null,
@@ -761,6 +763,7 @@ class _PetPageState extends State<PetPage> {
                   icon: Icons.type_specimen,
                   readOnly: true,
                   enabled: !viewModel.isBreedLocked,
+                  borderRadius: BorderRadius.circular(30),
                   autovalidateMode: AutovalidateMode.disabled,
                   fillColor: viewModel.isBreedLocked
                       ? Colors.grey.shade200
@@ -810,6 +813,7 @@ class _PetPageState extends State<PetPage> {
             keyboardType: TextInputType.number,
             hintText: "Age",
             icon: Icons.height,
+            borderRadius: BorderRadius.circular(30),
             validator: (value) => value == null || value.isEmpty
                 ? 'Enter Animal Age Please'
                 : null,
@@ -819,6 +823,7 @@ class _PetPageState extends State<PetPage> {
             hintText: "Gender",
             icon: Icons.g_mobiledata,
             readOnly: true,
+            borderRadius: BorderRadius.circular(30),
             onTap: () => viewModel.getGender(),
             validator: (value) => value == null || value.isEmpty
                 ? 'Enter Animal Gender Please'
@@ -827,6 +832,7 @@ class _PetPageState extends State<PetPage> {
           DefaultTextInput(
             controller: descriptionController,
             hintText: "Description",
+            borderRadius: BorderRadius.circular(30),
             icon: Icons.description,
           ),
           const SizedBox(height: 8),
@@ -914,9 +920,9 @@ class _PetPageState extends State<PetPage> {
               const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                child: CupertinoActivityIndicator(
+                  radius: 8,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(width: 10),

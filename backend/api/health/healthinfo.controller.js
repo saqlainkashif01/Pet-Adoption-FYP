@@ -105,6 +105,7 @@ module.exports = {
             return res.status(200).json({
                 success: true,
                 responseStatusCode: 200,
+                errorCode: 'PA0004',
                 data: results[0] || {
                     pet_id: String(req.healthPet.pet_id),
                     pet_name: req.healthPet.name,

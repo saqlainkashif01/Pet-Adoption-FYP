@@ -5,11 +5,13 @@ const {
     updateUser,
     deleteUser,
     login,
-    getUserByEmail // 1. ADD THIS HERE
+    getUserByEmail,
+    checkAvailability
 } = require("./user.controller");
 
 const { addUserValdation } = require("../../validation/users/user.validation");
 const { refreshTokenHandler, logout } = require("../auth/refresh_token");
+const { forgotPassword, resetPassword } = require("../auth/password_reset");
 const router = require("express").Router();
 const db = require('../../config/database').promise();
 const upload = require('../middleware/upload');
@@ -45,13 +47,26 @@ const blockAdminSignup = (req, res, next) =>
 router.post("/", maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
 router.post("/register", maybeUploadDoc, blockAdminSignup, addUserValdation, registerUser);
 router.post('/upload-ngo-doc', upload.single('certificate'), (req, res) => {
+  const notifyDocUploaded = () => {
+    try {
+      const { notifyAdmins } = require('../notification/notification.service');
+      notifyAdmins({
+        title: 'New NGO Document Uploaded',
+        message: 'An NGO submitted or updated their official registration document.',
+        type: 'kyc'
+      }).catch(() => {});
+    } catch (_) {}
+  };
+
   if (!req.file) {
     return upload.single('image')(req, res, (err) => {
       if (err || !req.file) return failure(res, 400, 'Choose a certificate image to upload');
+      notifyDocUploaded();
       const relative = `/uploads/${req.file.filename}`;
       return success(res, { url: relative, full_url: fileUrl(req, relative) });
     });
   }
+  notifyDocUploaded();
   const relative = `/uploads/${req.file.filename}`;
   return success(res, { url: relative, full_url: fileUrl(req, relative) });
 });
@@ -91,6 +106,17 @@ for (const [route, field] of [['upload-cnic','cnic_pic'], ['upload-cnic-back','c
     await db.query(`INSERT INTO user_verifications (user_id,${field}) VALUES (?,?)
       ON DUPLICATE KEY UPDATE ${field}=VALUES(${field}),verification_status='Pending',rejection_reason=NULL`, [req.params.id, `/uploads/${req.file.filename}`]);
     await db.query("UPDATE meetup_verifications SET adopter_verification_status='Pending' WHERE verification_id IN (SELECT verification_id FROM user_verifications WHERE user_id=?)",[req.params.id]);
+
+    try {
+      const { notifyAdmins } = require('../notification/notification.service');
+      notifyAdmins({
+        title: 'New CNIC Document Uploaded',
+        message: `User #${req.params.id} uploaded identity verification document (${field.replace(/_/g, ' ')}).`,
+        type: 'kyc',
+        referenceId: req.params.id
+      }).catch(() => {});
+    } catch (_) {}
+
     const [rows] = await db.query('SELECT * FROM user_verifications WHERE user_id=?', [req.params.id]);
     return success(res, normalizeMedia(req, rows[0]));
   });
@@ -101,6 +127,9 @@ router.get("/id/:id", checkToken, getUserById); // Support both /api/users/5 and
 router.patch("/", checkToken, updateUser);
 router.delete("/", checkToken, deleteUser);
 router.post("/login", login);
+router.post("/check-availability", checkAvailability);
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 router.post("/token", refreshTokenHandler);
 router.post("/logout", logout);
 

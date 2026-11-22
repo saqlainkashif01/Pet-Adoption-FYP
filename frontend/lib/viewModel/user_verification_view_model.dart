@@ -89,6 +89,7 @@ class UserVerificationViewModel extends BaseViewModel {
       var res = await _apiService.addUserVerification(UserVerification(
           userId: effectiveUserId,
           address: verification.address,
+          cnicNumber: verification.cnicNumber,
           isRescuer: verification.isRescuer,
           organizationName: verification.organizationName));
       if (res.errorCode != 'PA0004') {

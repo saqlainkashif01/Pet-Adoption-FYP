@@ -3,7 +3,6 @@
 import "dart:async";
 import "dart:convert";
 
-import "package:firebase_auth/firebase_auth.dart" as firebase_auth;
 import "package:flutter/material.dart";
 import "package:http/http.dart" as http;
 import "package:petadoption/models/api_status.dart";
@@ -51,7 +50,6 @@ import "../models/response_models/pet_response.dart";
 import "../models/response_models/secure_meetup.dart";
 
 class APIService implements IAPIService {
-  final firebase_auth.FirebaseAuth _auth = firebase_auth.FirebaseAuth.instance;
   final HttpService _httpService = locator<HttpService>();
   final GlobalService _globalService = locator<GlobalService>();
 
@@ -110,6 +108,23 @@ class APIService implements IAPIService {
   }
 
   @override
+  Future<ApiStatus> checkAvailability({required String email, String? phone}) async {
+    try {
+      final payload = <String, dynamic>{
+        'email': email.trim().toLowerCase(),
+      };
+      if (phone != null && phone.trim().isNotEmpty) {
+        payload['phone'] = phone.trim();
+        payload['phone_number'] = phone.trim();
+      }
+      var response = await _httpService.postData('api/auth/check-availability', payload);
+      return await _processResponse(response);
+    } catch (e, s) {
+      return _handleError(e, s);
+    }
+  }
+
+  @override
   Future<ApiStatus> signUp(SignupRequest signup) async {
     try {
       var response = await _httpService.postData('api/users/', signup.toJson());
@@ -142,19 +157,38 @@ class APIService implements IAPIService {
   }
 
   @override
-  Future<ApiStatus> resetPassword(LoginRequest login) async {
+  Future<ApiStatus> forgotPassword({required String email}) async {
     try {
-      await _auth.sendPasswordResetEmail(email: login.email.trim());
-      return ApiStatus(data: null, errorCode: "PA0004");
-    } on firebase_auth.FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found') {
-        return ApiStatus(data: null, errorCode: 'PA0004');
-      }
-      return ApiStatus(
-          data: e.message ?? 'Could not send reset email', errorCode: 'PA0006');
+      var response = await _httpService.postData('api/auth/forgot-password', {
+        'email': email.trim(),
+      });
+      return await _processResponse(response);
     } catch (e, s) {
       return _handleError(e, s);
     }
+  }
+
+  @override
+  Future<ApiStatus> resetPasswordWithCode({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      var response = await _httpService.postData('api/auth/reset-password', {
+        'email': email.trim(),
+        'code': code.trim(),
+        'newPassword': newPassword,
+      });
+      return await _processResponse(response);
+    } catch (e, s) {
+      return _handleError(e, s);
+    }
+  }
+
+  @override
+  Future<ApiStatus> resetPassword(LoginRequest login) async {
+    return forgotPassword(email: login.email);
   }
 
   // <============================ User Requests =======================>
@@ -786,6 +820,73 @@ class APIService implements IAPIService {
       _processResponse(await _httpService.deleteData(
           'api/applications/${application.applicationId}', null));
 
+  // <============================ Chat Initiation & Security =======================>
+
+  @override
+  Future<ApiStatus> initiateChat(String petId) async =>
+      _processResponse(await _httpService.postData('api/chat/initiate', {'petId': petId}));
+
+  @override
+  Future<ApiStatus> reportUser({
+    required String reportedUserId,
+    required String reason,
+    String? details,
+    String? petId,
+  }) async =>
+      _processResponse(await _httpService.postData('api/messages/report', {
+        'reported_user_id': reportedUserId,
+        'reason': reason,
+        if (details != null && details.isNotEmpty) 'details': details,
+        if (petId != null && petId.isNotEmpty) 'pet_id': petId,
+      }));
+
+  @override
+  Future<ApiStatus> blockUser(String blockedUserId) async =>
+      _processResponse(await _httpService.postData('api/messages/block', {
+        'blocked_user_id': blockedUserId,
+      }));
+
+  // <============================ Formal Adoption Applications =======================>
+
+  @override
+  Future<ApiStatus> applyForAdoption({
+    required String petId,
+    required String profession,
+    required String reason,
+    String? experience,
+    String? livingEnvironment,
+  }) async =>
+      _processResponse(await _httpService.postData('api/adoptions/apply', {
+        'pet_id': petId,
+        'profession': profession,
+        'reason': reason,
+        if (experience != null && experience.isNotEmpty) 'experience': experience,
+        if (livingEnvironment != null && livingEnvironment.isNotEmpty)
+          'living_environment': livingEnvironment,
+      }));
+
+  @override
+  Future<ApiStatus> getAdoptionApplications() async =>
+      _processResponse(await _httpService.getData('api/adoptions/applications'));
+
+  @override
+  Future<ApiStatus> getAdoptionApplicationForPet(String petId) async =>
+      _processResponse(await _httpService.getData('api/adoptions/for-pet/$petId'));
+
+  @override
+  Future<ApiStatus> reviewAdoptionApplication(
+    String applicationId, {
+    required String status,
+    String? reason,
+  }) async =>
+      _processResponse(await _httpService.postData(
+        'api/adoptions/application/$applicationId/review',
+        {
+          'status': status,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        },
+      ));
+
   // <============================ Favourite Requests =======================>
 
   @override
@@ -895,6 +996,7 @@ abstract class IAPIService {
   Future<ApiStatus> deleteUser(SingleUser user);
   Future<ApiStatus> updateUser(User user);
   Future<ApiStatus> signUp(SignupRequest signup);
+  Future<ApiStatus> checkAvailability({required String email, String? phone});
   Future<ApiStatus> login(LoginRequest login);
   Future<ApiStatus> refreshToken(RefreshTokenRequest token);
   Future<ApiStatus> userInfo(UserInfoRequest userInfo);
@@ -904,6 +1006,12 @@ abstract class IAPIService {
   Future<ApiStatus> deleteAdopter(SingleUser user);
   Future<ApiStatus> updateAdopter(UserProfile user);
   Future<ApiStatus> resetPassword(LoginRequest login);
+  Future<ApiStatus> forgotPassword({required String email});
+  Future<ApiStatus> resetPasswordWithCode({
+    required String email,
+    required String code,
+    required String newPassword,
+  });
   Future<ApiStatus> getDonors();
   Future<ApiStatus> addDonor(AddDonor donor);
   Future<ApiStatus> deleteDonor(SingleUser user);
@@ -922,4 +1030,26 @@ abstract class IAPIService {
   Future<ApiStatus> getAnimalDiseaseById(GetAnimal disease);
   Future<ApiStatus> getAnimalDisabilityById(GetAnimal disablility);
   Future<ApiStatus> getAnimalBreed(GetAnimal breed);
+  Future<ApiStatus> initiateChat(String petId);
+  Future<ApiStatus> reportUser({
+    required String reportedUserId,
+    required String reason,
+    String? details,
+    String? petId,
+  });
+  Future<ApiStatus> blockUser(String blockedUserId);
+  Future<ApiStatus> applyForAdoption({
+    required String petId,
+    required String profession,
+    required String reason,
+    String? experience,
+    String? livingEnvironment,
+  });
+  Future<ApiStatus> getAdoptionApplications();
+  Future<ApiStatus> getAdoptionApplicationForPet(String petId);
+  Future<ApiStatus> reviewAdoptionApplication(
+    String applicationId, {
+    required String status,
+    String? reason,
+  });
 }

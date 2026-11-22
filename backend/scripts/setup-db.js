@@ -27,11 +27,12 @@ async function main() {
     const additions = {
       SecureMeetup: { approval:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", rejection_reason:'TEXT NULL' },
       MeetupRequest: { latitude:'DECIMAL(10,7) NULL', longitude:'DECIMAL(10,7) NULL', add_verification:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", status:"VARCHAR(50) NOT NULL DEFAULT 'pending'" },
-      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE' },
+      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE', latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL', location_label: 'VARCHAR(255) NULL' },
       Message: { pet_id: 'INT NULL', donor_id: 'INT NULL', adopter_id: 'INT NULL', is_read: 'TINYINT(1) NOT NULL DEFAULT 0' },
       favorites: { created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' },
-      healthinfo: { vaccination_id: 'INT NULL', disease_id: 'INT NULL', disability_id: 'INT NULL' },
+      healthinfo: { details: 'TEXT NULL', vaccination_id: 'INT NULL', disease_id: 'INT NULL', disability_id: 'INT NULL' },
       user_verifications: { cnic_back_pic:'TEXT NULL',verification_status:"VARCHAR(30) NOT NULL DEFAULT 'Pending'",rejection_reason:'TEXT NULL' },
+      users: { org_name: 'VARCHAR(255) NULL', registration_number: 'VARCHAR(100) NULL', verification_doc_url: 'TEXT NULL', verification_status: "VARCHAR(50) NOT NULL DEFAULT 'Not Required'" },
     };
     for (const [table, columns] of Object.entries(additions)) {
       const [existing] = await connection.query('SHOW COLUMNS FROM ??', [table]);
@@ -101,6 +102,13 @@ async function main() {
           VALUES (?, 'Lahore, Pakistan', 'Approved')
           ON DUPLICATE KEY UPDATE verification_status='Approved'`, [u[0].user_id]);
       }
+    }
+    const [notifCols] = await connection.query("SHOW COLUMNS FROM notifications LIKE 'target_role'");
+    if (notifCols.length === 0) {
+      await connection.query("ALTER TABLE notifications ADD COLUMN target_role VARCHAR(20) DEFAULT NULL AFTER reference_id");
+      try {
+        await connection.query("ALTER TABLE notifications ADD INDEX idx_user_role (user_id, target_role)");
+      } catch (_) {}
     }
     console.log('Database setup complete. Existing rows were retained.');
   } finally { await connection.end(); }

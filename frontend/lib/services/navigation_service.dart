@@ -9,6 +9,8 @@ import '../views/admin_views/ngo_admin_view.dart';
 import '../views/my_pets_page.dart';
 import '../screens/welfare/post_adoption_checkup_screen.dart';
 import '../screens/welfare/welfare_monitor_screen.dart';
+import '../screens/adoptions/my_adoptions_screen.dart';
+import '../views/notifications_screen.dart';
 import 'package:petadoption/models/health_info.dart';
 import 'package:petadoption/models/message.dart';
 import 'package:petadoption/models/hive_models/user.dart';
@@ -61,6 +63,7 @@ import '../views/modals/admin_modals/health_info_modal.dart';
 import '../views/modals/admin_modals/meetup_edit_modal.dart';
 import '../views/modals/admin_modals/userlink_modal.dart';
 import '../views/modals/detail_modal.dart';
+import '../models/response_models/pet_response.dart';
 import '../views/modals/payment_modal.dart';
 import 'global_service.dart';
 
@@ -122,7 +125,10 @@ class Routes {
   static const String ngoAdmin = "ngoAdmin";
   static const String postAdoptionCheckups = "postAdoptionCheckups";
   static const String welfareMonitor = "welfareMonitor";
+  static const String myAdoptions = "myAdoptions";
+  static const String myAdoptionsPage = "myAdoptionsPage";
   static const String myPetsPage = "myPetsPage";
+  static const String notifications = "notifications";
 }
 
 class NavigationService {
@@ -413,11 +419,16 @@ class NavigationService {
         break;
       case Routes.detail_modal:
         {
-          showBarModalBottomSheet(
-              expand: true,
-              context: navigatorKey.currentContext!,
-              backgroundColor: Colors.transparent,
-              builder: (context) => DetailModal(pet: data.pet));
+          final pet = data is DetailModal
+              ? data.pet
+              : (data is PetResponse ? data : null);
+          if (pet != null) {
+            showBarModalBottomSheet(
+                expand: true,
+                context: navigatorKey.currentContext!,
+                backgroundColor: Colors.transparent,
+                builder: (context) => DetailModal(pet: pet));
+          }
         }
         break;
 
@@ -683,6 +694,21 @@ class RouteManager {
             },
           );
         }
+      case Routes.notifications:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const NotificationsScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
       case Routes.strayAdmin:
         {
           return PageRouteBuilder(
@@ -734,6 +760,22 @@ class RouteManager {
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
               return const WelfareMonitorScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.myAdoptions:
+      case Routes.myAdoptionsPage:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return const MyAdoptionsScreen();
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,

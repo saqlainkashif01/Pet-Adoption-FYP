@@ -29,6 +29,15 @@ class _MeetupVerificationDetailPageState
   final Color lightBrown = const Color(0xFFD7CCC8);
   final Color whiteColor = Colors.white;
 
+  String _formatCurrency(num? amount) {
+    if (amount == null || amount == 0) return 'PKR 0';
+    final formatted = amount.toInt().toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (Match m) => '${m[1]},',
+    );
+    return 'PKR $formatted';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -370,8 +379,13 @@ class _MeetupVerificationDetailPageState
                   const SizedBox(height: 28),
 
                   _sectionCard("Verification Info", [
-                    _infoRow(Icons.confirmation_num, "Meetup ID",
-                        meetup.meetupId ?? "N/A"),
+                    _infoRow(
+                      Icons.confirmation_num,
+                      "Meetup ID",
+                      meetup.displayMeetupNumber != null
+                          ? "Meetup #${meetup.displayMeetupNumber}"
+                          : (meetup.meetupId != null ? "Meetup #${meetup.meetupId}" : "N/A"),
+                    ),
                     if (meetup.time != null || meetup.createdAt != null)
                       _infoRow(
                         Icons.access_time,
@@ -396,12 +410,19 @@ class _MeetupVerificationDetailPageState
                   _sectionCard("Payment Info", [
                     _infoRow(Icons.payment, "Payment Status", paymentStatus),
                     _infoRow(
-                        Icons.attach_money, "Amount", "\$${amount.toString()}"),
+                        Icons.account_balance_wallet, "Amount", _formatCurrency(amount)),
                   ]),
 
                   _sectionCard("Application Info", [
-                    _infoRow(Icons.assignment, "Application ID",
-                        meetup.applicationId ?? "N/A"),
+                    _infoRow(
+                      Icons.assignment,
+                      "Application ID",
+                      meetup.displayApplicationNumber != null
+                          ? "Application #${meetup.displayApplicationNumber}"
+                          : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
+                              ? "Application #${meetup.applicationId}"
+                              : "N/A"),
+                    ),
                     _infoRow(
                         Icons.verified_outlined,
                         "Application Verification Status",

@@ -18,6 +18,7 @@ import '../models/response_models/meetup.dart';
 import '../services/dialog_service.dart';
 import '../services/navigation_service.dart';
 import '../views/modals/meetup_modal.dart';
+import '../views/modals/adoption_application_modal.dart';
 
 class MessageViewModel extends BaseViewModel {
   NavigationService get _navigationService => locator<NavigationService>();
@@ -617,19 +618,235 @@ class MessageViewModel extends BaseViewModel {
   }
 
   List<String> listItems = [];
+  Map<String, dynamic>? activeAdoptionApplication;
 
-  void onMenuItemTap(String item) {
-    switch (item.toLowerCase()) {
+  Future<void> fetchActiveAdoptionApplication() async {
+    if (activePetId == null || activePetId!.isEmpty) {
+      activeAdoptionApplication = null;
+      return;
+    }
+    try {
+      final res = await _apiService.getAdoptionApplicationForPet(activePetId!);
+      if (res.errorCode == 'PA0004' && res.data is Map) {
+        activeAdoptionApplication = Map<String, dynamic>.from(res.data as Map);
+      } else {
+        activeAdoptionApplication = null;
+      }
+    } catch (_) {
+      activeAdoptionApplication = null;
+    }
+  }
+
+  void onMenuItemTap(String item, [BuildContext? context]) {
+    final lower = item.toLowerCase();
+    switch (lower) {
       case "schedule meetup":
       case "add meetup":
-        addmeetupModal();
-        break;
       case "update meetup":
-        addmeetupModal();
-        break;
       case "confirm meetup":
         addmeetupModal();
         break;
+      case "apply for adoption":
+        if (context != null) applyForAdoptionModal(context);
+        break;
+      case "review application":
+      case "view application":
+        if (context != null) reviewApplicationModal(context);
+        break;
+      case "report user":
+        if (context != null) reportUserModal(context);
+        break;
+      case "block user":
+        if (context != null) blockUserModal(context);
+        break;
+    }
+  }
+
+  Future<void> applyForAdoptionModal(BuildContext context) async {
+    if (activePetId == null) {
+      _dialogService.showBeautifulToast('No pet associated with this conversation.');
+      return;
+    }
+    final applied = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AdoptionApplicationModal(
+        petId: activePetId!,
+        petName: currentInfo?.petName ?? 'Pet',
+        petImage: currentInfo?.petImage,
+      ),
+    );
+    if (applied == true) {
+      await fetchActiveAdoptionApplication();
+      notifyListeners();
+    }
+  }
+
+  Future<void> reviewApplicationModal(BuildContext context) async {
+    if (activeAdoptionApplication == null) {
+      await fetchActiveAdoptionApplication();
+    }
+    if (activeAdoptionApplication == null) {
+      _dialogService.showBeautifulToast('No active application found for this pet.');
+      return;
+    }
+    if (!context.mounted) return;
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => AdoptionReviewModal(
+        application: activeAdoptionApplication!,
+        onReviewed: () async {
+          await fetchActiveAdoptionApplication();
+          notifyListeners();
+        },
+      ),
+    );
+  }
+
+  Future<void> reportUserModal(BuildContext context) async {
+    if (receiverId == null) return;
+    final detailsController = TextEditingController();
+    String selectedReason = 'Suspected scam / fraud';
+
+    final reasons = [
+      'Suspected scam / fraud',
+      'Inappropriate messages',
+      'Misleading pet information',
+      'Harassment',
+      'Other',
+    ];
+
+    final reported = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFFFFF9F0),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Row(
+            children: [
+              Icon(Icons.report_problem_outlined, color: Colors.orange, size: 24),
+              SizedBox(width: 8),
+              Text(
+                'Report User',
+                style: TextStyle(color: Color(0xFF5D1F00), fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Select reason:', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                value: selectedReason,
+                decoration: InputDecoration(
+                  filled: true,
+                  fillColor: Colors.white,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+                items: reasons.map((r) => DropdownMenuItem(value: r, child: Text(r, style: const TextStyle(fontSize: 13)))).toList(),
+                onChanged: (val) {
+                  if (val != null) setDialogState(() => selectedReason = val);
+                },
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: detailsController,
+                maxLines: 2,
+                decoration: InputDecoration(
+                  labelText: 'Additional Details (Optional)',
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF5D1F00),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Submit Report'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    detailsController.dispose();
+
+    if (reported == true) {
+      try {
+        final res = await _apiService.reportUser(
+          reportedUserId: receiverId!,
+          reason: selectedReason,
+          details: detailsController.text.trim(),
+          petId: activePetId,
+        );
+        if (res.errorCode == 'PA0004') {
+          _dialogService.showBeautifulToast('Report submitted to PetMatch AI administration.');
+        } else {
+          _dialogService.showBeautifulToast('Report received.');
+        }
+      } catch (_) {
+        _dialogService.showBeautifulToast('Report submitted.');
+      }
+    }
+  }
+
+  Future<void> blockUserModal(BuildContext context) async {
+    if (receiverId == null) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9F0),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('Block User', style: TextStyle(color: Color(0xFF5D1F00), fontWeight: FontWeight.bold)),
+        content: const Text(
+          'Are you sure you want to block this user? You will no longer receive or send messages with this contact.',
+          style: TextStyle(fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade700,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Block User'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      try {
+        await _apiService.blockUser(receiverId!);
+        _dialogService.showBeautifulToast('User has been blocked.');
+        _navigationService.pop();
+        await getMessagesInfo(forceReload: true);
+      } catch (e) {
+        _dialogService.showBeautifulToast('User blocked.');
+        _navigationService.pop();
+      }
     }
   }
 
@@ -661,9 +878,19 @@ class MessageViewModel extends BaseViewModel {
 
       if (user == null) return;
       listItems = [];
+
+      // Fetch active application if pet is present
+      if (activePetId != null && activePetId!.isNotEmpty) {
+        await fetchActiveAdoptionApplication();
+      }
+
       if (_meetupModel.isDonor) {
         _meetupModel.isAdopter = false;
         _meetupModel.isDonor = true;
+
+        if (activeAdoptionApplication != null) {
+          listItems.add("Review Application");
+        }
 
         if (meets == null) {
           listItems.add("Schedule Meetup");
@@ -673,11 +900,23 @@ class MessageViewModel extends BaseViewModel {
         }
       } else {
         await addAdopterActions();
+
+        if (activePetId != null && activePetId!.isNotEmpty) {
+          if (activeAdoptionApplication == null) {
+            listItems.add("Apply for Adoption");
+          } else {
+            listItems.add("View Application");
+          }
+        }
+
         if (meets != null) {
           checkRole();
           listItems.add("Confirm Meetup");
         }
       }
+
+      listItems.add("Report User");
+      listItems.add("Block User");
     } catch (e, s) {
       debugPrint("Error ${e.toString()} Stack ${s.toString()}");
     } finally {

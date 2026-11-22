@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import '../../custom_widgets/breed_recognition_panel.dart';
 import '../../custom_widgets/pet_care_summary.dart';
@@ -9,7 +10,6 @@ import '../../services/navigation_service.dart';
 import 'admin_modals/pet_edit_modal.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:provider/provider.dart';
 import '../../custom_widgets/appwidget.dart';
@@ -24,26 +24,22 @@ class DetailModal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     DetailViewModel viewModel = context.watch<DetailViewModel>();
+    final activePet = viewModel.pet ?? pet;
 
     return StatefulWrapper(
       onInit: () async => await viewModel.getData(pet),
       onDispose: () {},
       child: Scaffold(
         key: scaffoldKey,
+        backgroundColor: const Color(0xFFFFF5EB),
         extendBody: true,
-        body: viewModel.user == null
+        body: (viewModel.isLoading && viewModel.pet == null)
             ? const Center(
-                child: SizedBox(
-                width: 80,
-                height: 80,
-                child: Center(
-                    child: FadingCircularDots(
-                  count: 10,
-                  radius: 20,
-                  dotRadius: 4,
-                  duration: Duration(milliseconds: 1200),
-                )),
-              ))
+                child: CupertinoActivityIndicator(
+                  radius: 16,
+                  color: Color(0xFF522501),
+                ),
+              )
             : LayoutBuilder(
                 builder: (context, constraints) {
                   final screenHeight = constraints.maxHeight;
@@ -60,21 +56,14 @@ class DetailModal extends StatelessWidget {
                               topRight: Radius.circular(screenWidth * 0.04),
                             ),
                             child: AppNetworkImage(
-                              imageUrl: pet.image ?? '',
+                              imageUrl: activePet.image ?? '',
                               height: screenHeight * 0.35,
                               width: screenWidth,
                               fit: BoxFit.cover,
-                              placeholder: (context, url) => Center(
-                                child: SizedBox(
-                                  width: 80,
-                                  height: 80,
-                                  child: Center(
-                                      child: FadingCircularDots(
-                                    count: 10,
-                                    radius: 20,
-                                    dotRadius: 4,
-                                    duration: Duration(milliseconds: 1200),
-                                  )),
+                              placeholder: (context, url) => const Center(
+                                child: CupertinoActivityIndicator(
+                                  radius: 14,
+                                  color: Color(0xFF522501),
                                 ),
                               ),
                               errorWidget: (context, url, error) =>
@@ -88,8 +77,8 @@ class DetailModal extends StatelessWidget {
                             child: Builder(builder: (context) {
                               final currentUserId =
                                   locator<GlobalService>().getuser()?.userId;
-                              final isSelfListing = pet.donorId != null &&
-                                  pet.donorId == currentUserId;
+                              final isSelfListing = activePet.donorId != null &&
+                                  activePet.donorId == currentUserId;
                               final isDonor =
                                   viewModel.userRole.toLowerCase() == 'donor' && !viewModel.isNgo;
 
@@ -145,10 +134,13 @@ class DetailModal extends StatelessWidget {
                                 ),
                               ),
                               padding: EdgeInsets.all(screenWidth * 0.05),
-                              child: Material(color:Colors.transparent,child: SingleChildScrollView(
-                                child:
-                                    info(screenHeight, screenWidth, viewModel),
-                              )),
+                              child: Material(
+                                color: Colors.transparent,
+                                child: SingleChildScrollView(
+                                  child: info(
+                                      screenHeight, screenWidth, viewModel, activePet),
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -162,13 +154,13 @@ class DetailModal extends StatelessWidget {
   }
 
   Widget info(
-      double screenHeight, double screenWidth, DetailViewModel viewModel) {
+      double screenHeight, double screenWidth, DetailViewModel viewModel, PetResponse pet) {
     final currentUserId = locator<GlobalService>().getuser()?.userId;
     final userRole = viewModel.userRole.toLowerCase();
     final isOwnerOrDonor =
         (pet.donorId != null && pet.donorId == currentUserId) ||
             userRole == 'admin';
-    final isAdopter = userRole == 'adopter';
+    final isAdopter = userRole == 'adopter' && !viewModel.isNgo;
     final canCheckBreed = !isAdopter && isOwnerOrDonor;
 
     return SingleChildScrollView(
@@ -407,21 +399,14 @@ class DetailModal extends StatelessWidget {
                       backgroundColor: Colors.grey[200],
                       child: ClipOval(
                         child: AppNetworkImage(
-                          imageUrl: viewModel.user!.profileImage ?? '',
+                          imageUrl: viewModel.user?.profileImage ?? '',
                           fit: BoxFit.cover,
                           width: screenWidth * 0.16,
                           height: screenWidth * 0.16,
-                          placeholder: (context, url) => Center(
-                            child: SizedBox(
-                              width: 80,
-                              height: 80,
-                              child: Center(
-                                  child: FadingCircularDots(
-                                count: 10,
-                                radius: 20,
-                                dotRadius: 4,
-                                duration: Duration(milliseconds: 1200),
-                              )),
+                          placeholder: (context, url) => const Center(
+                            child: CupertinoActivityIndicator(
+                              radius: 12,
+                              color: Color(0xFF522501),
                             ),
                           ),
                           errorWidget: (context, url, error) => Image.asset(
@@ -435,7 +420,7 @@ class DetailModal extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                            pet.ownerName ?? viewModel.user!.name ?? 'Pet owner',
+                          pet.ownerName ?? viewModel.user?.name ?? 'Pet owner',
                           style: TextStyle(
                             color: const Color(0xFF522501),
                             fontSize: screenHeight * 0.022,
@@ -467,8 +452,22 @@ class DetailModal extends StatelessWidget {
                       locator<GlobalService>().getuser()?.userId;
                   final isSelfListing =
                       pet.donorId != null && pet.donorId == currentUserId;
-                  final isDonor =
-                      viewModel.userRole.toLowerCase() == 'donor' && !viewModel.isNgo;
+                  final roleLower = (locator<GlobalService>().activeRole.isNotEmpty
+                          ? locator<GlobalService>().activeRole
+                          : (locator<GlobalService>().getuser()?.role ?? viewModel.userRole))
+                      .toLowerCase();
+                  final isAdmin = roleLower == 'admin';
+                  final isNgo = !isAdmin &&
+                      (viewModel.isNgo ||
+                          roleLower == 'ngo' ||
+                          locator<GlobalService>().getuser()?.isNgo == true ||
+                          (locator<GlobalService>().getuser()?.orgName != null &&
+                              locator<GlobalService>()
+                                  .getuser()!
+                                  .orgName!
+                                  .trim()
+                                  .isNotEmpty));
+                  final isDonor = !isAdmin && !isNgo && roleLower == 'donor';
                   final isAdopted = pet.isAdoptedClean ||
                       (pet.status ?? '').toLowerCase() == 'adopted' ||
                       pet.isAdopted == true;
@@ -578,6 +577,11 @@ class DetailModal extends StatelessWidget {
                     );
                   }
 
+                  // Hide Adopt Now button when user is NGO or Admin
+                  if (isNgo || isAdmin) {
+                    return const SizedBox.shrink();
+                  }
+
                   return Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.center,
@@ -601,7 +605,7 @@ class DetailModal extends StatelessWidget {
                           ),
                         ),
                         child: Text(
-                          (viewModel.userRole == "Donor" && !viewModel.isNgo)
+                          isDonor
                               ? "Contact Owner"
                               : "Adopt Now",
                           style: TextStyle(

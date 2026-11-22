@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -199,8 +200,10 @@ class _OSMMapPickerScreenState extends State<OSMMapPickerScreen> {
                                 height: 18,
                                 child: Padding(
                                   padding: EdgeInsets.all(12),
-                                  child: CircularProgressIndicator(
-                                      strokeWidth: 2),
+                                  child: CupertinoActivityIndicator(
+                                    radius: 9,
+                                    color: Color(0xFF3E2723),
+                                  ),
                                 ),
                               )
                             : IconButton(
@@ -210,8 +213,11 @@ class _OSMMapPickerScreenState extends State<OSMMapPickerScreen> {
                                     ? const SizedBox(
                                         width: 18,
                                         height: 18,
-                                        child: CircularProgressIndicator(
-                                            strokeWidth: 2))
+                                        child: CupertinoActivityIndicator(
+                                          radius: 9,
+                                          color: Color(0xFF3E2723),
+                                        ),
+                                      )
                                     : const Icon(Icons.search)),
                         labelText: 'Meeting place / address',
                         hintText: 'Enter an exact public meeting place',
@@ -290,7 +296,10 @@ class _OSMMapPickerScreenState extends State<OSMMapPickerScreen> {
                     onPressed: locating ? null : locate,
                     tooltip: 'Use my location',
                     child: locating
-                        ? const CircularProgressIndicator()
+                        ? const CupertinoActivityIndicator(
+                            radius: 10,
+                            color: Color(0xFF3E2723),
+                          )
                         : const Icon(Icons.my_location))),
           ])),
           Padding(

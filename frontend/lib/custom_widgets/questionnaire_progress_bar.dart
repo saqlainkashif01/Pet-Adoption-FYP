@@ -16,7 +16,7 @@ class QuestionnaireProgressBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const defaultActive = Color(0xFFE65100);
+    const defaultActive = Color(0xFF3D1C06);
     const defaultInactive = Color(0xFFEADBCE);
 
     final resolvedActive = activeColor ?? defaultActive;
@@ -33,12 +33,7 @@ class QuestionnaireProgressBar extends StatelessWidget {
             height: isCurrent ? 7 : 5,
             margin: EdgeInsets.only(right: i == totalSteps - 1 ? 0 : 8),
             decoration: BoxDecoration(
-              gradient: active
-                  ? const LinearGradient(
-                      colors: [Color(0xFFE65100), Color(0xFFF7992C)],
-                    )
-                  : null,
-              color: active ? null : resolvedInactive,
+              color: active ? resolvedActive : resolvedInactive,
               borderRadius: BorderRadius.circular(8),
               boxShadow: isCurrent
                   ? [

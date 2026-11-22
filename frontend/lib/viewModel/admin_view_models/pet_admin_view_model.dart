@@ -96,6 +96,20 @@ class PetAdminViewModel extends BaseViewModel {
       'care_profile': pet.careProfile,
       'recognition': pet.recognition
     });
+    if (this.pet != null && this.pet!.age != null) {
+      final rawStr = this.pet!.age.toString().trim();
+      final parsed = int.tryParse(rawStr);
+      if (parsed != null && parsed >= 0) {
+        this.pet!.age = parsed;
+      } else if (rawStr.isNotEmpty) {
+        final lower = rawStr.toLowerCase();
+        if (lower.contains('puppy') || lower.contains('kitten')) {
+          this.pet!.age = 0;
+        } else {
+          this.pet!.age = 1;
+        }
+      }
+    }
   }
 
   bool canEditPet(PetResponse value) {

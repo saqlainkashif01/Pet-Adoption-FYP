@@ -22,7 +22,7 @@ router.use(async (req,res,next) => {
   if (!pet) return failure(res,404,'Pet not found');
   const owns = isAdmin(req) || String(pet.user_id || pet.donor_id) === String(req.user.id);
   if (req.method !== 'GET' && !owns) return failure(res,403,'You can only change health records for your own pets');
-  if (req.method === 'GET' && !owns && (pet.is_approved !== 'Approved' || !pet.is_live)) return failure(res,404,'Pet not found');
+  if (req.method === 'GET' && !owns && String(pet.is_approved || '').toLowerCase() !== 'approved') return failure(res,404,'Pet not found');
   req.healthPet = pet;
   next();
 });

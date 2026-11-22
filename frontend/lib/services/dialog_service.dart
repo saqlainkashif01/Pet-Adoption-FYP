@@ -619,9 +619,21 @@ class DialogService implements IDialogService {
 
     return result ?? false;
   }
+
+  @override
+  Future<void> showLoading({String message = 'Loading...'}) async {
+    await EasyLoading.show(status: message);
+  }
+
+  @override
+  Future<void> hideLoading() async {
+    await EasyLoading.dismiss();
+  }
 }
 
 abstract class IDialogService {
+  Future<void> showLoading({String message = 'Loading...'});
+  Future<void> hideLoading();
   Future<bool> showSelectionDialog({required Message message});
   void showBeautifulToast(String message);
   Future<void> showSuccess(

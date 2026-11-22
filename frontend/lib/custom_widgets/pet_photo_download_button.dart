@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/response_models/pet_response.dart';
 import '../services/pet_photo_download.dart';
@@ -47,7 +48,11 @@ class _PetPhotoDownloadButtonState extends State<PetPhotoDownloadButton> {
             ? const SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2))
+                child: CupertinoActivityIndicator(
+                  radius: 9,
+                  color: Color(0xFF3E2723),
+                ),
+              )
             : const Icon(Icons.download));
   }
 }

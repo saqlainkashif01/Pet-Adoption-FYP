@@ -213,6 +213,10 @@ class ProfileViewModel extends BaseViewModel {
       _navigationService.pushNamed(Routes.transferPayments,
           data: null, args: TransitionType.slideRight);
 
+  void gotoMyAdoptions() =>
+      _navigationService.pushNamed(Routes.myAdoptions,
+          data: null, args: TransitionType.slideRight);
+
   void gotoPostAdoptionCheckups() =>
       _navigationService.pushNamed(Routes.postAdoptionCheckups,
           data: null, args: TransitionType.slideRight);

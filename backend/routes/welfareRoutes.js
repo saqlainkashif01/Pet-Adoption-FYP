@@ -772,6 +772,37 @@ router.post('/checkups/:id/submit', maybeUploadImage, async (req, res) => {
       WHERE id = ?
     `, [photoUrl, similarityScore, aiVerificationStatus, healthStatus, adopterNotes, riskScore, checkupId]);
 
+    // Cross-role notifications: notify Donor / NGO and Admins (if concern or low confidence)
+    try {
+      const [petRows] = await db.query('SELECT donor_id, user_id FROM pets WHERE pet_id = ?', [checkup.pet_id]);
+      const donorId = petRows[0]?.donor_id || petRows[0]?.user_id;
+      const { sendNotification, notifyAdmins } = require('../api/notification/notification.service');
+
+      if (donorId) {
+        sendNotification({
+          userId: donorId,
+          targetRole: 'donor',
+          title: 'New Welfare Check-In',
+          message: `${checkup.pet_name || 'Pet'} - ${checkup.milestone_label || 'Check-in'} was submitted by the adopter (${healthStatus}).`,
+          type: 'welfare',
+          referenceId: checkupId
+        }).catch(() => {});
+      }
+
+      const isConcern = riskScore === 'High' ||
+        aiVerificationStatus === 'Low Confidence' ||
+        healthStatus === 'Needs Vet Attention';
+
+      if (isConcern) {
+        notifyAdmins({
+          title: 'Welfare Alert: Check-In Flagged',
+          message: `Check-in for ${checkup.pet_name || 'Pet'} flagged: Risk [${riskScore}], Visual [${aiVerificationStatus}], Health [${healthStatus}].`,
+          type: 'welfare',
+          referenceId: checkupId
+        }).catch(() => {});
+      }
+    } catch (_) {}
+
     const [updatedRows] = await db.query(`
       SELECT c.*,
              p.name AS pet_name,

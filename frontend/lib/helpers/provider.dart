@@ -10,6 +10,7 @@ import 'package:petadoption/viewModel/questionnaire_view_model.dart';
 import 'package:petadoption/viewModel/signup_view_model.dart';
 import 'package:petadoption/viewModel/startup_viewmodel.dart';
 import 'package:petadoption/viewModel/stray_view_model.dart';
+import 'package:petadoption/viewModel/notification_view_model.dart';
 import 'package:petadoption/viewModel/user_verification_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
@@ -64,6 +65,7 @@ class ProviderInjector {
         create: (_) => locator<MeetupVerificationViewModel>()),
     ChangeNotifierProvider(create: (_) => locator<UserVerificationViewModel>()),
     ChangeNotifierProvider(create: (_) => locator<StrayViewModel>()),
+    ChangeNotifierProvider(create: (_) => locator<NotificationViewModel>()),
   ];
 
   static final List<SingleChildWidget> _dependentServices = [];

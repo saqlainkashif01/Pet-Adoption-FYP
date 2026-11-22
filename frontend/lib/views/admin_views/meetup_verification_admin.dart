@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/helpers/locator.dart';
@@ -9,6 +10,15 @@ final scaffoldKey = GlobalKey<ScaffoldState>();
 final Color darkBrown = const Color(0xFF4E342E);
 final Color lightBrown = const Color(0xFFD7CCC8);
 final Color whiteColor = Colors.white;
+
+String _formatCurrency(num? amount) {
+  if (amount == null || amount == 0) return 'PKR 0';
+  final formatted = amount.toInt().toString().replaceAllMapped(
+    RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+    (Match m) => '${m[1]},',
+  );
+  return 'PKR $formatted';
+}
 
 MeetupVerificationViewModel get _meetupModel =>
     locator<MeetupVerificationViewModel>();
@@ -160,7 +170,7 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    "Meetup ID: ${meetup.meetupId ?? 'N/A'}",
+                    "Meetup #${meetup.displayMeetupNumber ?? (index + 1)}",
                     style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: darkBrown,
@@ -200,13 +210,17 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    "Payment Amount: \$${amount.toString()}",
+                    "Payment Amount: ${_formatCurrency(amount)}",
                     style: TextStyle(
                         fontSize: 14, color: darkBrown.withValues(alpha: 0.8)),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    "Application ID: ${meetup.applicationId ?? 'N/A'}",
+                    meetup.displayApplicationNumber != null
+                        ? "Application #${meetup.displayApplicationNumber}"
+                        : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
+                            ? "Application #${meetup.applicationId}"
+                            : "Application: N/A"),
                     style: TextStyle(
                         fontSize: 14, color: darkBrown.withValues(alpha: 0.8)),
                   ),
@@ -265,7 +279,12 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
   }
 
   Widget _buildLoading() {
-    return const Center(child: CircularProgressIndicator());
+    return const Center(
+      child: CupertinoActivityIndicator(
+        radius: 16,
+        color: Color(0xFF3E2723),
+      ),
+    );
   }
 
   void _showFilter(BuildContext context, MeetupVerificationViewModel vm) {

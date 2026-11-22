@@ -79,30 +79,191 @@ class AuthenticationViewModel extends BaseViewModel {
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
-  void ForgotPassword(String email, String password) async {
-    email = email.trim();
+  String? loginError;
+  String? loginSuccessMessage;
+  String? forgotPasswordStatus;
+  bool isForgotPasswordSuccess = false;
+
+  void clearLoginError() {
+    if (loginError != null) {
+      loginError = null;
+      notifyListeners();
+    }
+  }
+
+  void clearLoginSuccessMessage() {
+    if (loginSuccessMessage != null) {
+      loginSuccessMessage = null;
+      notifyListeners();
+    }
+  }
+
+  void setForgotPasswordStatus(String message, {bool isSuccess = false}) {
+    forgotPasswordStatus = message;
+    isForgotPasswordSuccess = isSuccess;
+    notifyListeners();
+  }
+
+  void clearForgotPasswordStatus() {
+    if (forgotPasswordStatus != null || isForgotPasswordSuccess) {
+      forgotPasswordStatus = null;
+      isForgotPasswordSuccess = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _showLoginErrorAndUnfocus(dynamic data, {int? statusCode}) async {
+    String errorMessage = "Incorrect login or password";
+
     try {
-      await loading(true, loadingText: "Updating Password");
-      await _globalService.init();
-      setEmail(email);
-      setPassword(password);
-      debugPrint(_apiService.runtimeType.toString());
-      var forgRes = await _apiService.resetPassword(LoginRequest(
-        email: email,
-        password: password,
-      ));
-      if (forgRes.errorCode == "PA0004") {
-        await _dialogService.showGlassyErrorDialog(
-            "If this email has an account, a password reset link has been sent. Follow the link, then sign in with your new password.");
+      String? serverMsg;
+      if (data is Map) {
+        serverMsg = data['message']?.toString();
+      } else if (data is String && data.isNotEmpty) {
+        if (data.trim().startsWith('{') && data.trim().endsWith('}')) {
+          final decodedMap = jsonDecode(data);
+          if (decodedMap is Map && decodedMap['message'] != null) {
+            serverMsg = decodedMap['message'].toString();
+          }
+        } else {
+          serverMsg = data;
+        }
+      }
+
+      if (serverMsg != null &&
+          serverMsg.toLowerCase().contains("please enter your login and password")) {
+        errorMessage = "Please enter your login and password";
+      } else if (statusCode == 403 ||
+          (serverMsg != null &&
+              serverMsg.toLowerCase().contains("disabled"))) {
+        errorMessage =
+            serverMsg ?? "This account has been disabled; contact support";
       } else {
-        await _showErrorAndUnfocus(forgRes.data);
+        errorMessage = "Incorrect login or password";
+      }
+    } catch (e) {
+      debugPrint("Error parsing error message: $e");
+      errorMessage = "Incorrect login or password";
+    }
+
+    loginError = errorMessage;
+    notifyListeners();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _dialogService.showAlert(Message(
+        title: 'Login Failed',
+        description: errorMessage,
+        okText: 'OK',
+      ));
+    });
+
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  Future<bool> sendResetCode(String email) async {
+    email = email.trim();
+    if (email.isEmpty) {
+      setForgotPasswordStatus("Please enter your email", isSuccess: false);
+      return false;
+    }
+    if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(email)) {
+      setForgotPasswordStatus("Please enter a valid email address", isSuccess: false);
+      return false;
+    }
+    try {
+      await setBusy(true);
+      clearForgotPasswordStatus();
+      final res = await _apiService.forgotPassword(email: email);
+      if (res.errorCode == "PA0004" || res.statusCode == 200) {
+        setForgotPasswordStatus(
+          "Reset code sent! Check your email or terminal console.",
+          isSuccess: true,
+        );
+        return true;
+      } else {
+        String errorMsg = "Could not send reset code. Please try again.";
+        if (res.data is Map && res.data['message'] != null) {
+          errorMsg = res.data['message'].toString();
+        } else if (res.data is String && res.data.isNotEmpty) {
+          errorMsg = res.data;
+        }
+        setForgotPasswordStatus(errorMsg, isSuccess: false);
+        return false;
       }
     } catch (e, s) {
       printError(error: e.toString(), stack: s.toString(), tag: tag);
+      setForgotPasswordStatus("Could not send reset code. Please try again.", isSuccess: false);
+      return false;
     } finally {
-      await loading(false);
+      await setBusy(false);
       notifyListeners();
     }
+  }
+
+  Future<bool> updatePassword({
+    required String email,
+    required String code,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    email = email.trim();
+    code = code.trim();
+    if (email.isEmpty) {
+      setForgotPasswordStatus("Please enter your email", isSuccess: false);
+      return false;
+    }
+    if (code.isEmpty) {
+      setForgotPasswordStatus("Please enter the 6-digit reset code", isSuccess: false);
+      return false;
+    }
+    if (newPassword.isEmpty) {
+      setForgotPasswordStatus("Please enter a new password", isSuccess: false);
+      return false;
+    }
+    final passwordRegex = RegExp(r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&^#()_+\-=\[\]{};:\x22\x27\\|,.<>\/?]).{8,}$');
+    if (!passwordRegex.hasMatch(newPassword)) {
+      setForgotPasswordStatus("Use 8+ characters with upper & lowercase letters, a number, and a symbol", isSuccess: false);
+      return false;
+    }
+    if (newPassword != confirmPassword) {
+      setForgotPasswordStatus("Passwords do not match", isSuccess: false);
+      return false;
+    }
+    try {
+      await setBusy(true);
+      clearForgotPasswordStatus();
+      final res = await _apiService.resetPasswordWithCode(
+        email: email,
+        code: code,
+        newPassword: newPassword,
+      );
+      if (res.errorCode == "PA0004" || res.statusCode == 200) {
+        loginSuccessMessage = "Password updated! Please log in.";
+        clearForgotPasswordStatus();
+        gotoLogin();
+        return true;
+      } else {
+        String errorMsg = "Could not reset password. Please verify your code.";
+        if (res.data is Map && res.data['message'] != null) {
+          errorMsg = res.data['message'].toString();
+        } else if (res.data is String && res.data.isNotEmpty) {
+          errorMsg = res.data;
+        }
+        setForgotPasswordStatus(errorMsg, isSuccess: false);
+        return false;
+      }
+    } catch (e, s) {
+      printError(error: e.toString(), stack: s.toString(), tag: tag);
+      setForgotPasswordStatus("Could not reset password. Please try again.", isSuccess: false);
+      return false;
+    } finally {
+      await setBusy(false);
+      notifyListeners();
+    }
+  }
+
+  void ForgotPassword(String email, [String password = ""]) async {
+    await sendResetCode(email);
   }
 
   String tag = "Authentication view Model";
@@ -114,14 +275,20 @@ class AuthenticationViewModel extends BaseViewModel {
 
   void Login(String email, String password) async {
     if (busy) return;
+    clearLoginError();
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty || password.isEmpty) {
+      await _showLoginErrorAndUnfocus("Please enter your login and password");
+      return;
+    }
     try {
       await setBusy(true);
       await _globalService.init();
-      setEmail(email);
+      setEmail(trimmedEmail);
       setPassword(password);
       debugPrint(_apiService.runtimeType.toString());
       var loginRes = await _apiService.login(LoginRequest(
-        email: email,
+        email: trimmedEmail,
         password: password,
       ));
       if (loginRes.errorCode == "PA0004") {
@@ -168,13 +335,13 @@ class AuthenticationViewModel extends BaseViewModel {
             await _prefService.setBool(PrefKey.isLoggedIn, true);
             setEmail("");
             setPassword("");
-            _globalService.log('Client ($email) Login Success');
+            _globalService.log('Client ($trimmedEmail) Login Success');
             _gotoNextPage(userResponse);
           } else {
             debugPrint(
                 "📡 Profile missing in login response. Attempting legacy fetch...");
             var userRes =
-                await _apiService.userInfo(UserInfoRequest(email: email));
+                await _apiService.userInfo(UserInfoRequest(email: trimmedEmail));
             if (userRes.errorCode == "PA0004") {
               userResponse = User.fromJson(userRes.data);
               await locator<IHiveService<User>>().deleteAllAndAdd(userResponse);
@@ -190,17 +357,19 @@ class AuthenticationViewModel extends BaseViewModel {
             }
           }
         } else {
-          await _showErrorAndUnfocus(loginRes.data);
+          await _showLoginErrorAndUnfocus(loginRes.data,
+              statusCode: loginRes.statusCode);
 
-          _globalService.log('Client ($email) Login Fail');
+          _globalService.log('Client ($trimmedEmail) Login Fail');
         }
       } else {
-        await _showErrorAndUnfocus(loginRes.data);
-        _globalService.log('Client ($email) Login Fail');
+        await _showLoginErrorAndUnfocus(loginRes.data,
+            statusCode: loginRes.statusCode);
+        _globalService.log('Client ($trimmedEmail) Login Fail');
       }
     } catch (e, s) {
       _globalService.logError(
-          "Error Occured When Client ($email) Login", e.toString(), s);
+          "Error Occured When Client ($trimmedEmail) Login", e.toString(), s);
       debugPrint(e.toString());
       await _dialogService.showAlert(Message(
         title: 'Login Error',
@@ -241,6 +410,7 @@ class AuthenticationViewModel extends BaseViewModel {
   }
 
   void gotoForgotPassword() {
+    clearForgotPasswordStatus();
     _navigationService.pushNamed(
       data: null,
       Routes.forgotpassword,

@@ -1,11 +1,11 @@
 import 'package:petadoption/helpers/api_error_helper.dart';
 import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/colors.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
 import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/viewModel/admin_view_models/pet_admin_view_model.dart';
 import 'package:petadoption/viewModel/pet_view_model.dart';
@@ -44,6 +44,26 @@ class _PetEditModalState extends State<PetEditModal> {
   double? _selectedLongitude;
   String? _selectedLocationLabel;
 
+  static String _normalizeAge(dynamic rawAge) {
+    if (rawAge == null) return '';
+    final text = rawAge.toString().trim();
+    if (text.isEmpty) return '';
+    final parsed = int.tryParse(text);
+    if (parsed != null && parsed >= 0) {
+      return parsed.toString();
+    }
+    final lower = text.toLowerCase();
+    if (lower.contains('puppy') || lower.contains('kitten')) {
+      return '0';
+    }
+    if (lower.contains('adult') ||
+        lower.contains('young') ||
+        lower.contains('senior')) {
+      return '1';
+    }
+    return '1';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -58,10 +78,18 @@ class _PetEditModalState extends State<PetEditModal> {
     _selectedLongitude = widget.pet.longitude;
     _selectedLocationLabel = widget.pet.locationLabel ?? widget.pet.location;
 
+    final initialAge = _normalizeAge(widget.pet.age ?? viewModel.pet?.age);
+    if (initialAge.isNotEmpty) {
+      final parsed = int.tryParse(initialAge);
+      if (parsed != null) {
+        widget.pet.age = parsed;
+        viewModel.pet?.age = parsed;
+      }
+    }
+
     // Initialize controllers with pet data or ViewModel data
     nameController = TextEditingController(text: widget.pet.name ?? '');
-    ageController =
-        TextEditingController(text: widget.pet.age?.toString() ?? '');
+    ageController = TextEditingController(text: initialAge);
     breedController = TextEditingController(text: viewModel.pet?.breed ?? '');
     animalTypeController =
         TextEditingController(text: viewModel.pet?.animal ?? '');
@@ -95,8 +123,11 @@ class _PetEditModalState extends State<PetEditModal> {
   Widget build(BuildContext context) {
     PetAdminViewModel viewModel = context.watch<PetAdminViewModel>();
     if (!viewModel.canEditPet(widget.pet)) {
-      return Scaffold(appBar:AppBar(title:const Text('Pet details')),
-        body:const Center(child:Text('This listing is read-only. Open it from available pets to view its details.')));
+      return Scaffold(
+          appBar: AppBar(title: const Text('Pet details')),
+          body: const Center(
+              child: Text(
+                  'This listing is read-only. Open it from available pets to view its details.')));
     }
 
     final vmPet = viewModel.pet;
@@ -253,8 +284,7 @@ class _PetEditModalState extends State<PetEditModal> {
                   child: Row(
                     children: [
                       Icon(
-                        viewModel.hasImage &&
-                                !viewModel.isApprovedOrLiveLocked
+                        viewModel.hasImage && !viewModel.isApprovedOrLiveLocked
                             ? Icons.auto_awesome
                             : Icons.lock_outline,
                         size: 13,
@@ -432,20 +462,13 @@ class _PetEditModalState extends State<PetEditModal> {
                             height: 130,
                             width: 130,
                             fit: BoxFit.cover,
-                            placeholder: (context, url) => SizedBox(
+                            placeholder: (context, url) => const SizedBox(
                               height: 130,
                               width: 130,
                               child: Center(
-                                child: SizedBox(
-                                  width: 80,
-                                  height: 80,
-                                  child: FadingCircularDots(
-                                    count: 10,
-                                    radius: 20,
-                                    dotRadius: 4,
-                                    duration:
-                                        const Duration(milliseconds: 1200),
-                                  ),
+                                child: CupertinoActivityIndicator(
+                                  radius: 16,
+                                  color: Color(0xFF3E2723),
                                 ),
                               ),
                             ),
@@ -503,10 +526,9 @@ class _PetEditModalState extends State<PetEditModal> {
                         const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          child: CupertinoActivityIndicator(
+                            radius: 8,
+                            color: Colors.white,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -569,7 +591,15 @@ class _PetEditModalState extends State<PetEditModal> {
     if (viewModel.isSubmitting) return;
     if (!(formKey.currentState?.validate() ?? false)) return;
 
-    final parsedAge = int.tryParse(ageController.text.trim());
+    var ageText = ageController.text.trim();
+    var parsedAge = int.tryParse(ageText);
+    if (parsedAge == null) {
+      final normalized = _normalizeAge(ageText);
+      parsedAge = int.tryParse(normalized);
+      if (parsedAge != null) {
+        ageController.text = normalized;
+      }
+    }
     if (parsedAge == null || parsedAge < 0) {
       await showSubmissionErrorDialog(
         context,
@@ -623,9 +653,9 @@ class _PetEditModalState extends State<PetEditModal> {
               const SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.2,
-                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                child: CupertinoActivityIndicator(
+                  radius: 9,
+                  color: Colors.white,
                 ),
               ),
               const SizedBox(width: 10),
@@ -644,10 +674,8 @@ class _PetEditModalState extends State<PetEditModal> {
   }
 
   Widget _buildAdminEdit(PetAdminViewModel viewModel) {
-    String displayText =
-        viewModel.pet?.isLive == true ? "Published" : "Hidden";
-    Color liveColor =
-        viewModel.pet?.isLive == true ? Colors.green : Colors.red;
+    String displayText = viewModel.pet?.isLive == true ? "Published" : "Hidden";
+    Color liveColor = viewModel.pet?.isLive == true ? Colors.green : Colors.red;
 
     return Padding(
       padding: const EdgeInsets.all(12.0),
@@ -678,7 +706,8 @@ class _PetEditModalState extends State<PetEditModal> {
             ),
             const SizedBox(height: 20),
 
-            const Text('Approving a pending pet publishes it. Only approved, published pets appear to adopters. Tap Published to hide a listing.'),
+            const Text(
+                'Approving a pending pet publishes it. Only approved, published pets appear to adopters. Tap Published to hide a listing.'),
             const SizedBox(height: 12),
             // Buttons Row
             Row(
@@ -773,4 +802,3 @@ class _PetEditModalState extends State<PetEditModal> {
     );
   }
 }
-

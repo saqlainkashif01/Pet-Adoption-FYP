@@ -26,6 +26,7 @@ router.patch('/:id/rescue', maybeUploadImage, controller.markRescued);
 
 // Conversion to standard pet adoption listing
 router.post('/:id/convert-to-adoption', controller.convertToAdoption);
+router.post('/:id/convert-to-pet', controller.convertToAdoption);
 
 // Admin Moderation
 router.patch('/:id/admin-close', controller.adminClose);

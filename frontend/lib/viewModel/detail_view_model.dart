@@ -26,6 +26,7 @@ class DetailViewModel extends BaseViewModel {
   PetResponse? pet;
   bool isFavourite = false;
   User? user;
+  bool isLoading = true;
 
   Map<String, dynamic>? matchData;
   bool matchLoading = false;
@@ -35,7 +36,7 @@ class DetailViewModel extends BaseViewModel {
   bool get isNgo => (_globalService.getuser()?.isNgo == true) || userRole.toLowerCase() == 'ngo';
 
   Future<void> getCompatibility(String petId) async {
-    if (userRole.toLowerCase() != 'adopter' && !isNgo) return;
+    if (userRole.toLowerCase() != 'adopter' || isNgo) return;
     matchLoading = true;
     notifyListeners();
     try {
@@ -67,59 +68,194 @@ class DetailViewModel extends BaseViewModel {
     }
   }
 
+  PetHealthInfo? pethealth;
+
   Future<void> getHealthInfo(String petId) async {
     pethealth = null;
-    var res = await _apiService.getHealthByPetId(SinglePet(petId: petId));
-    if (res.errorCode == "PA0004") {
-      pethealth = res.dataAs(PetHealthInfo.fromJson);
+    if (petId.trim().isEmpty) return;
+    try {
+      final res = await _apiService.getHealthByPetId(SinglePet(petId: petId));
+      if (res.errorCode == "PA0004" && res.data != null) {
+        pethealth = res.dataAs(PetHealthInfo.fromJson);
+      }
+    } catch (e) {
+      debugPrint("Error fetching health info: $e");
+      pethealth = null;
+    }
+  }
+
+  void _ensureFallbackUser(String? donorId) {
+    if (user != null) return;
+    user = User(
+      userId: donorId ?? '',
+      name: pet?.ownerName ?? 'Pet owner',
+      email: pet?.userEmail ?? '',
+      role: 'Donor',
+    );
+  }
+
+  Future<void> getUser(String? donorId) async {
+    if (donorId != null && donorId.trim().isNotEmpty) {
+      try {
+        final userRes = await _apiService.getUserinfo(SingleUser(userId: donorId));
+        if (userRes.errorCode == "PA0004" && userRes.data != null) {
+          user = userRes.dataAs(User.fromJson);
+          return;
+        }
+      } catch (e) {
+        debugPrint("getUser error: $e");
+      }
+    }
+    _ensureFallbackUser(donorId);
+  }
+
+  Future<void> getData(PetResponse initialPet) async {
+    isLoading = true;
+    pet = initialPet;
+    user = null;
+    pethealth = null;
+    matchData = null;
+    isFavourite = isfavourite();
+    notifyListeners();
+
+    try {
+      // 1. Initial/Primary fetch: GET /api/pet/:id
+      final petId = initialPet.petId;
+      if (petId != null && petId.trim().isNotEmpty) {
+        try {
+          final petRes = await _apiService.getPetById(SinglePet(petId: petId));
+          if (petRes.errorCode == "PA0004" && petRes.data != null) {
+            pet = petRes.dataAs(PetResponse.fromJson);
+            isFavourite = isfavourite();
+          }
+        } catch (e) {
+          debugPrint("Secondary pet details fetch failed gracefully: $e");
+        }
+      }
+
+      final activePet = pet ?? initialPet;
+
+      // 2. Secondary fetch: Health & vaccination records
+      if (activePet.petId != null && activePet.petId!.trim().isNotEmpty) {
+        try {
+          await getHealthInfo(activePet.petId!);
+        } catch (e) {
+          debugPrint("Health records fetch failed gracefully: $e");
+          pethealth = null;
+        }
+      }
+
+      // 3. Secondary fetch: Compatibility score
+      if (activePet.petId != null && activePet.petId!.trim().isNotEmpty) {
+        try {
+          await getCompatibility(activePet.petId!);
+        } catch (e) {
+          debugPrint("Compatibility fetch failed gracefully: $e");
+          matchData = null;
+        }
+      }
+
+      // 4. Secondary fetch: Donor / Owner info
+      final donorId = activePet.donorId;
+      try {
+        await getUser(donorId);
+      } catch (e) {
+        debugPrint("Donor info fetch failed gracefully: $e");
+        _ensureFallbackUser(donorId);
+      }
+    } catch (e) {
+      debugPrint("DetailViewModel.getData error: $e");
+    } finally {
+      final donorId = pet?.donorId;
+      _ensureFallbackUser(donorId);
+      isLoading = false;
       notifyListeners();
     }
   }
 
-  PetHealthInfo? pethealth;
-  Future<void> getData(PetResponse pet) async {
-    this.pet = pet;
-    isFavourite = isfavourite();
-    getHealthInfo(pet.petId ?? "");
-    if (pet.petId != null) {
-      getCompatibility(pet.petId!);
-    }
-    user = null;
-    await getUser(pet.donorId);
-  }
-
-  void gotoMessage() async {
+  Future<void> gotoMessage() async {
     final currentUserId = _globalService.getuser()?.userId;
     if (pet?.donorId != null && pet?.donorId == currentUserId) {
       _dialogService
           .showBeautifulToast('You cannot start a chat on your own listing.');
       return;
     }
-    if (user == null) {
-      _dialogService.showBeautifulToast(
-          'Could not load the donor. Reopen this pet and try again.');
+    if (pet?.petId == null) {
+      _dialogService.showBeautifulToast('Pet details unavailable.');
       return;
     }
-    await messageViewmodel.gotoMessagePage(MessageInfo(
-      userId: user!.userId,
-      name: user!.name,
-      email: user!.name ?? user!.email,
-      petId: pet?.petId,
-      petName: pet?.name,
-      petImage: pet?.image,
-      donorId: pet?.donorId,
-      adopterId: currentUserId,
-      role: 'adopter',
-    ));
+    try {
+      loading(true, loadingText: 'Opening chat...');
+      final initRes = await _apiService.initiateChat(pet!.petId!);
+      if (initRes.errorCode == 'PA0004' && initRes.data is Map) {
+        final data = initRes.data as Map<String, dynamic>;
+        final donorId = data['donor_id']?.toString() ?? data['donorId']?.toString();
+        final donorName = data['donor_name']?.toString() ?? data['donorName']?.toString() ?? user?.name ?? 'Pet Owner';
+        final donorEmail = data['donor_email']?.toString() ?? data['donorEmail']?.toString() ?? user?.email ?? '';
+        final donorPic = data['donor_profile_image']?.toString() ?? data['donorProfileImage']?.toString();
+
+        await messageViewmodel.gotoMessagePage(MessageInfo(
+          userId: donorId ?? user?.userId ?? '',
+          name: donorName,
+          email: donorEmail,
+          profileImage: donorPic,
+          petId: pet?.petId,
+          petName: data['pet_name']?.toString() ?? pet?.name,
+          petImage: data['pet_image']?.toString() ?? pet?.image,
+          donorId: donorId,
+          adopterId: currentUserId,
+          role: 'adopter',
+        ));
+      } else {
+        final donorUser = user ?? User(
+          userId: pet?.donorId ?? '',
+          name: pet?.ownerName ?? 'Pet owner',
+          email: pet?.userEmail ?? '',
+          role: 'Donor',
+        );
+        await messageViewmodel.gotoMessagePage(MessageInfo(
+          userId: donorUser.userId,
+          name: donorUser.name,
+          email: donorUser.name ?? donorUser.email,
+          petId: pet?.petId,
+          petName: pet?.name,
+          petImage: pet?.image,
+          donorId: pet?.donorId,
+          adopterId: currentUserId,
+          role: 'adopter',
+        ));
+      }
+    } catch (e) {
+      debugPrint('Error initiating chat: $e');
+      final donorUser = user ?? User(
+        userId: pet?.donorId ?? '',
+        name: pet?.ownerName ?? 'Pet owner',
+        email: pet?.userEmail ?? '',
+        role: 'Donor',
+      );
+      await messageViewmodel.gotoMessagePage(MessageInfo(
+        userId: donorUser.userId,
+        name: donorUser.name,
+        email: donorUser.name ?? donorUser.email,
+        petId: pet?.petId,
+        petName: pet?.name,
+        petImage: pet?.image,
+        donorId: pet?.donorId,
+        adopterId: currentUserId,
+        role: 'adopter',
+      ));
+    } finally {
+      loading(false);
+    }
   }
 
   bool isfavourite() {
-    return _globalService.favouriteViewmodel.isFavourite(pet!.petId ?? "");
+    return _globalService.favouriteViewmodel.isFavourite(pet?.petId ?? "");
   }
 
   bool favoriteBusy = false;
-  Future<void> addFavourite() => _changeFavourite(remove:false);
-  Future<void> removeFavourite() => _changeFavourite(remove:true);
+  Future<void> addFavourite() => _changeFavourite(remove: false);
+  Future<void> removeFavourite() => _changeFavourite(remove: true);
   Future<void> _changeFavourite({required bool remove}) async {
     final currentUserId = _globalService.getuser()?.userId;
     if (!remove && pet?.donorId != null && pet?.donorId == currentUserId) {
@@ -127,11 +263,11 @@ class DetailViewModel extends BaseViewModel {
           .showBeautifulToast('You cannot favorite your own listing.');
       return;
     }
-    if(favoriteBusy || pet?.petId==null)return;
-    favoriteBusy=true;
+    if (favoriteBusy || pet?.petId == null) return;
+    favoriteBusy = true;
     notifyListeners();
     try {
-      if(remove) {
+      if (remove) {
         await _globalService.favouriteViewmodel.deleteFavourites(pet!.petId!);
       } else {
         await _globalService.favouriteViewmodel.addFavourites(pet!.petId!);
@@ -140,22 +276,9 @@ class DetailViewModel extends BaseViewModel {
         getCompatibility(pet!.petId!);
       }
     } finally {
-      isFavourite=isfavourite();
-      favoriteBusy=false;
+      isFavourite = isfavourite();
+      favoriteBusy = false;
       notifyListeners();
-    }
-  }
-
-  Future<void> getUser(String? donorId) async {
-    if (donorId != null && donorId.isNotEmpty) {
-      var userRes = await _apiService.getUserinfo(SingleUser(userId: donorId));
-
-      if (userRes.errorCode == "PA0004") {
-        user = userRes.dataAs(User.fromJson);
-        notifyListeners();
-      } else {
-        await _dialogService.showApiError(userRes.data);
-      }
     }
   }
 }

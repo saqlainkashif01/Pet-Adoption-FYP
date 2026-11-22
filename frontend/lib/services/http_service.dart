@@ -146,7 +146,8 @@ class HttpService {
           'api/users',
           'api/users/login',
           'api/users/token',
-          'api/users/logout'
+          'api/users/logout',
+          'api/auth/check-availability'
         ].contains(endpoint));
     final url = await _buildUrl(endpoint);
 

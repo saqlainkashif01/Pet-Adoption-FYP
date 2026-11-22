@@ -16,6 +16,19 @@ module.exports = async function createApplication(db, req, data) {
     }
     await connection.query('INSERT INTO meetup_verifications (meetup_id,application_id) VALUES (?,?) ON DUPLICATE KEY UPDATE application_id=VALUES(application_id)',[data.meetup_id,application.application_id]);
     await connection.commit();
+
+    // Notify the pet's Donor / NGO
+    try {
+      const { sendNotification } = require('../notification/notification.service');
+      sendNotification({
+        userId: meetups[0].donor_id,
+        targetRole: 'donor',
+        title: 'New Adoption Request',
+        message: 'An adopter submitted an adoption application for your pet.',
+        type: 'adoption',
+        referenceId: application.application_id
+      }).catch(() => {});
+    } catch (_) {}
     return { application };
   } catch (error) { await connection.rollback(); throw error; }
   finally { connection.release(); }

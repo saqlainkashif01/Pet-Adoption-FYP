@@ -1,14 +1,23 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
+import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
+import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/viewModel/my_pets_view_model.dart';
 import 'package:provider/provider.dart';
 
 class MyPetsPage extends StatefulWidget {
-  const MyPetsPage({super.key});
+  final bool? isNgo;
+  final String? title;
+
+  const MyPetsPage({
+    super.key,
+    this.isNgo,
+    this.title,
+  });
 
   @override
   State<MyPetsPage> createState() => _MyPetsPageState();
@@ -30,6 +39,13 @@ class _MyPetsPageState extends State<MyPetsPage> {
   @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<MyPetsViewModel>();
+    final isNgoUser = widget.isNgo ??
+        (locator<GlobalService>().getuser()?.isNgo == true ||
+            locator<GlobalService>().activeRole.toLowerCase() == 'ngo');
+    final String pageTitle =
+        widget.title ?? (isNgoUser ? 'Shelter Pets' : 'My Pets');
+    final String searchHint =
+        isNgoUser ? 'Search shelter pets...' : 'Search my pets...';
 
     return StatefulWrapper(
       onInit: () => viewModel.fetchMyPets(),
@@ -49,19 +65,19 @@ class _MyPetsPageState extends State<MyPetsPage> {
                   bottomRight: Radius.circular(30),
                 ),
               ),
-              child: const Center(
+              child: Center(
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
+                    const Icon(
                       Icons.pets,
                       color: Colors.white,
                       size: 28,
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Text(
-                      'My Pets',
-                      style: TextStyle(
+                      pageTitle,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -82,7 +98,7 @@ class _MyPetsPageState extends State<MyPetsPage> {
                       controller: _searchController,
                       onChanged: viewModel.filterPets,
                       decoration: InputDecoration(
-                        hintText: 'Search my pets...',
+                        hintText: searchHint,
                         prefixIcon: const Icon(Icons.search, size: 20),
                         suffixIcon: _searchController.text.isNotEmpty
                             ? IconButton(
@@ -127,6 +143,9 @@ class _MyPetsPageState extends State<MyPetsPage> {
               ),
             ),
 
+            // Status filter chips for NGO (All Pets, Listed Pets, Adopted Pets)
+            if (isNgoUser) _buildStatusFilterChips(viewModel),
+
             // Body list or empty / loading state
             Expanded(
               child: RefreshIndicator(
@@ -140,20 +159,56 @@ class _MyPetsPageState extends State<MyPetsPage> {
     );
   }
 
+  Widget _buildStatusFilterChips(MyPetsViewModel viewModel) {
+    const filters = ['All Pets', 'Listed Pets', 'Adopted Pets'];
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Row(
+        children: filters.map((filter) {
+          final isSelected = viewModel.statusFilter == filter;
+
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => viewModel.setStatusFilter(filter),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  color: isSelected ? const Color(0xFF5D2E14) : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isSelected
+                        ? const Color(0xFF5D2E14)
+                        : Colors.grey.shade300,
+                    width: 1,
+                  ),
+                ),
+                child: Text(
+                  filter,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight:
+                        isSelected ? FontWeight.w600 : FontWeight.normal,
+                    color: isSelected ? Colors.white : const Color(0xFF4A3525),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _buildBody(MyPetsViewModel viewModel) {
     if (viewModel.busy) {
       return const Center(
-        child: SizedBox(
-          width: 80,
-          height: 80,
-          child: Center(
-            child: FadingCircularDots(
-              count: 10,
-              radius: 20,
-              dotRadius: 4,
-              duration: Duration(milliseconds: 1200),
-            ),
-          ),
+        child: CupertinoActivityIndicator(
+          radius: 16,
+          color: Color(0xFF3E2723),
         ),
       );
     }
@@ -186,7 +241,9 @@ class _MyPetsPageState extends State<MyPetsPage> {
                   Text(
                     viewModel.searchQuery.isNotEmpty
                         ? 'No listed pets match your search.'
-                        : 'No pets listed yet',
+                        : (viewModel.statusFilter != 'All Pets'
+                            ? 'No ${viewModel.statusFilter.toLowerCase()} found'
+                            : 'No pets listed yet'),
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
@@ -197,7 +254,9 @@ class _MyPetsPageState extends State<MyPetsPage> {
                   Text(
                     viewModel.searchQuery.isNotEmpty
                         ? 'Try searching with a different name or breed.'
-                        : 'List a pet for adoption to help them find a loving and caring home.',
+                        : (viewModel.statusFilter != 'All Pets'
+                            ? 'Try selecting a different status filter above.'
+                            : 'List a pet for adoption to help them find a loving and caring home.'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 14,

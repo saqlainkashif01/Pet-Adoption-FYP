@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
@@ -272,8 +273,12 @@ class _SecureEditState extends State<SecureEdit> {
                           height: 150,
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          placeholder: (context, _) =>
-                              const Center(child: CircularProgressIndicator()),
+                          placeholder: (context, _) => const Center(
+                            child: CupertinoActivityIndicator(
+                              radius: 14,
+                              color: Color(0xFF3E2723),
+                            ),
+                          ),
                           errorWidget: (_, __, ___) => Image.asset(
                             defaultImage,
                             height: 120,
@@ -427,8 +432,8 @@ class _SecureEditState extends State<SecureEdit> {
           ? const SizedBox(
               width: 20,
               height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
+              child: CupertinoActivityIndicator(
+                radius: 9,
                 color: Colors.white,
               ),
             )

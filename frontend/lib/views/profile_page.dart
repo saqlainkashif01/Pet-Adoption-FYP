@@ -1,30 +1,20 @@
-import 'package:petadoption/viewModel/favourite_viewmodel.dart';
 // ignore_for_file: deprecated_member_use
 
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/app_back_button.dart';
+import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/pet_match_loader.dart';
 import 'package:petadoption/helpers/identity_verification_helper.dart';
 import 'package:petadoption/helpers/local_image.dart';
-
-import 'package:petadoption/custom_widgets/app_network_image.dart';
-import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
-import 'package:flutter/material.dart';
-import 'package:petadoption/custom_widgets/default_text_input.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
-import 'package:petadoption/helpers/colors.dart';
-import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/hive_models/user.dart';
-import 'package:petadoption/models/response_models/meetup.dart';
-import 'package:petadoption/models/response_models/pet_response.dart';
-import 'package:petadoption/models/response_models/secure_meetup.dart';
+import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/viewModel/profile_view_model.dart';
 import 'package:provider/provider.dart';
 
 import '../helpers/constants.dart';
-import '../helpers/date_formatter.dart';
-import '../services/dialog_service.dart';
-import '../services/global_service.dart';
 
-IDialogService get _dialogService => locator<IDialogService>();
 late ProfileViewModel viewModel;
 
 class ProfilePage extends StatefulWidget {
@@ -77,12 +67,7 @@ class _ProfilePageState extends State<ProfilePage> {
           return Scaffold(
             backgroundColor: backgroundColor,
             body: const Center(
-              child: FadingCircularDots(
-                count: 8,
-                radius: 20,
-                dotRadius: 3,
-                duration: Duration(milliseconds: 1200),
-              ),
+              child: PetMatchLoader(message: 'Loading profile...'),
             ),
           );
         }
@@ -102,7 +87,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 children: [
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 20),
+                    padding: const EdgeInsets.symmetric(vertical: 16),
                     decoration: BoxDecoration(
                       gradient: appBarGradient,
                       borderRadius: const BorderRadius.only(
@@ -110,15 +95,30 @@ class _ProfilePageState extends State<ProfilePage> {
                         bottomRight: Radius.circular(30),
                       ),
                     ),
-                    child: Center(
-                      child: Text(
-                        '${viewModel.userRole} Profile',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (Navigator.canPop(context))
+                          Positioned(
+                            left: 8,
+                            child: AppBackButton(
+                              color: Colors.white,
+                              onPressed: () => Navigator.pop(context),
+                            ),
+                          ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 56.0),
+                          child: Text(
+                            '${viewModel.userRole} Profile',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                   Padding(
@@ -220,44 +220,35 @@ class _ProfilePageState extends State<ProfilePage> {
                   ],
                 ),
                 const SizedBox(width: 16),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      profile?.name ?? "Name not set",
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                        color: primaryColor,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    if (user.email != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          "@${(user.email ?? "N/A").split("@")[0]}",
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 13,
-                            fontStyle: FontStyle.italic,
-                          ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        profile?.name ?? "Name not set",
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: primaryColor,
+                          letterSpacing: 0.4,
                         ),
                       ),
-                  ],
+                      if (user.email != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            "@${(user.email ?? "N/A").split("@")[0]}",
+                            style: const TextStyle(
+                              color: Colors.grey,
+                              fontSize: 13,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ],
-            ),
-
-            const Spacer(),
-
-            // Logout button on the right
-            IconButton(
-              icon: Icon(Icons.login_outlined, color: darkbrown),
-              onPressed: () {
-                viewModel.logout();
-              },
-              tooltip: "Logout",
             ),
           ],
         );
@@ -480,8 +471,8 @@ class _ProfilePageState extends State<ProfilePage> {
                   ? const SizedBox(
                       height: 18,
                       width: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
+                      child: CupertinoActivityIndicator(
+                        radius: 8,
                         color: Colors.white,
                       ),
                     )
@@ -513,8 +504,6 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Widget _infoSectionWidget() {
-    final savedPets =
-        context.watch<FavouriteViewmodel>().favourites ?? viewModel.favorites;
     return Consumer<ProfileViewModel>(
       builder: (_, viewModel, __) {
         User? user = viewModel.user;
@@ -523,6 +512,11 @@ class _ProfilePageState extends State<ProfilePage> {
         if (user == null) {
           return const Center(child: Text("User data is unavailable"));
         }
+
+        final roleLower = viewModel.userRole.toLowerCase();
+        final isAdopter = roleLower == 'adopter';
+        final isNgo = roleLower == 'ngo' ||
+            (user.orgName != null && user.orgName!.trim().isNotEmpty);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -560,1139 +554,69 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ],
             ),
-            if (['donor', 'adopter', 'ngo']
-                .contains(viewModel.userRole.toLowerCase())) ...[
+            if (['donor', 'adopter', 'ngo'].contains(roleLower))
               _buildActionCard(
                 icon: Icons.verified_user_outlined,
-                title: "Identity Verification",
+                title: isNgo
+                    ? "Identity / NGO Verification"
+                    : "Identity Verification",
                 status: IdentityVerificationHelper.formatStatusLabel(
                     viewModel.unifiedVerificationStatus),
                 statusColor: IdentityVerificationHelper.getStatusColor(
                     viewModel.unifiedVerificationStatus),
                 onTap: viewModel.gotoOwnVerification,
               ),
+            if (isAdopter && !isNgo)
               _buildActionCard(
-                icon: Icons.payments_outlined,
-                title: "Payment Requests",
-                onTap: viewModel.gotoPaymentInbox,
+                icon: Icons.psychology_outlined,
+                title: "Lifestyle & Matching Preferences",
+                status: "3-Step Matching",
+                statusColor: const Color(0xFFFF9B04),
+                onTap: () {
+                  locator<NavigationService>().pushNamed(
+                    Routes.questionnaire,
+                    data: null,
+                    args: TransitionType.slideRight,
+                  );
+                },
               ),
-              if (['donor', 'ngo']
-                  .contains(viewModel.userRole.toLowerCase())) ...[
-                _buildActionCard(
-                  icon: Icons.pets,
-                  title: "My Listed Pets",
-                  onTap: viewModel.gotoMyPets,
-                ),
-                _buildActionCard(
-                  icon: Icons.add_circle_outline,
-                  title: "Donate / Add Pet",
-                  onTap: viewModel.gotoAddPet,
-                ),
-              ],
-              if (['adopter', 'ngo'].contains(viewModel.userRole.toLowerCase()))
-                _buildActionCard(
-                  icon: Icons.health_and_safety_outlined,
-                  title: "Post-Adoption Check-Ins",
-                  status: "Milestones",
-                  statusColor: const Color(0xFFFF9B04),
-                  onTap: viewModel.gotoPostAdoptionCheckups,
-                ),
-              if (['donor', 'admin', 'ngo']
-                      .contains(viewModel.userRole.toLowerCase()) ||
-                  (user.orgName != null && user.orgName!.isNotEmpty))
-                _buildActionCard(
-                  icon: Icons.monitor_heart_outlined,
-                  title: "Post-Adoption Welfare Monitor",
-                  status: "Surveillance",
-                  statusColor: const Color(0xFF388E3C),
-                  onTap: viewModel.gotoWelfareMonitor,
-                ),
-            ],
-            if (['adopter', 'ngo'].contains(viewModel.userRole.toLowerCase()) &&
-                savedPets != null &&
-                savedPets.isNotEmpty)
-              _buildExpandableCard(
-                icon: Icons.favorite,
-                title: "Saved Pets (View Only)",
-                children: savedPets
-                    .where((f) => f.pet != null)
-                    .map((f) => _buildPetCard(f.pet!))
-                    .toList(),
-              ),
-            if (viewModel.meets != null && viewModel.meets!.isNotEmpty)
-              _buildExpandableCard(
-                icon: Icons.handshake,
-                title: viewModel.userRole.toLowerCase() == "donor"
-                    ? "Handover Schedule"
-                    : "Meetups",
-                children: viewModel.meets!
-                    .map((meet) => _buildMeetupCard(meet))
-                    .toList(),
-              ),
-            if (viewModel.securemeets.isNotEmpty)
-              _buildExpandableCard(
-                icon: Icons.lock,
-                title: "Secure Meetup",
-                children: viewModel.securemeets
-                    .map((secure) => _buildSecureMeetupCard(secure))
-                    .toList(),
-              ),
+            _buildActionCard(
+              icon: Icons.logout_rounded,
+              title: "Logout",
+              onTap: () => _handleLogout(context, viewModel),
+            ),
           ],
         );
       },
     );
   }
 
-  Widget _buildMeetupCard(Meetup meet) {
-    final bool isThreeStepProtected =
-        (meet.addVerification ?? "").toLowerCase() == "applied";
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color.fromARGB(255, 255, 244, 236),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.15),
-            blurRadius: 6,
-            offset: const Offset(0, 4),
+  Future<void> _handleLogout(
+      BuildContext context, ProfileViewModel viewModel) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Logout"),
+        content: const Text("Are you sure you want to log out of PetMatch?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Cancel"),
           ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Icon for Meetup
-          InkWell(
-            onTap: () {
-              viewModel.gotoMeetupModal(meet);
-            },
-            child: CircleAvatar(
-              radius: 30,
-              backgroundColor: Colors.blue.shade100,
-              child: Icon(Icons.handshake, size: 40, color: Colors.blueAccent),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF5D1F00),
+              foregroundColor: Colors.white,
             ),
-          ),
-          const SizedBox(width: 16),
-
-          // Meetup Info
-          Expanded(
-            child: Column(
-              spacing: 5,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Pet Name + Lock Icon if protected
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: EdgeInsets.all(2),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(100),
-                              color: const Color.fromARGB(255, 254, 170, 3),
-                            ),
-                            child: const Icon(Icons.pets_sharp),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            meet.petName ?? "Unknown Pet",
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF3E2723),
-                            ),
-                          ),
-                          if (meet.isCompleted) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.purple.shade50,
-                                borderRadius: BorderRadius.circular(10),
-                                border:
-                                    Border.all(color: Colors.purple.shade300),
-                              ),
-                              child: const Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.check_circle,
-                                      size: 13, color: Colors.purple),
-                                  SizedBox(width: 4),
-                                  Text(
-                                    'Adopted',
-                                    style: TextStyle(
-                                      color: Colors.purple,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (isThreeStepProtected)
-                      const Tooltip(
-                        message: "3 Step Protected",
-                        child: Icon(
-                          Icons.lock,
-                          color: Colors.orange,
-                          size: 20,
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-
-                _infoLine("Location", meet.location),
-                _infoLine("Time", formatMeetupDateTime(meet.time)),
-                _infoLine("Adopter", meet.adopterEmail),
-                _infoLine("Donor", meet.donorEmail),
-
-                if (meet.rejectionReason != null &&
-                    meet.rejectionReason!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      "Rejected: ${meet.rejectionReason}",
-                      style: const TextStyle(
-                        color: Colors.redAccent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-
-                const SizedBox(height: 10),
-
-                // ---------- Application & Payment Status ----------
-
-// Usage in your column
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildAdminVerification(meet),
-                    if (meet.application != null)
-                      _buildApplicationStatus(meet)
-                    else if (['adopter', 'ngo']
-                        .contains(viewModel.userRole.toLowerCase()))
-                      _buildStatusChip(
-                          label: 'Submit application',
-                          description: 'Request a review instead of paying',
-                          icon: Icons.description_outlined,
-                          color: Colors.brown,
-                          onTap: () => viewModel.gotoApplication(meet)),
-                    const SizedBox(height: 10),
-                    _buildPaymentStatus(meet),
-                    const SizedBox(height: 10),
-                    _buildVerificationStatus(meet),
-                    if (meet.isCompleted) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.purple.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.purple.shade300),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.verified,
-                                color: Colors.purple, size: 18),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Adoption Completed - Pet Adopted',
-                              style: TextStyle(
-                                color: Colors.purple.shade700,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ] else if (viewModel.userRole.toLowerCase() == 'donor' ||
-                        viewModel.userRole.toLowerCase() == 'ngo' ||
-                        viewModel.userRole.toLowerCase() == 'admin' ||
-                        meet.donorId ==
-                            locator<GlobalService>().getuser()?.userId ||
-                        meet.userId ==
-                            locator<GlobalService>().getuser()?.userId) ...[
-                      const SizedBox(height: 12),
-                      ElevatedButton.icon(
-                        onPressed: meet.meetupId == null
-                            ? null
-                            : () async {
-                                final confirm = await showDialog<bool>(
-                                  context: context,
-                                  builder: (ctx) => AlertDialog(
-                                    title: const Text('Complete Handover'),
-                                    content: Text(
-                                      'Mark adoption as complete for "${meet.petName ?? "this pet"}"? This will officially mark the pet as Adopted.',
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.pop(ctx, false),
-                                        child: const Text('Cancel'),
-                                      ),
-                                      ElevatedButton(
-                                        onPressed: () =>
-                                            Navigator.pop(ctx, true),
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: Colors.purple,
-                                          foregroundColor: Colors.white,
-                                        ),
-                                        child: const Text('Confirm'),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                                if (confirm == true && meet.meetupId != null) {
-                                  await viewModel
-                                      .completeMeetup(meet.meetupId!);
-                                }
-                              },
-                        icon: const Icon(Icons.check_circle_outline,
-                            size: 18, color: Colors.white),
-                        label: const Text(
-                          'Mark as Adopted / Complete Handover',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.purple.shade700,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                )
-              ],
-            ),
+            child: const Text("Logout"),
           ),
         ],
       ),
     );
-  }
-
-  String _resolveSecureMeetupLocation(SecureMeetup secureMeetup) {
-    final info = secureMeetup.meetupinfo;
-    final candidates = [
-      info?.location,
-      info?.locationName,
-      info?.address,
-      secureMeetup.location,
-      secureMeetup.locationName,
-      secureMeetup.address,
-      secureMeetup.currentAddress,
-    ];
-
-    for (final candidate in candidates) {
-      final trimmed = candidate?.trim();
-      if (trimmed != null &&
-          trimmed.isNotEmpty &&
-          trimmed != 'Not known' &&
-          trimmed != 'null' &&
-          !trimmed.startsWith('Not Supported')) {
-        return trimmed;
-      }
+    if (confirm == true) {
+      viewModel.logout();
     }
-
-    final lat = (info?.latitude ?? secureMeetup.latitude)?.trim();
-    final lng = (info?.longitude ?? secureMeetup.longitude)?.trim();
-    if (lat != null && lat.isNotEmpty && lng != null && lng.isNotEmpty) {
-      return '$lat, $lng';
-    }
-
-    return 'Location not specified';
-  }
-
-  Widget _buildSecureMeetupCard(SecureMeetup secureMeetup) {
-    final info = secureMeetup.meetupinfo;
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color.fromARGB(255, 255, 244, 236),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.15),
-            blurRadius: 6,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        spacing: 5,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // ---------- PET NAME ----------
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(100),
-                  color: const Color.fromARGB(255, 254, 170, 3),
-                ),
-                child: const Icon(Icons.pets_sharp),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  info?.petName ?? "Unknown Pet",
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF3E2723),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // ---------- TIME ----------
-          _iconText(Icons.timelapse_rounded,
-              formatMeetupDateTime(info?.time ?? secureMeetup.time)),
-
-          // ---------- LOCATION ----------
-          Builder(
-            builder: (context) {
-              final saved = _resolveSecureMeetupLocation(secureMeetup);
-              final lat = (info?.latitude ?? secureMeetup.latitude)?.trim();
-              final lng = (info?.longitude ?? secureMeetup.longitude)?.trim();
-
-              final isCoords =
-                  lat != null && lng != null && saved == '$lat, $lng';
-
-              if (!isCoords && saved != 'Location not specified') {
-                return _iconText(Icons.location_on, saved);
-              }
-
-              if (lat != null &&
-                  lat.isNotEmpty &&
-                  lng != null &&
-                  lng.isNotEmpty) {
-                return FutureBuilder<String>(
-                  future:
-                      CurrentLocation().getAddressFromLatLngString(lat, lng),
-                  builder: (context, snapshot) {
-                    final data = snapshot.data?.trim();
-                    if (data != null &&
-                        data.isNotEmpty &&
-                        data != 'Not known' &&
-                        !data.startsWith('Not Supported')) {
-                      return _iconText(Icons.location_on, data);
-                    }
-                    if (snapshot.connectionState == ConnectionState.waiting) {
-                      return _iconText(
-                          Icons.location_on, 'Loading location...');
-                    }
-                    return _iconText(Icons.location_on, saved);
-                  },
-                );
-              }
-
-              return _iconText(Icons.location_on, saved);
-            },
-          ),
-
-          // ---------- ADOPTER ----------
-          Row(
-            children: [
-              Expanded(
-                  child: _iconText(Icons.person, info?.adopterEmail ?? "")),
-              InkWell(
-                onTap: () {
-                  // Protection link action
-                },
-                child: Tooltip(
-                  message: "Protection Link",
-                  child: Icon(
-                    Icons.security,
-                    color: Colors.green.shade600,
-                    size: 20,
-                  ),
-                ),
-              ),
-            ],
-          ),
-
-          // ---------- DONOR ----------
-          _iconText(Icons.volunteer_activism, info?.donorEmail ?? ""),
-
-          // ---------- STATUS BADGE ----------
-          if (secureMeetup.approval != null &&
-              secureMeetup.approval!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: (secureMeetup.approval?.toLowerCase() == "valid" ||
-                        secureMeetup.approval?.toLowerCase() == "approved")
-                    ? Colors.green.shade50
-                    : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                            secureMeetup.approval?.toLowerCase() == "rejected")
-                        ? Colors.red.shade50
-                        : Colors.orange.shade50,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: (secureMeetup.approval?.toLowerCase() == "valid" ||
-                          secureMeetup.approval?.toLowerCase() == "approved")
-                      ? Colors.green.shade300
-                      : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                              secureMeetup.approval?.toLowerCase() ==
-                                  "rejected")
-                          ? Colors.red.shade300
-                          : Colors.orange.shade300,
-                  width: 1,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    (secureMeetup.approval?.toLowerCase() == "valid" ||
-                            secureMeetup.approval?.toLowerCase() == "approved")
-                        ? Icons.verified
-                        : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                                secureMeetup.approval?.toLowerCase() ==
-                                    "rejected")
-                            ? Icons.cancel
-                            : Icons.hourglass_top_rounded,
-                    size: 16,
-                    color: (secureMeetup.approval?.toLowerCase() == "valid" ||
-                            secureMeetup.approval?.toLowerCase() == "approved")
-                        ? Colors.green.shade800
-                        : (secureMeetup.approval?.toLowerCase() == "invalid" ||
-                                secureMeetup.approval?.toLowerCase() ==
-                                    "rejected")
-                            ? Colors.red.shade800
-                            : Colors.orange.shade800,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    "Status: ${secureMeetup.approval}",
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: (secureMeetup.approval?.toLowerCase() == "valid" ||
-                              secureMeetup.approval?.toLowerCase() ==
-                                  "approved")
-                          ? Colors.green.shade800
-                          : (secureMeetup.approval?.toLowerCase() ==
-                                      "invalid" ||
-                                  secureMeetup.approval?.toLowerCase() ==
-                                      "rejected")
-                              ? Colors.red.shade800
-                              : Colors.orange.shade800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (secureMeetup.rejectionReason != null &&
-              secureMeetup.rejectionReason!.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              "Rejection Reason: ${secureMeetup.rejectionReason}",
-              style: TextStyle(
-                fontSize: 12,
-                color: Colors.red.shade700,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-
-          const SizedBox(height: 14),
-
-          // ---------- START MEETUP BUTTON ----------
-          if (secureMeetup.meetupinfo?.isCompleted == true)
-            Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Colors.purple.shade50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.purple.shade300),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.verified, color: Colors.purple, size: 20),
-                    SizedBox(width: 8),
-                    Text(
-                      'Handover Completed & Pet Adopted',
-                      style: TextStyle(
-                        color: Colors.purple,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            Center(
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  viewModel.gotoEditSecure(secureMeetup);
-                },
-                icon: const Icon(Icons.handshake, size: 24),
-                label: const Text(
-                  'Start Meetup',
-                  style: TextStyle(fontSize: 18),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color.fromARGB(255, 53, 30, 14),
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  elevation: 6,
-                  shadowColor: Colors.brown.shade200,
-                ),
-              ),
-            ),
-            if (secureMeetup.meetupId != null &&
-                (viewModel.userRole.toLowerCase() == 'donor' ||
-                    viewModel.userRole.toLowerCase() == 'ngo' ||
-                    viewModel.userRole.toLowerCase() == 'admin')) ...[
-              const SizedBox(height: 8),
-              Center(
-                child: TextButton.icon(
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Complete Handover'),
-                        content: Text(
-                          'Mark adoption as complete for "${info?.petName ?? "this pet"}"? This will officially mark the pet as Adopted.',
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.purple,
-                              foregroundColor: Colors.white,
-                            ),
-                            child: const Text('Confirm'),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirm == true && secureMeetup.meetupId != null) {
-                      await viewModel.completeMeetup(secureMeetup.meetupId!);
-                    }
-                  },
-                  icon: const Icon(Icons.check_circle_outline,
-                      size: 16, color: Colors.purple),
-                  label: const Text(
-                    'Mark as Adopted / Complete Handover',
-                    style: TextStyle(
-                      color: Colors.purple,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _iconText(IconData icon, String text) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
-          Icon(icon, color: const Color(0xFF3E2723), size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 15,
-                color: Color(0xFF3E2723),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-// ----------------- Widgets for Status -----------------
-  Widget _buildStatusChip({
-    Function()? onTap,
-    required String label,
-    required IconData icon,
-    required Color color,
-    String? description,
-    IconData? descriptionIcon,
-    Color? descriptionIconColor,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ChoiceChip(
-          label: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: Colors.white, size: 18),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          selected: true,
-          onSelected: (_) => onTap?.call(), // ✅ Actually call the function
-          selectedColor: color,
-          backgroundColor: color.withValues(alpha: 0.6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(5),
-          ),
-        ),
-        if (description != null && description.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                descriptionIcon ?? Icons.info_outline,
-                color: descriptionIconColor ?? Colors.orange,
-                size: 16,
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: Text(
-                  description,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: descriptionIconColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildApplicationStatus(Meetup meetup) {
-    final status = (meetup.application?.verificationStatus ?? "").toLowerCase();
-
-    if (status == "rejected") {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoApplication(meetup);
-        },
-        label: "Rejected",
-        description: "Correct your application and resubmit for review",
-        descriptionIcon: Icons.warning,
-        descriptionIconColor: Colors.red,
-        icon: Icons.warning,
-        color: Colors.red,
-      );
-    } else if (status == "pending") {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoApplication(meetup);
-        },
-        label: "Pending",
-        icon: Icons.hourglass_empty,
-        color: Colors.grey,
-      );
-    } else if (status == "approved") {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoApplication(meetup);
-        },
-        label: "Approved",
-        icon: Icons.note_alt_sharp,
-        color: Colors.amber,
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  bool _isPaymentVerified(Meetup meet) {
-    final status =
-        (meet.verificationmeetup?.paymentStatus ?? meet.paymentStatus ?? "")
-            .trim()
-            .toLowerCase();
-    if (["paid", "approved", "verified"].contains(status)) {
-      return true;
-    }
-    final reqStatus = (meet.paymentRequestStatus ?? "").trim().toLowerCase();
-    if (["paid", "approved", "verified"].contains(reqStatus)) {
-      return true;
-    }
-    if (meet.paymentInfo?.paymentId != null &&
-        meet.paymentInfo!.paymentId!.isNotEmpty) {
-      return true;
-    }
-    return false;
-  }
-
-  Widget _buildVerificationStatus(Meetup meet) {
-    final status = (meet.userVerification?.verificationStatus ??
-            meet.verificationmeetup?.adopterVerificationStatus ??
-            meet.adopterVerificationStatus ??
-            "")
-        .trim()
-        .toLowerCase();
-
-    if (["approved", "done", "valid", "verified"].contains(status)) {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoVerifyPage(meet);
-        },
-        label: "Verified",
-        icon: Icons.security,
-        color: Colors.green,
-      );
-    }
-
-    if (status == "pending") {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoVerifyPage(meet);
-        },
-        label: "Pending",
-        icon: Icons.hourglass_top,
-        color: Colors.amber,
-      );
-    }
-
-    if (status == "rejected" || status == "invalid") {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoVerifyPage(meet);
-        },
-        label: "Rejected",
-        icon: Icons.error_outline,
-        color: Colors.red,
-      );
-    }
-
-    return _buildStatusChip(
-      onTap: () {
-        if (_isPaymentVerified(meet) ||
-            (meet.application != null &&
-                meet.application?.verificationStatus.toString().toLowerCase() ==
-                    "approved")) {
-          viewModel.gotoVerifyPage(meet);
-        } else {
-          _dialogService.showBeautifulToast("Please Pay Payment To Verify");
-        }
-      },
-      label: "Not Verified",
-      icon: Icons.security_update_warning_sharp,
-      color: Colors.red,
-    );
-  }
-
-  Widget _buildPaymentStatus(Meetup meetup) {
-    if (_isPaymentVerified(meetup)) {
-      return _buildStatusChip(
-        onTap: () {
-          viewModel.gotoPaymentPage(meetup);
-        },
-        label: "Payment Verified",
-        icon: Icons.verified,
-        color: Colors.green,
-      );
-    }
-    return _buildStatusChip(
-      onTap: () {
-        viewModel.gotoPaymentPage(meetup);
-      },
-      label: "Payment request / transfer",
-      icon: Icons.payment,
-      color: Colors.red,
-    );
-  }
-
-  Widget _buildAdminVerification(Meetup meetup) {
-    if (meetup.verificationmeetup?.adopterVerificationStatus != null) {
-      switch (meetup.verificationmeetup?.adopterVerificationStatus
-          .toString()
-          .toLowerCase()) {
-        case "pending":
-          return _buildStatusChip(
-            label:
-                "Admin ${meetup.verificationmeetup?.adopterVerificationStatus.toString()}",
-            description: "Secure Meetup Will Start After Approved",
-            icon: Icons.admin_panel_settings_outlined,
-            color: Colors.grey,
-          );
-        case "rejected":
-          return _buildStatusChip(
-            label:
-                "Admin ${meetup.verificationmeetup?.adopterVerificationStatus.toString()}",
-            description: "Admin rejected verification",
-            icon: Icons.add_moderator_outlined,
-            color: Colors.red,
-          );
-        case "approved":
-          return _buildStatusChip(
-            label:
-                "Admin ${meetup.verificationmeetup?.adopterVerificationStatus.toString()}",
-            description: "Admin approved — Secure Meetup is active.",
-            icon: Icons.admin_panel_settings_rounded,
-            color: Colors.green,
-          );
-      }
-    }
-    return SizedBox();
-  }
-
-  Widget _buildPetCard(PetResponse pet) {
-    final isApproved = pet.isApprovedClean;
-    final isRejected = pet.isRejectedClean;
-    final isLive = pet.isLive ?? false;
-    final isAdopted = pet.isAdoptedClean;
-
-    final Color statusColor =
-        isApproved ? Colors.green : (isRejected ? Colors.red : Colors.orange);
-
-    final String liveBadgeText;
-    final Color liveBadgeColor;
-    if (isAdopted) {
-      liveBadgeText = 'Adopted';
-      liveBadgeColor = Colors.purple;
-    } else if (isApproved) {
-      liveBadgeText = isLive ? 'Live' : 'Not published';
-      liveBadgeColor = isLive ? Colors.green : Colors.blueGrey;
-    } else if (isRejected) {
-      liveBadgeText = 'Needs changes';
-      liveBadgeColor = Colors.red;
-    } else {
-      liveBadgeText = 'Awaiting approval';
-      liveBadgeColor = Colors.orange;
-    }
-
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.grey.withValues(alpha: 0.15),
-            blurRadius: 6,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Rounded Image
-          ClipRRect(
-            borderRadius: BorderRadius.circular(50),
-            child: pet.image != null && pet.image!.isNotEmpty
-                ? AppNetworkImage(
-                    imageUrl: pet.image!,
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => SizedBox(
-                      width: 80,
-                      height: 80,
-                      child: Center(
-                          child: FadingCircularDots(
-                        count: 10,
-                        radius: 20,
-                        dotRadius: 4,
-                        duration: Duration(milliseconds: 1200),
-                      )),
-                    ),
-                    errorWidget: (context, url, error) => Image.asset(
-                      'assets/images/nopet.png',
-                      width: 80,
-                      height: 80,
-                      fit: BoxFit.cover,
-                    ),
-                  )
-                : Image.asset(
-                    'assets/images/nopet.png',
-                    width: 80,
-                    height: 80,
-                    fit: BoxFit.cover,
-                  ),
-          ),
-          const SizedBox(width: 16),
-
-          // Pet Info
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Name & Link
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        pet.name ?? "Unnamed",
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF3E2723),
-                        ),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () async {
-                        await viewModel.gotopetDetail(pet);
-                      },
-                      child: const Icon(Icons.link, color: Colors.blueAccent),
-                    ),
-                  ],
-                ),
-                if (pet.isShelterListing == true) ...[
-                  const SizedBox(height: 4),
-                  VerifiedShelterBadge(
-                    shelterName: pet.shelterName,
-                    compact: true,
-                  ),
-                ],
-                const SizedBox(height: 8),
-
-                // Approval + Live Status Badges
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        isApproved
-                            ? "Approved"
-                            : (isRejected ? "Rejected" : "Pending"),
-                        style: TextStyle(
-                          color: statusColor,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: liveBadgeColor.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        liveBadgeText,
-                        style: TextStyle(
-                          color: liveBadgeColor,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-
-                _infoLine("Animal", pet.animal),
-                _infoLine("Breed", pet.breed),
-                _infoLine("Age", pet.age?.toString()),
-                _infoLine("Gender", pet.gender),
-                _infoLine("Location", pet.location),
-                if (pet.description != null)
-                  _infoLine("About", pet.description),
-                if (pet.rejectionReason != null &&
-                    pet.rejectionReason!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      "Rejected: ${pet.rejectionReason}",
-                      style: const TextStyle(
-                        color: Colors.redAccent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _infoLine(String label, String? value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: RichText(
-        text: TextSpan(
-          children: [
-            TextSpan(
-              text: "$label: ",
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: Colors.black87,
-                fontSize: 15,
-              ),
-            ),
-            TextSpan(
-              text: value ?? "N/A",
-              style: const TextStyle(
-                color: Colors.grey,
-                fontSize: 15,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _editableField(

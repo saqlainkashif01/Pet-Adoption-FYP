@@ -1,9 +1,9 @@
 // ignore_for_file: must_be_immutable
 
-import 'dart:math';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-class FadingCircularDots extends StatefulWidget {
+class FadingCircularDots extends StatelessWidget {
   final int count;
   final double radius;
   final double dotRadius;
@@ -16,71 +16,15 @@ class FadingCircularDots extends StatefulWidget {
     this.radius = 30,
     this.dotRadius = 5,
     this.duration = const Duration(milliseconds: 1200),
-    this.color = const Color.fromARGB(255, 61, 33, 24),
+    this.color = const Color(0xFF3E2723),
   });
 
   @override
-  State<FadingCircularDots> createState() => _FadingCircularDotsState();
-}
-
-class _FadingCircularDotsState extends State<FadingCircularDots>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.duration)
-      ..repeat();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  double _calculateOpacity(int index, double animationValue) {
-    double position = (animationValue * widget.count);
-    double distance = (index - position) % widget.count;
-    if (distance < 0) distance += widget.count;
-    return 1.0 - (distance / widget.count);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: widget.radius * 2 + widget.dotRadius * 2,
-      height: widget.radius * 2 + widget.dotRadius * 2,
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (_, __) {
-          return Stack(
-            alignment: Alignment.center,
-            children: List.generate(widget.count, (index) {
-              final angle = 2 * pi * index / widget.count;
-              final x = widget.radius * cos(angle);
-              final y = widget.radius * sin(angle);
-              final opacity = _calculateOpacity(index, _controller.value);
-
-              return Positioned(
-                left: widget.radius + x,
-                top: widget.radius + y,
-                child: Opacity(
-                  opacity: opacity,
-                  child: Container(
-                    width: widget.dotRadius * 2,
-                    height: widget.dotRadius * 2,
-                    decoration: BoxDecoration(
-                      color: widget.color,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              );
-            }),
-          );
-        },
+    return Center(
+      child: CupertinoActivityIndicator(
+        radius: 16,
+        color: color,
       ),
     );
   }

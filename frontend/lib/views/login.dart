@@ -121,29 +121,105 @@ class _LoginPageState extends State<LoginPage> {
       key: _formKey,
       child: Column(
         children: [
-          Text(
-            "LOGIN",
+          const Text(
+            "Welcome Back",
             style: TextStyle(
-              color: Colors.brown.shade700,
-              fontSize: 28,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1,
+              color: Color(0xFF3D1C06),
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
             ),
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: 3),
+          const Text(
+            "Log in to continue your pet journey",
+            style: TextStyle(
+              color: Colors.black54,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (viewModel.loginSuccessMessage != null && viewModel.loginSuccessMessage!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE8F5E9),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: const Color(0xFFA5D6A7), width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.check_circle_outline_rounded,
+                    color: Color(0xFF2E7D32),
+                    size: 19,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      viewModel.loginSuccessMessage!,
+                      style: const TextStyle(
+                        color: Color(0xFF1B5E20),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (viewModel.loginError != null && viewModel.loginError!.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFECEB),
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: const Color(0xFFFFCDD2), width: 1.2),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    color: Color(0xFFD32F2F),
+                    size: 19,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      viewModel.loginError!,
+                      style: const TextStyle(
+                        color: Color(0xFFC62828),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           DefaultTextInput(
             controller: _emailController,
             hintText: "Email",
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
             icon: Icons.email_outlined,
+            borderRadius: BorderRadius.circular(30),
+            borderColor: const Color(0xFFEADBCE),
+            focusedBorderColor: const Color(0xFF5D1F00),
+            onChanged: (_) {
+              if (viewModel.loginError != null) viewModel.clearLoginError();
+              if (viewModel.loginSuccessMessage != null) viewModel.clearLoginSuccessMessage();
+            },
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
                 return 'Enter your email';
-              }
-              final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-              if (!emailRegex.hasMatch(value.trim())) {
-                return 'Please enter a valid email address';
               }
               return null;
             },
@@ -159,15 +235,19 @@ class _LoginPageState extends State<LoginPage> {
             showPassword: viewModel.showPassword,
             secureText: viewModel.showPassword,
             suffixicon: true,
+            borderRadius: BorderRadius.circular(30),
+            borderColor: const Color(0xFFEADBCE),
+            focusedBorderColor: const Color(0xFF5D1F00),
+            onChanged: (_) {
+              if (viewModel.loginError != null) viewModel.clearLoginError();
+              if (viewModel.loginSuccessMessage != null) viewModel.clearLoginSuccessMessage();
+            },
             onEyePressed: () {
               viewModel.setShowPassword();
             },
             validator: (value) {
               if (value == null || value.isEmpty) {
                 return 'Enter your password';
-              }
-              if (value.length < 8) {
-                return 'Password must be at least 8 characters long';
               }
               return null;
             },
@@ -179,22 +259,33 @@ class _LoginPageState extends State<LoginPage> {
 
   Widget _buildLoginButton(AuthenticationViewModel viewModel) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: CustomButton(
-        text: "Log in",
-        isLoading: viewModel.busy,
-        backgroundcolor: const Color.fromARGB(255, 148, 40, 7),
-        fontcolor: Colors.white,
-        height: 48,
-        onTap: () => _submitLogin(viewModel),
+      padding: const EdgeInsets.symmetric(horizontal: 0, vertical: 12),
+      child: SizedBox(
+        width: double.infinity,
+        child: CustomButton(
+          text: "Log in",
+          isLoading: viewModel.busy,
+          backgroundcolor: const Color(0xFF5D1F00),
+          fontcolor: Colors.white,
+          height: 50,
+          onTap: () => _submitLogin(viewModel),
+        ),
       ),
     );
   }
 
   void _submitLogin(AuthenticationViewModel viewModel) {
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      _formKey.currentState?.validate();
+      return;
+    }
+
     if (_formKey.currentState?.validate() ?? false) {
       FocusScope.of(context).unfocus();
-      viewModel.Login(_emailController.text.trim(), _passwordController.text);
+      viewModel.Login(email, password);
     }
   }
 

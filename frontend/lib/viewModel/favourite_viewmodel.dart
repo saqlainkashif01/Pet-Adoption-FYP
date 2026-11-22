@@ -1,7 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/hive_models/user.dart';
-import 'package:petadoption/models/request_models/single_pet.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/services/api_service.dart';
 import 'package:petadoption/services/dialog_service.dart';
@@ -128,22 +126,8 @@ class FavouriteViewmodel extends BaseViewModel {
   }
 
   Future<void> gotoDetail(PetResponse pet) async {
-    try {
-      loading(true, loadingText: "Gathering Pet Info");
-      var res = await _apiService.getPetById(SinglePet(petId: pet.petId!));
-      if (res.errorCode == "PA0004") {
-        PetResponse pet = res.dataAs(PetResponse.fromJson);
-
-        await loading(false);
-        await _navigationService.pushModalBottom(Routes.detail_modal,
-            data: DetailModal(pet: pet));
-      }
-    } catch (e) {
-      loading(false);
-      debugPrint(e.toString());
-    } finally {
-      loading(false);
-    }
+    await _navigationService.pushModalBottom(Routes.detail_modal,
+        data: DetailModal(pet: pet));
   }
 }
 

@@ -582,10 +582,15 @@ class _CheckupSubmissionSheetState extends State<_CheckupSubmissionSheet> {
     super.dispose();
   }
 
-  Future<void> _pickImage(ImageSource source) async {
+  Future<void> _pickImage() async {
     try {
       final picker = ImagePicker();
-      final picked = await picker.pickImage(source: source, maxWidth: 1024, maxHeight: 1024, imageQuality: 85);
+      final picked = await picker.pickImage(
+        source: ImageSource.camera,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
       if (picked == null) return;
       final bytes = await picked.readAsBytes();
       setState(() {
@@ -594,13 +599,13 @@ class _CheckupSubmissionSheetState extends State<_CheckupSubmissionSheet> {
         _errorMessage = null;
       });
     } catch (e) {
-      setState(() => _errorMessage = 'Failed to select image: $e');
+      setState(() => _errorMessage = 'Failed to capture live photo: $e');
     }
   }
 
   Future<void> _submit() async {
     if (_imageBytes == null && (_imagePath == null || _imagePath!.isEmpty)) {
-      setState(() => _errorMessage = 'Please take or choose a photo of your pet');
+      setState(() => _errorMessage = 'Please capture a live photo of your pet via camera');
       return;
     }
 
@@ -672,7 +677,7 @@ class _CheckupSubmissionSheetState extends State<_CheckupSubmissionSheet> {
             // Photo picker / preview box
             Center(
               child: GestureDetector(
-                onTap: () => _pickImage(ImageSource.gallery),
+                onTap: () => _pickImage(),
                 child: Container(
                   width: double.infinity,
                   height: 180,
@@ -692,15 +697,15 @@ class _CheckupSubmissionSheetState extends State<_CheckupSubmissionSheet> {
                       : Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.add_a_photo, size: 40, color: darkBrown.withOpacity(0.5)),
+                            Icon(Icons.camera_alt_outlined, size: 40, color: darkBrown.withOpacity(0.5)),
                             const SizedBox(height: 8),
                             const Text(
-                              'Tap to select pet check-in photo',
+                              'Tap to capture live photo via camera',
                               style: TextStyle(color: darkBrown, fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                             const SizedBox(height: 4),
                             const Text(
-                              'JPEG, PNG or WebP',
+                              'Live camera capture required for 1280-D AI visual re-identification',
                               style: TextStyle(color: Colors.black45, fontSize: 11),
                             ),
                           ],
@@ -710,33 +715,18 @@ class _CheckupSubmissionSheetState extends State<_CheckupSubmissionSheet> {
             ),
             const SizedBox(height: 10),
 
-            // Camera / Gallery Buttons
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt, size: 16),
-                    label: const Text('Camera'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: darkBrown,
-                      side: const BorderSide(color: darkBrown),
-                    ),
-                  ),
+            // Camera-only Capture Button
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _pickImage(),
+                icon: const Icon(Icons.camera_alt, size: 16),
+                label: const Text('Capture Live Photo via Camera'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: darkBrown,
+                  side: const BorderSide(color: darkBrown),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _pickImage(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library, size: 16),
-                    label: const Text('Gallery'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: darkBrown,
-                      side: const BorderSide(color: darkBrown),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 16),
 

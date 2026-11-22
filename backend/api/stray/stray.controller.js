@@ -29,6 +29,28 @@ async function getUserInfo(userId) {
   return users[0] || null;
 }
 
+// Helper to notify the user who originally reported the stray
+async function notifyReportingUser(reportId, title, message) {
+  try {
+    const [rows] = await db.query('SELECT reporter_email, species FROM stray_reports WHERE id = ?', [reportId]);
+    if (!rows.length || !rows[0].reporter_email) return;
+    const [uRows] = await db.query('SELECT user_id FROM users WHERE LOWER(email) = LOWER(?)', [rows[0].reporter_email]);
+    if (uRows.length) {
+      const { sendNotification } = require('../notification/notification.service');
+      await sendNotification({
+        userId: uRows[0].user_id,
+        targetRole: 'adopter',
+        title,
+        message,
+        type: 'stray',
+        referenceId: reportId
+      });
+    }
+  } catch (err) {
+    console.warn('[Stray] Safe error notifying reporter:', err.message);
+  }
+}
+
 // Helper to check verified rescuer/shelter status
 async function isVerifiedRescuer(req) {
   if (isAdmin(req)) return true;
@@ -138,7 +160,9 @@ module.exports = {
       if (matchedReport) {
         // Increment report_count and escalate severity if incoming is Critical
         let newSeverity = matchedReport.condition_severity;
-        if (condition_severity === 'Critical') {
+        const wasCritical = String(matchedReport.condition_severity || '').toLowerCase() === 'critical';
+        const isIncomingCritical = String(condition_severity || '').toLowerCase() === 'critical';
+        if (isIncomingCritical) {
           newSeverity = 'Critical';
         }
 
@@ -149,6 +173,26 @@ module.exports = {
 
         const [updatedRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [matchedReport.id]);
         const updatedReport = normalizeMedia(req, updatedRows[0]);
+
+        // Auto-notify all NGOs/Shelters if cluster escalates to Critical
+        if (!wasCritical && isIncomingCritical) {
+          const { notifyNgosForStray, notifyAdmins } = require('../notification/notification.service');
+          notifyNgosForStray({
+            reportId: matchedReport.id,
+            species: matchedReport.species || species,
+            detectedBreed: matchedReport.detected_breed || detected_breed,
+            locationLabel: matchedReport.location_label || location_label,
+            severity: 'Critical',
+            excludeUserId: req.user.id
+          }).catch(err => console.error('NGO notification on escalation error:', err));
+
+          notifyAdmins({
+            title: '🚨 Critical Stray Alert Escalation',
+            message: `${matchedReport.species || species} at ${matchedReport.location_label || location_label || 'Nearby Area'} escalated to Critical severity!`,
+            type: 'stray',
+            referenceId: matchedReport.id
+          }).catch(() => {});
+        }
 
         return res.status(200).json({
           success: true,
@@ -178,6 +222,33 @@ module.exports = {
 
       const [newRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [insertResult.insertId]);
       const newReport = normalizeMedia(req, newRows[0]);
+
+      // Auto-notify all NGOs/Shelters on new stray report
+      const { notifyNgosForStray, notifyAdmins, notifyVerifiedNgos } = require('../notification/notification.service');
+      notifyNgosForStray({
+        reportId: insertResult.insertId,
+        species: species,
+        detectedBreed: detected_breed,
+        locationLabel: location_label,
+        severity: condition_severity,
+        excludeUserId: req.user.id
+      }).catch(err => console.error('NGO notification on stray creation error:', err));
+
+      const straySummary = `${species}${detected_breed ? ` (${detected_breed})` : ''} reported at ${location_label || 'Nearby Area'} — Severity: ${condition_severity}.`;
+      notifyAdmins({
+        title: condition_severity === 'Critical' ? '🚨 New Critical Stray Alert' : '🐾 New Stray Rescue Report',
+        message: straySummary,
+        type: 'stray',
+        referenceId: insertResult.insertId
+      }).catch(() => {});
+
+      notifyVerifiedNgos({
+        title: condition_severity === 'Critical' ? '🚨 New Critical Stray Alert' : '🐾 New Stray Rescue Report',
+        message: straySummary,
+        type: 'stray',
+        referenceId: insertResult.insertId,
+        excludeUserId: req.user.id
+      }).catch(() => {});
 
       return res.status(201).json({
         success: true,
@@ -314,6 +385,22 @@ module.exports = {
         [claimed_by_email, claimed_by_name, req.params.id]
       );
 
+      // Notify the reporting user and notify admins
+      notifyReportingUser(
+        req.params.id,
+        'Stray Report Update: Claimed',
+        `Your reported stray #${req.params.id} (${report.species || 'animal'}) was claimed for rescue by ${claimed_by_name}.`
+      ).catch(() => {});
+      try {
+        const { notifyAdmins } = require('../notification/notification.service');
+        notifyAdmins({
+          title: 'Stray Rescue Claimed',
+          message: `Stray #${req.params.id} (${report.species || 'animal'}) was claimed by ${claimed_by_name}.`,
+          type: 'stray',
+          referenceId: req.params.id
+        }).catch(() => {});
+      } catch (_) {}
+
       const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
       return success(res, normalizeMedia(req, updated[0]));
     } catch (error) {
@@ -384,6 +471,22 @@ module.exports = {
         [rescue_proof_url, req.params.id]
       );
 
+      // Notify the reporting user and notify admins
+      notifyReportingUser(
+        req.params.id,
+        'Stray Report Update: Rescued!',
+        `Your reported stray #${req.params.id} (${report.species || 'animal'}) has been successfully rescued!`
+      ).catch(() => {});
+      try {
+        const { notifyAdmins } = require('../notification/notification.service');
+        notifyAdmins({
+          title: 'Stray Animal Rescued',
+          message: `Stray #${req.params.id} (${report.species || 'animal'}) has been rescued by ${user.name || user.email}.`,
+          type: 'stray',
+          referenceId: req.params.id
+        }).catch(() => {});
+      } catch (_) {}
+
       const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
       return success(res, normalizeMedia(req, updated[0]));
     } catch (error) {
@@ -450,7 +553,20 @@ module.exports = {
 
       const photoUrl = report.rescue_proof_url || report.photo_url || '/uploads/demo-dog.png';
       const petName = req.body.name || `Rescued ${report.detected_breed || report.species}`;
-      const age = req.body.age || 'Young';
+      let age = '1';
+      if (req.body.age !== undefined && req.body.age !== null) {
+        const rawAge = String(req.body.age).trim();
+        const lower = rawAge.toLowerCase();
+        if (lower.includes('puppy') || lower.includes('kitten')) {
+          age = '0';
+        } else if (lower.includes('adult') || lower.includes('young') || lower.includes('senior')) {
+          age = '1';
+        } else if (/^\d+$/.test(rawAge)) {
+          age = rawAge;
+        } else {
+          age = '1';
+        }
+      }
       const gender = req.body.gender || 'Unknown';
       const description =
         req.body.description ||
@@ -512,6 +628,21 @@ module.exports = {
         "UPDATE stray_reports SET status = 'Rescued' WHERE id = ?",
         [req.params.id]
       );
+
+      notifyReportingUser(
+        req.params.id,
+        'Stray Report Update: Closed',
+        `Your reported stray #${req.params.id} has been marked as resolved.`
+      ).catch(() => {});
+      try {
+        const { notifyAdmins } = require('../notification/notification.service');
+        notifyAdmins({
+          title: 'Stray Report Closed',
+          message: `Stray #${req.params.id} was closed by Admin.`,
+          type: 'stray',
+          referenceId: req.params.id
+        }).catch(() => {});
+      } catch (_) {}
 
       const [updated] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
       return success(res, normalizeMedia(req, updated[0]));

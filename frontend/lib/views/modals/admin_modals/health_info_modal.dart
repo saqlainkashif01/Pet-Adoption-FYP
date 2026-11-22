@@ -1,7 +1,7 @@
 // ignore_for_file: must_be_immutable
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:petadoption/custom_widgets/loading_indicators.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/models/response_models/health_info.dart';
 import 'package:petadoption/viewModel/pet_view_model.dart';
@@ -97,19 +97,17 @@ class HealthInfoModal extends StatelessWidget {
                   child: Column(
                     spacing: 15,
                     children: [
-                      Text('Animal type: ${info.animalName ?? viewModel.selectedAnimalTypeName ?? "Unknown"}'),
-                      const Text('Health details are optional. Leave unconfirmed details blank; blank does not mean healthy or vaccinated.'),
+                      Text(
+                          'Animal type: ${info.animalName ?? viewModel.selectedAnimalTypeName ?? "Unknown"}'),
+                      const Text(
+                          'Health details are optional. Leave unconfirmed details blank; blank does not mean healthy or vaccinated.'),
                       viewModel.isHealthInfoReady
                           ? _buildAddHealthtForm(viewModel)
-                          : const SizedBox(
-                              height: 80,
-                              child: Center(
-                                  child: FadingCircularDots(
-                                count: 10,
-                                radius: 20,
-                                dotRadius: 4,
-                                duration: Duration(milliseconds: 1200),
-                              )),
+                          : const Center(
+                              child: CupertinoActivityIndicator(
+                                radius: 16,
+                                color: Color(0xFF3E2723),
+                              ),
                             ),
                       if (viewModel.isHealthInfoReady && !info.isViewer)
                         _buildupdateHealth(viewModel),
@@ -199,24 +197,25 @@ class HealthInfoModal extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 5),
-        if (canAdd) GestureDetector(
-          onTap: onTapAdd,
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: darkBrown,
-              borderRadius: BorderRadius.circular(10),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black26,
-                  blurRadius: 6,
-                  offset: const Offset(0, 2),
-                )
-              ],
+        if (canAdd)
+          GestureDetector(
+            onTap: onTapAdd,
+            child: Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: darkBrown,
+                borderRadius: BorderRadius.circular(10),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  )
+                ],
+              ),
+              child: const Icon(Icons.add, color: Colors.white, size: 20),
             ),
-            child: const Icon(Icons.add, color: Colors.white, size: 20),
           ),
-        ),
       ],
     );
   }

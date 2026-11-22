@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 class CustomButton extends StatelessWidget {
@@ -8,6 +9,7 @@ class CustomButton extends StatelessWidget {
   final double? height;
   final bool enabled;
   final bool isLoading; // 🚀 Added loading state parameter
+  final BorderRadiusGeometry? borderRadius;
 
   const CustomButton({
     super.key,
@@ -18,6 +20,7 @@ class CustomButton extends StatelessWidget {
     this.fontcolor,
     this.onTap,
     this.isLoading = false, // Defaults to false
+    this.borderRadius,
   });
 
   @override
@@ -29,20 +32,20 @@ class CustomButton extends StatelessWidget {
           backgroundColor: backgroundcolor,
           foregroundColor: fontcolor,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(5),
+            borderRadius: borderRadius ?? BorderRadius.circular(5),
           ),
         ),
         // Disable click while loading or disabled
         onPressed: (enabled && !isLoading) ? onTap : null,
         child: isLoading
-            ? const SizedBox(
-          height: 20,
-          width: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.5,
-            valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
-          ),
-        )
+            ? SizedBox(
+                height: 20,
+                width: 20,
+                child: CupertinoActivityIndicator(
+                  radius: 10,
+                  color: fontcolor ?? Colors.white,
+                ),
+              )
             : Text(
           text,
           textAlign: TextAlign.center,
