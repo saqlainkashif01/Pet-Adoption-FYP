@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/admin_ui.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/viewModel/admin_view_models/meetup_verification_model.dart';
@@ -32,6 +33,8 @@ class MeetupVerificationAdmin extends StatefulWidget {
 }
 
 class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
+  final TextEditingController _searchController = TextEditingController();
+
   @override
   void initState() {
     _meetupModel.getMeetupVerifications();
@@ -39,95 +42,82 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final viewModel = context.watch<MeetupVerificationViewModel>();
-    return Scaffold(
-      key: scaffoldKey,
-      backgroundColor: lightBrown,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildAppBar(context, viewModel),
-            _buildSearchBar(viewModel),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                child: viewModel.fiteredMeetups == null
-                    ? _buildLoading()
-                    : viewModel.fiteredMeetups!.isEmpty
-                        ? _buildEmpty()
-                        : _buildList(viewModel),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
-  Widget _buildAppBar(BuildContext context, MeetupVerificationViewModel vm) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
+  @override
+  Widget build(BuildContext context) {
+    final viewModel = context.watch<MeetupVerificationViewModel>();
+    final selectedStatusChip =
+        switch (viewModel.verificationStatusFilter?.toLowerCase()) {
+      'pending' => 'Pending',
+      'approved' => 'Approved',
+      'rejected' => 'Rejected',
+      _ => 'All',
+    };
+
+    return Scaffold(
+      key: scaffoldKey,
+      backgroundColor: AdminTheme.bgCream,
+      body: Column(
         children: [
-          InkWell(
-            onTap: () => navigationService.pop(),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: darkBrown,
-                borderRadius: BorderRadius.circular(12),
+          AdminHeader(
+            title: 'Meetup Verification',
+            onBack: () => navigationService.pop(),
+            onRefresh: () => viewModel.getMeetupVerifications(),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: AdminSearchBar(
+                  controller: _searchController,
+                  onChanged: viewModel.setSearchQuery,
+                  onClear: () => viewModel.setSearchQuery(''),
+                  hintText: 'Search by meetup ID or user email...',
+                ),
               ),
-              child: Icon(Icons.arrow_back, color: whiteColor),
+              Padding(
+                padding: const EdgeInsets.only(right: 16, top: 4),
+                child: Material(
+                  color: AdminTheme.espressoDark,
+                  borderRadius: BorderRadius.circular(24),
+                  child: InkWell(
+                    onTap: () => _showFilter(context, viewModel),
+                    borderRadius: BorderRadius.circular(24),
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Icon(
+                        Icons.filter_list,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          AdminFilterChips(
+            options: const ['All', 'Pending', 'Approved', 'Rejected'],
+            selected: selectedStatusChip,
+            onSelected: (val) => viewModel.setVerificationStatusFilter(
+              val == 'All' ? null : val.toLowerCase(),
             ),
           ),
-          const SizedBox(width: 16),
           Expanded(
-            child: Text(
-              "Meetup Verification Management",
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: darkBrown,
-              ),
-            ),
-          ),
-          InkWell(
-            onTap: () => _showFilter(context, vm),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: darkBrown,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.filter_list, color: whiteColor),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: viewModel.fiteredMeetups == null
+                  ? _buildLoading()
+                  : viewModel.fiteredMeetups!.isEmpty
+                      ? _buildEmpty()
+                      : _buildList(viewModel),
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(MeetupVerificationViewModel vm) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: TextField(
-        style: const TextStyle(fontSize: 14),
-        decoration: InputDecoration(
-          hintText: "Search by meetup ID or user email...",
-          prefixIcon: Icon(Icons.search, color: darkBrown),
-          filled: true,
-          fillColor: whiteColor.withValues(alpha: 0.9),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
-        ),
-        onChanged: vm.setSearchQuery,
       ),
     );
   }
@@ -155,78 +145,72 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
             meetup.application?.verificationStatus ?? "Pending";
         final amount = meetup.paymentInfo?.amount ?? meetup.paymentAmount ?? 0;
 
-        return GestureDetector(
+        return AdminCard(
           onTap: () {
             vm.gotoMeetupVerificationDetails(meetup);
           },
-          child: Card(
-            color: whiteColor,
-            elevation: 3,
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    "Meetup #${meetup.displayMeetupNumber ?? (index + 1)}",
-                    style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: darkBrown,
-                        fontSize: 16),
-                  ),
-                  if (meetup.time != null || meetup.createdAt != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(Icons.access_time,
-                            size: 15, color: darkBrown.withValues(alpha: 0.7)),
-                        const SizedBox(width: 6),
-                        Text(
-                          formatMeetupDateTime(meetup.time ?? meetup.createdAt),
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: darkBrown.withValues(alpha: 0.8),
-                          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                "Meetup #${meetup.displayMeetupNumber ?? (index + 1)}",
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: AdminTheme.textPrimary,
+                    fontSize: 16),
+              ),
+              if (meetup.time != null || meetup.createdAt != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    const Icon(Icons.access_time,
+                        size: 15, color: AdminTheme.textMuted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        formatMeetupDateTime(meetup.time ?? meetup.createdAt),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AdminTheme.textMuted,
                         ),
-                      ],
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      _buildStatusChip(
-                          "Admin Verification", status, Icons.verified_user),
-                      _buildStatusChip("Payment", paymentStatus,
-                          Icons.account_balance_wallet),
-                      _buildStatusChip("User Verification",
-                          userVerificationStatus, Icons.person),
-                      _buildStatusChip("Application",
-                          applicationVerificationStatus, Icons.description),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    "Payment Amount: ${_formatCurrency(amount)}",
-                    style: TextStyle(
-                        fontSize: 14, color: darkBrown.withValues(alpha: 0.8)),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    meetup.displayApplicationNumber != null
-                        ? "Application #${meetup.displayApplicationNumber}"
-                        : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
-                            ? "Application #${meetup.applicationId}"
-                            : "Application: N/A"),
-                    style: TextStyle(
-                        fontSize: 14, color: darkBrown.withValues(alpha: 0.8)),
-                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildStatusChip(
+                      "Admin Verification", status, Icons.verified_user),
+                  _buildStatusChip("Payment", paymentStatus,
+                      Icons.account_balance_wallet),
+                  _buildStatusChip("User Verification",
+                      userVerificationStatus, Icons.person),
+                  _buildStatusChip("Application",
+                      applicationVerificationStatus, Icons.description),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              Text(
+                "Payment Amount: ${_formatCurrency(amount)}",
+                style: const TextStyle(
+                    fontSize: 14, color: AdminTheme.textPrimary),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                meetup.displayApplicationNumber != null
+                    ? "Application #${meetup.displayApplicationNumber}"
+                    : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
+                        ? "Application #${meetup.applicationId}"
+                        : "Application: N/A"),
+                style: const TextStyle(
+                    fontSize: 14, color: AdminTheme.textMuted),
+              ),
+            ],
           ),
         );
       },
@@ -258,15 +242,11 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
         break;
     }
 
-    return Chip(
-      avatar: Icon(displayIcon, color: Colors.white, size: 18),
-      label: Text(
-        "$label: ${status[0].toUpperCase()}${status.substring(1)}",
-        style: const TextStyle(color: Colors.white, fontSize: 13),
-      ),
-      backgroundColor: color,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return AdminStatusBadge(
+      label: "$label: ${status[0].toUpperCase()}${status.substring(1)}",
+      foregroundColor: color,
+      backgroundColor: color.withValues(alpha: 0.12),
+      icon: displayIcon,
     );
   }
 

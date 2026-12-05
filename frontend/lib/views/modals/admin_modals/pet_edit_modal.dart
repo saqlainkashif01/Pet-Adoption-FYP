@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/colors.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
 import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/viewModel/admin_view_models/pet_admin_view_model.dart';
@@ -40,6 +41,8 @@ class _PetEditModalState extends State<PetEditModal> {
   late TextEditingController descriptionController;
   late TextEditingController animalTypeController;
   late TextEditingController rejectionReason;
+  late TextEditingController _feeController;
+  bool? _isFree;
   double? _selectedLatitude;
   double? _selectedLongitude;
   String? _selectedLocationLabel;
@@ -98,6 +101,12 @@ class _PetEditModalState extends State<PetEditModal> {
         TextEditingController(text: widget.pet.description ?? '');
     rejectionReason =
         TextEditingController(text: widget.pet.rejectionReason ?? '');
+    _isFree = widget.pet.isFreeAdoption;
+    _feeController = TextEditingController(
+      text: !widget.pet.isFreeAdoption && widget.pet.adoptionFeePkr > 0
+          ? widget.pet.adoptionFeePkr.toString()
+          : '',
+    );
   }
 
   void _resetSpeciesAndBreedValidation(PetAdminViewModel viewModel) {
@@ -116,6 +125,7 @@ class _PetEditModalState extends State<PetEditModal> {
     descriptionController.dispose();
     animalTypeController.dispose();
     rejectionReason.dispose();
+    _feeController.dispose();
     super.dispose();
   }
 
@@ -403,6 +413,20 @@ class _PetEditModalState extends State<PetEditModal> {
           ),
           if (viewModel.isEdit) ...[
             const SizedBox(height: 8),
+            AdoptionFeeSection(
+              isFree: _isFree,
+              enabled: !viewModel.isSubmitting,
+              feeController: _feeController,
+              onModeChanged: (free) {
+                setState(() {
+                  _isFree = free;
+                  if (free) {
+                    _feeController.clear();
+                  }
+                });
+              },
+            ),
+            const SizedBox(height: 8),
             PetLocationPickerField(
               initialLatitude: _selectedLatitude,
               initialLongitude: _selectedLongitude,
@@ -591,6 +615,19 @@ class _PetEditModalState extends State<PetEditModal> {
     if (viewModel.isSubmitting) return;
     if (!(formKey.currentState?.validate() ?? false)) return;
 
+    if (viewModel.isEdit) {
+      final feeError =
+          validateAdoptionFeeSelection(_isFree, _feeController.text);
+      if (feeError != null) {
+        await showSubmissionErrorDialog(
+          context,
+          feeError,
+          title: 'Adoption fee required',
+        );
+        return;
+      }
+    }
+
     var ageText = ageController.text.trim();
     var parsedAge = int.tryParse(ageText);
     if (parsedAge == null) {
@@ -609,6 +646,10 @@ class _PetEditModalState extends State<PetEditModal> {
       return;
     }
 
+    final isFree = _isFree ?? widget.pet.isFreeAdoption;
+    final parsedFee =
+        isFree ? 0 : (int.tryParse(_feeController.text.trim()) ?? 0);
+
     final result = await viewModel.updatePet(
       nameController.text.trim(),
       parsedAge,
@@ -617,6 +658,8 @@ class _PetEditModalState extends State<PetEditModal> {
       latitude: _selectedLatitude,
       longitude: _selectedLongitude,
       locationLabel: _selectedLocationLabel,
+      isFree: viewModel.isEdit ? isFree : null,
+      adoptionFeePkr: viewModel.isEdit ? parsedFee : null,
     );
 
     if (!mounted) return;

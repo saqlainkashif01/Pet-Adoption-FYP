@@ -1,8 +1,10 @@
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/lifestyle_recommendations.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
@@ -35,34 +37,44 @@ class HomePage extends StatelessWidget {
         }
       },
       onDispose: () {},
-      child: Scaffold(
-        drawer: const HomeDrawer(),
-        backgroundColor: Colors.white,
-        body: RefreshIndicator(
-          onRefresh: () async {
-            await Future.wait([
-              vm.getPets(),
-              context.read<StrayViewModel>().fetchStrays(),
-              context.read<NotificationViewModel>().fetchNotifications(silent: true),
-              if (vm.isSignedIn) context.read<ProfileViewModel>().getUser(),
-            ]);
-          },
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHeroWithCategoryCard(context, vm, isDonor, isNgo),
-                const SizedBox(height: 48),
-                _buildStrayRadarActionCard(context),
-                if (!vm.isSignedIn) _buildSignInPrompt(vm),
-                if (vm.isSignedIn &&
-                    vm.userRole.toLowerCase() == 'adopter' &&
-                    !isNgo)
-                  LifestyleRecommendations(onOpenPet: vm.gotoDetail),
-                _buildPetsListView(vm, context),
-                const SizedBox(height: 24),
-              ],
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+        ),
+        child: Scaffold(
+          drawer: const HomeDrawer(),
+          backgroundColor: Colors.white,
+          body: RefreshIndicator(
+            onRefresh: () async {
+              await Future.wait([
+                vm.getPets(),
+                context.read<StrayViewModel>().fetchStrays(),
+                context
+                    .read<NotificationViewModel>()
+                    .fetchNotifications(silent: true),
+                if (vm.isSignedIn) context.read<ProfileViewModel>().getUser(),
+              ]);
+            },
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 110),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildHeroWithCategoryCard(context, vm, isDonor, isNgo),
+                  const SizedBox(height: 48),
+                  if (!isNgo) _buildStrayRadarActionCard(context),
+                  if (!vm.isSignedIn) _buildSignInPrompt(vm),
+                  if (vm.isSignedIn &&
+                      vm.userRole.toLowerCase() == 'adopter' &&
+                      !isNgo)
+                    LifestyleRecommendations(onOpenPet: vm.gotoDetail),
+                  _buildPetsListView(vm, context),
+                  const SizedBox(height: 24),
+                ],
+              ),
             ),
           ),
         ),
@@ -72,7 +84,17 @@ class HomePage extends StatelessWidget {
 
   Widget _buildStrayRadarActionCard(BuildContext context) {
     final strayVm = context.watch<StrayViewModel>();
+    final homeVm = context.read<HomeViewModel>();
+    final role = homeVm.userRole.trim().toLowerCase();
+    final isPrivileged = role == 'ngo' || role == 'admin';
     final count = strayVm.activeCount;
+    final myCount = strayVm.reports.length;
+    final badgeText = isPrivileged
+        ? '$count Active'
+        : (myCount > 0 ? '$myCount My Reports' : 'Report Stray');
+    final subtitleText = isPrivileged
+        ? 'Report strays, dispatch rescue triage & claim custody.'
+        : 'Report a stray & track your reported rescue status';
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
@@ -138,7 +160,7 @@ class HomePage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Text(
-                            '$count Active',
+                            badgeText,
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 10,
@@ -149,9 +171,9 @@ class HomePage extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    const Text(
-                      'Report strays, dispatch rescue triage & claim custody.',
-                      style: TextStyle(
+                    Text(
+                      subtitleText,
+                      style: const TextStyle(
                         color: Colors.white70,
                         fontSize: 11,
                       ),
@@ -254,9 +276,14 @@ class HomePage extends StatelessWidget {
   Widget _banner(
       BuildContext context, HomeViewModel vm, bool isDonor, bool isNgo) {
     const brown = Color(0xff532406);
-    final topPadding = MediaQuery.of(context).padding.top;
-    final bannerHeight =
-        (vm.isSearching ? 370.0 : 330.0) + topPadding;
+    final mediaQuery = MediaQuery.of(context);
+    final topPadding = mediaQuery.padding.top;
+    final screenWidth = mediaQuery.size.width;
+    final isMobile = screenWidth < 600;
+    final bannerHeight = (isMobile
+            ? (vm.isSearching ? 320.0 : 300.0)
+            : (vm.isSearching ? 370.0 : 330.0)) +
+        topPadding;
 
     return Container(
       height: bannerHeight,
@@ -273,296 +300,314 @@ class HomePage extends StatelessWidget {
           bottomLeft: Radius.circular(32),
           bottomRight: Radius.circular(32),
         ),
-        child: Stack(
-          children: [
-            // Full-width edge-to-edge carousel
-            Positioned.fill(
-              child: CarouselSlider(
-                options: CarouselOptions(
-                  height: bannerHeight,
-                  viewportFraction: 1.0,
-                  autoPlay: true,
-                  autoPlayInterval: const Duration(seconds: 4),
-                  autoPlayAnimationDuration: const Duration(milliseconds: 800),
-                  autoPlayCurve: Curves.fastOutSlowIn,
-                  enlargeCenterPage: false,
-                ),
-                items: vm.imagePaths.map((path) {
-                  return Image.asset(
-                    path,
-                    fit: BoxFit.cover,
-                    alignment: Alignment.centerRight,
-                    width: double.infinity,
-                    height: bannerHeight,
-                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
-                  );
-                }).toList(),
-              ),
-            ),
+        child: SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final textBlockWidth = isMobile
+                  ? screenWidth * 0.46
+                  : (constraints.maxWidth * 0.46).clamp(220.0, 440.0);
+              final imageWidth = isMobile
+                  ? screenWidth * 0.56
+                  : (constraints.maxWidth * 0.48).clamp(240.0, 560.0);
+              final heroTopOffset = vm.isSearching ? 64.0 : 56.0;
 
-            // Foreground pinned inside SafeArea
-            SafeArea(
-              bottom: false,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final textBlockWidth =
-                      (constraints.maxWidth * (isNgo ? 0.65 : 0.54))
-                          .clamp(160.0, 420.0);
-                  return Stack(
-                    children: [
-                      // Left-aligned text block
-                      Positioned(
-                        left: 20,
-                        top: vm.isSearching ? 66 : 56,
-                        bottom: 20,
-                        width: textBlockWidth,
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.topLeft,
-                            child: SizedBox(
-                              width: textBlockWidth,
-                              child: isNgo
-                                  ? Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(Icons.shield,
-                                                color: brown, size: 20),
-                                            SizedBox(width: 6),
-                                            Text(
-                                              'Verified Shelter',
-                                              style: TextStyle(
-                                                color: brown,
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 8),
-                                        const Text(
-                                          'Rescue, List\n& Adopt ❤️',
-                                          style: TextStyle(
-                                            color: brown,
-                                            fontSize: 26,
-                                            fontWeight: FontWeight.bold,
-                                            height: 1.15,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        const Text(
-                                          'Intake, Care & Community Adoptions',
-                                          style: TextStyle(
-                                            color: brown,
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w500,
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 12),
-                                        FilledButton.icon(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                const Color(0xff532406),
-                                            foregroundColor: Colors.white,
-                                            padding:
-                                                const EdgeInsets.symmetric(
-                                                    horizontal: 16,
-                                                    vertical: 10),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(20),
-                                            ),
-                                            elevation: 2,
-                                          ),
-                                          onPressed: () async {
-                                            final result = await locator<
-                                                    NavigationService>()
-                                                .pushNamed(
-                                              Routes.petpage,
-                                              data: null,
-                                              args:
-                                                  TransitionType.slideRight,
-                                            );
-                                            if (result != true) {
-                                              await refreshDonorPetLists();
-                                              await vm.getPets();
-                                            }
-                                          },
-                                          icon: const Icon(Icons.add,
-                                              size: 16),
-                                          label: const Text(
-                                            'List Shelter Pet',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Icon(Icons.pets,
-                                                color: brown, size: 20),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              isDonor ? 'Donor' : 'Adopter',
-                                              style: const TextStyle(
-                                                color: brown,
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 10),
-                                        Text(
-                                          isDonor
-                                              ? 'Donate a\npet ❤️'
-                                              : 'Adopt a\npet ❤️',
-                                          style: const TextStyle(
-                                            color: brown,
-                                            fontSize: 30,
-                                            fontWeight: FontWeight.bold,
-                                            height: 1.15,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          isDonor
-                                              ? 'Give a Pet a\nLoving Home'
-                                              : 'Find Your New\nBest Friend',
-                                          style: const TextStyle(
-                                            color: brown,
-                                            fontSize: 15,
-                                            fontWeight: FontWeight.w500,
-                                            height: 1.2,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 14),
-                                        FilledButton(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                const Color(0xff532406),
-                                            foregroundColor: Colors.white,
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: 22, vertical: 10),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(24),
-                                            ),
-                                          ),
-                                          onPressed: vm.onActionPressed,
-                                          child: Text(
-                                            isDonor
-                                                ? 'Donate Now !'
-                                                : 'Adopt Now !',
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 15,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
+              final heroImageWidth =
+                  isMobile ? screenWidth * 0.58 : imageWidth;
+              final heroImageHeight =
+                  isMobile ? 255.0 : (constraints.maxHeight - heroTopOffset);
+
+              return Stack(
+                children: [
+                  // Right-anchored hero pet cutout carousel (above yellow bg, behind text & category card)
+                  Positioned(
+                    right: isMobile ? -10 : 0,
+                    bottom: 0,
+                    child: SizedBox(
+                      width: heroImageWidth,
+                      height: heroImageHeight,
+                      child: CarouselSlider(
+                        options: CarouselOptions(
+                          height: heroImageHeight,
+                          viewportFraction: 1.0,
+                          autoPlay: true,
+                          autoPlayInterval: const Duration(seconds: 4),
+                          autoPlayAnimationDuration:
+                              const Duration(milliseconds: 800),
+                          autoPlayCurve: Curves.fastOutSlowIn,
+                          enlargeCenterPage: false,
+                        ),
+                        items: vm.imagePaths.map((path) {
+                          // Carousel PNGs are 1536x1024 landscape canvases with the
+                          // pet only in the right half. Scale by height (not contain,
+                          // which is width-capped and made the pet tiny) and let the
+                          // transparent left half be clipped by the carousel viewport.
+                          return SizedBox(
+                            width: heroImageWidth,
+                            height: heroImageHeight,
+                            child: Image.asset(
+                              path,
+                              fit: BoxFit.fitHeight,
+                              alignment: Alignment.bottomRight,
+                              errorBuilder: (_, __, ___) =>
+                                  const SizedBox.shrink(),
                             ),
-                          ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ),
+
+                  // Left-aligned text & CTA column (above pet image as safety net)
+                  Positioned(
+                    left: isMobile ? 16 : 24,
+                    top: heroTopOffset,
+                    bottom: 52,
+                    width: textBlockWidth,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: SizedBox(
+                          width: textBlockWidth,
+                          child: isNgo
+                              ? _buildNgoHeroContent(vm, brown, isMobile)
+                              : _buildUserHeroContent(
+                                  vm, brown, isDonor, isMobile),
                         ),
                       ),
+                    ),
+                  ),
 
-                      // Top navigation row (Menu, Search, Bell) or Search Bar (placed on top for clean touch handling)
-                      if (vm.isSearching)
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          top: 8,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  autofocus: true,
-                                  onChanged: vm.searchPets,
-                                  decoration: const InputDecoration(
-                                    filled: true,
-                                    fillColor: Colors.white,
-                                    hintText: 'Search pets by name...',
-                                    prefixIcon:
-                                        Icon(Icons.search, color: brown),
-                                    contentPadding: EdgeInsets.symmetric(
-                                        horizontal: 16, vertical: 10),
-                                    border: OutlineInputBorder(
-                                      borderRadius:
-                                          BorderRadius.all(Radius.circular(28)),
-                                      borderSide: BorderSide.none,
+                  // Top navigation row (Menu, Search, Bell) or Search Bar
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: vm.isSearching
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    autofocus: true,
+                                    onChanged: vm.searchPets,
+                                    decoration: const InputDecoration(
+                                      filled: true,
+                                      fillColor: Colors.white,
+                                      hintText: 'Search pets by name...',
+                                      prefixIcon:
+                                          Icon(Icons.search, color: brown),
+                                      contentPadding: EdgeInsets.symmetric(
+                                          horizontal: 16, vertical: 10),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.all(
+                                            Radius.circular(28)),
+                                        borderSide: BorderSide.none,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                onPressed: vm.toggleSearch,
-                                tooltip: 'Close search',
-                                icon: const Icon(Icons.close, color: brown),
-                              ),
-                            ],
-                          ),
-                        )
-                      else ...[
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Builder(
-                                builder: (scaffoldContext) => IconButton(
-                                  tooltip: 'Open menu',
-                                  icon: const Icon(Icons.menu,
-                                      color: brown, size: 28),
-                                  onPressed: () {
-                                    Scaffold.of(scaffoldContext).openDrawer();
-                                  },
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  onPressed: vm.toggleSearch,
+                                  tooltip: 'Close search',
+                                  icon: const Icon(Icons.close, color: brown),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              IconButton(
-                                tooltip: 'Search pets',
-                                onPressed: vm.toggleSearch,
-                                icon: const Icon(Icons.search,
-                                    color: brown, size: 26),
-                              ),
-                            ],
+                              ],
+                            ),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Builder(
+                                      builder: (scaffoldContext) => IconButton(
+                                        tooltip: 'Open menu',
+                                        constraints: const BoxConstraints(
+                                            minWidth: 44, minHeight: 44),
+                                        padding: const EdgeInsets.all(8),
+                                        icon: const Icon(Icons.menu,
+                                            color: brown, size: 26),
+                                        onPressed: () {
+                                          Scaffold.of(scaffoldContext)
+                                              .openDrawer();
+                                        },
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    IconButton(
+                                      tooltip: 'Search pets',
+                                      constraints: const BoxConstraints(
+                                          minWidth: 44, minHeight: 44),
+                                      padding: const EdgeInsets.all(8),
+                                      onPressed: vm.toggleSearch,
+                                      icon: const Icon(Icons.search,
+                                          color: brown, size: 24),
+                                    ),
+                                  ],
+                                ),
+                                _buildNotificationBell(context, vm),
+                              ],
+                            ),
                           ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: _buildNotificationBell(context, vm),
-                        ),
-                      ],
-                    ],
-                  );
-                },
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNgoHeroContent(HomeViewModel vm, Color brown, bool isMobile) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.shield, color: brown, size: isMobile ? 16 : 18),
+            const SizedBox(width: 6),
+            Text(
+              'Verified Shelter',
+              style: TextStyle(
+                color: brown,
+                fontSize: isMobile ? 12.5 : 16,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 8),
+        Text(
+          'Rescue, List & Adopt ❤️',
+          maxLines: 2,
+          style: TextStyle(
+            color: brown,
+            fontSize: isMobile ? 22 : 26,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Intake, Care & Community Adoptions',
+          maxLines: 2,
+          style: TextStyle(
+            color: brown,
+            fontSize: isMobile ? 12 : 14,
+            fontWeight: FontWeight.w500,
+            height: 1.25,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: brown,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            visualDensity: VisualDensity.compact,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            elevation: 2,
+          ),
+          onPressed: () async {
+            final result = await locator<NavigationService>().pushNamed(
+              Routes.petpage,
+              data: null,
+              args: TransitionType.slideRight,
+            );
+            if (result != true) {
+              await refreshDonorPetLists();
+              await vm.getPets();
+            }
+          },
+          icon: const Icon(Icons.add, size: 16),
+          label: const Text(
+            'List Shelter Pet',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildUserHeroContent(
+      HomeViewModel vm, Color brown, bool isDonor, bool isMobile) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.pets, color: brown, size: isMobile ? 16 : 18),
+            const SizedBox(width: 6),
+            Text(
+              isDonor ? 'Donor' : 'Adopter',
+              style: TextStyle(
+                color: brown,
+                fontSize: isMobile ? 12.5 : 16,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          isDonor ? 'Donate a pet ❤️' : 'Adopt a pet ❤️',
+          maxLines: 2,
+          style: TextStyle(
+            color: brown,
+            fontSize: isMobile ? 22.5 : 30,
+            fontWeight: FontWeight.w800,
+            height: 1.15,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          isDonor ? 'Give a Pet a Loving Home' : 'Find Your New Best Friend',
+          maxLines: 2,
+          style: TextStyle(
+            color: brown,
+            fontSize: isMobile ? 12 : 15,
+            fontWeight: FontWeight.w500,
+            height: 1.25,
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: brown,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+            ),
+          ),
+          onPressed: vm.onActionPressed,
+          child: Text(
+            isDonor ? 'Donate Now !' : 'Adopt Now !',
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -604,19 +649,19 @@ class HomePage extends StatelessWidget {
   }
 
   Widget _buildCategoryIcon(HomeViewModel vm, String name) {
-    const darkBrown = Color(0xFF5C3419);
+    const espresso = Color(0xFF4A2C18);
     final assetPath = vm.getSvgs(name);
 
     return Image.asset(
       assetPath,
       width: 34,
       height: 34,
-      color: darkBrown,
+      color: espresso,
       colorBlendMode: BlendMode.srcIn,
       errorBuilder: (_, __, ___) => const Icon(
         Icons.pets,
         size: 34,
-        color: darkBrown,
+        color: espresso,
       ),
     );
   }
@@ -627,7 +672,7 @@ class HomePage extends StatelessWidget {
     required VoidCallback onTap,
     required Widget iconWidget,
   }) {
-    const darkBrown = Color(0xFF5C3419);
+    const espresso = Color(0xFF4A2C18);
     const yellow = Color(0xfff6c85f);
     return InkWell(
       onTap: onTap,
@@ -645,7 +690,7 @@ class HomePage extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: isSelected ? yellow : const Color(0xfffef8ec),
                 border: Border.all(
-                  color: isSelected ? darkBrown : const Color(0xffedd8ab),
+                  color: isSelected ? espresso : const Color(0xFFD8C7B4),
                   width: isSelected ? 2 : 1.5,
                 ),
                 boxShadow: isSelected
@@ -666,7 +711,7 @@ class HomePage extends StatelessWidget {
               style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: darkBrown,
+                color: espresso,
               ),
             ),
           ],
@@ -707,49 +752,156 @@ class HomePage extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
-              Text(
-                isDonor ? 'My Listed Pets' : 'Available Pets',
-                style: const TextStyle(
-                  color: Color(0xff3d1c06),
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  isDonor ? 'My Listed Pets' : 'Available Pets',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xff3d1c06),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: vm.isSignedIn ? vm.getPets : null,
-                    tooltip: 'Refresh pets',
-                    icon: const Icon(Icons.refresh),
-                  ),
-                  ChoiceChip(
-                    label: const Text('View All'),
-                    selected: vm.boolValue,
-                    onSelected: vm.viewAll,
-                  ),
-                ],
+              IconButton(
+                onPressed: vm.isSignedIn ? vm.getPets : null,
+                tooltip: 'Refresh pets',
+                iconSize: 20,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                padding: const EdgeInsets.all(6),
+                icon: const Icon(Icons.refresh,
+                    size: 20, color: Color(0xff3d1c06)),
+              ),
+              const SizedBox(width: 4),
+              ChoiceChip(
+                label: const Text(
+                  'View All',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                labelPadding: EdgeInsets.zero,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                selected: vm.boolValue,
+                onSelected: vm.viewAll,
               ),
             ],
           ),
-          if (vm.petSelection.isNotEmpty)
+          if (vm.availableBreeds.isNotEmpty || (vm.pets?.isNotEmpty ?? false))
             Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                children: [
-                  for (final animal in vm.petSelection)
+              padding: const EdgeInsets.only(top: 10, bottom: 6),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                child: Row(
+                  children: [
                     ChoiceChip(
-                      label: Text(animal),
-                      selected: vm.selectedAnimal == animal,
-                      onSelected: (_) => vm.filteredSelection(animal),
+                      label: const Text('All Breeds'),
+                      selected: vm.selectedBreed.isEmpty && !vm.freeOnly,
+                      onSelected: (_) {
+                        if (vm.freeOnly) vm.toggleFreeOnly();
+                        vm.filterByBreed('');
+                      },
+                      selectedColor: const Color(0xfff6c85f),
+                      backgroundColor: const Color(0xfffef8ec),
+                      labelStyle: TextStyle(
+                        color: vm.selectedBreed.isEmpty && !vm.freeOnly
+                            ? const Color(0xFF3D1B00)
+                            : const Color(0xFF5C3419),
+                        fontWeight: vm.selectedBreed.isEmpty && !vm.freeOnly
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        fontSize: 13,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: vm.selectedBreed.isEmpty && !vm.freeOnly
+                              ? const Color(0xFF5C3419)
+                              : const Color(0xffedd8ab),
+                          width: vm.selectedBreed.isEmpty && !vm.freeOnly
+                              ? 1.5
+                              : 1,
+                        ),
+                      ),
                     ),
-                ],
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      avatar: Icon(
+                        Icons.volunteer_activism,
+                        size: 15,
+                        color: vm.freeOnly
+                            ? const Color(0xFF2E7D32)
+                            : const Color(0xFF5C3419),
+                      ),
+                      label: const Text('Free Only'),
+                      selected: vm.freeOnly,
+                      onSelected: (_) => vm.toggleFreeOnly(),
+                      selectedColor: const Color(0xFFE8F5E9),
+                      backgroundColor: const Color(0xfffef8ec),
+                      labelStyle: TextStyle(
+                        color: vm.freeOnly
+                            ? const Color(0xFF2E7D32)
+                            : const Color(0xFF5C3419),
+                        fontWeight:
+                            vm.freeOnly ? FontWeight.bold : FontWeight.w500,
+                        fontSize: 13,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: vm.freeOnly
+                              ? const Color(0xFF2E7D32)
+                              : const Color(0xffedd8ab),
+                          width: vm.freeOnly ? 1.5 : 1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    for (final breed in vm.availableBreeds) ...[
+                      ChoiceChip(
+                        label: Text(breed),
+                        selected: vm.selectedBreed.toLowerCase() ==
+                            breed.toLowerCase(),
+                        onSelected: (_) => vm.filterByBreed(breed),
+                        selectedColor: const Color(0xfff6c85f),
+                        backgroundColor: const Color(0xfffef8ec),
+                        labelStyle: TextStyle(
+                          color: vm.selectedBreed.toLowerCase() ==
+                                  breed.toLowerCase()
+                              ? const Color(0xFF3D1B00)
+                              : const Color(0xFF5C3419),
+                          fontWeight: vm.selectedBreed.toLowerCase() ==
+                                  breed.toLowerCase()
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          fontSize: 13,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(
+                            color: vm.selectedBreed.toLowerCase() ==
+                                    breed.toLowerCase()
+                                ? const Color(0xFF5C3419)
+                                : const Color(0xffedd8ab),
+                            width: vm.selectedBreed.toLowerCase() ==
+                                    breed.toLowerCase()
+                                ? 1.5
+                                : 1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ],
+                ),
               ),
             ),
           petsListView(vm),
@@ -777,41 +929,44 @@ class HomePage extends StatelessWidget {
     if (pets.isEmpty) {
       if (isDonor) {
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+          padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.pets, size: 56, color: Color(0xff8d6e63)),
-                const SizedBox(height: 12),
+                const Icon(Icons.pets, size: 40, color: Color(0xff8d6e63)),
+                const SizedBox(height: 8),
                 const Text(
                   'No pets listed yet',
                   style: TextStyle(
-                    fontSize: 18,
+                    fontSize: 16,
                     fontWeight: FontWeight.bold,
                     color: Color(0xff3d1c06),
                   ),
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 const Text(
                   'List a pet to help them find a loving and caring home.',
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14, color: Colors.black54),
+                  style: TextStyle(fontSize: 13, color: Colors.black54),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xff532406),
                     foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 42),
+                    fixedSize: const Size.fromHeight(42),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 24, vertical: 12),
+                        horizontal: 20, vertical: 0),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(20)),
                   ),
                   onPressed: viewModel.onActionPressed,
-                  icon: const Icon(Icons.add),
+                  icon: const Icon(Icons.add, size: 18),
                   label: const Text('Donate Now !',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 ),
               ],
             ),
@@ -901,6 +1056,11 @@ class HomePage extends StatelessWidget {
                                   compact: true,
                                 ),
                               ],
+                              const SizedBox(height: 4),
+                              AdoptionFeeBadge(
+                                isFree: pet.isFreeAdoption,
+                                adoptionFeePkr: pet.adoptionFeePkr,
+                              ),
                               if (isDonor) ...[
                                 const SizedBox(height: 4),
                                 Builder(builder: (context) {

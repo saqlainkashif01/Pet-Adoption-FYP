@@ -12,6 +12,7 @@ import 'favourite_page.dart';
 import 'my_adopted_pets_view.dart';
 import 'my_pets_page.dart';
 import 'search_page.dart';
+import 'stray/stray_radar_screen.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key});
@@ -61,7 +62,12 @@ class _HomeState extends State<Home> {
           color: Colors.white,
         ),
       ),
-      const Center(child: Icon(Icons.search, color: Colors.white)),
+      Center(
+        child: Icon(
+          isNgo ? Icons.radar : Icons.search,
+          color: Colors.white,
+        ),
+      ),
       const Center(child: Icon(Icons.home, color: Colors.white)),
       Center(
         child: MessageNavIcon(
@@ -79,7 +85,12 @@ class _HomeState extends State<Home> {
           color: Colors.white,
         ),
       ),
-      const Center(child: Icon(Icons.search, color: Colors.white)),
+      Center(
+        child: Icon(
+          isNgo ? Icons.radar : Icons.search,
+          color: Colors.white,
+        ),
+      ),
       const Center(child: Icon(Icons.home, color: Colors.white)),
       Center(
         child: MessageNavIcon(
@@ -133,17 +144,19 @@ class _HomeState extends State<Home> {
           isDonor
               ? const MyPetsPage()
               : (isNgo
-                  ? NgoHybridPetsPage(onExplore: () {
-                      viewModel.tabIndex = 1;
-                      pageController.jumpToPage(1);
-                    })
+                  ? NgoHybridPetsPage(onExplore: goHome)
                   : AdopterHybridPetsPage(
                       onExplore: () {
                         viewModel.tabIndex = 1;
                         pageController.jumpToPage(1);
                       },
                     )),
-          const SearchPage(),
+          isNgo
+              ? const StrayRadarScreen(
+                  key: ValueKey('ngo_radar'),
+                  showBackButton: false,
+                )
+              : const SearchPage(key: ValueKey('adopter_search')),
           const HomePage(),
           MessageInfo(),
           ProfilePage(),

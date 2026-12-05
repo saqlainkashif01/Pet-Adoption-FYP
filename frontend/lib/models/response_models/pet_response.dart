@@ -34,6 +34,13 @@ class PetResponse {
   bool? isShelterListing;
   String? shelterName;
   bool? shelterVerified;
+  String? adoptedBy;
+  String? adopterId;
+  bool isFree;
+  int adoptionFeePkr;
+  String? feeReason;
+
+  bool get isFreeAdoption => isFree || adoptionFeePkr <= 0;
 
   bool get isApprovedClean {
     final raw = (isApproved ?? '').trim().toLowerCase();
@@ -56,6 +63,9 @@ class PetResponse {
       isLive == true &&
       !isAdoptedClean &&
       (status == null || status?.trim().toLowerCase() == 'available');
+
+  String? get ownerId => donorId;
+  String? get id => petId;
 
   PetResponse({
     this.careProfile = const {},
@@ -91,15 +101,32 @@ class PetResponse {
     this.isShelterListing,
     this.shelterName,
     this.shelterVerified,
+    this.adoptedBy,
+    this.adopterId,
+    this.isFree = true,
+    this.adoptionFeePkr = 0,
+    this.feeReason,
   });
 
   factory PetResponse.fromJson(Map<String, dynamic> json) {
+    final parsedFee = json['adoption_fee_pkr'] is num
+        ? (json['adoption_fee_pkr'] as num).toInt()
+        : (int.tryParse(json['adoption_fee_pkr']?.toString() ?? '') ?? 0);
+    final parsedIsFree = json['is_free'] == null
+        ? parsedFee <= 0
+        : (json['is_free'] == true ||
+            json['is_free'] == 1 ||
+            json['is_free']?.toString().toLowerCase() == '1' ||
+            json['is_free']?.toString().toLowerCase() == 'true');
+    final normalizedFee = parsedIsFree ? 0 : (parsedFee > 0 ? parsedFee : 0);
+    final rawReason = json['fee_reason']?.toString().trim();
+
     return PetResponse(
         careProfile:
             Map<String, dynamic>.from(json['care_profile'] as Map? ?? {}),
         recognition:
             Map<String, dynamic>.from(json['recognition'] as Map? ?? {}),
-        petId: json['pet_id']?.toString(),
+        petId: json['pet_id']?.toString() ?? json['id']?.toString(),
         donorId: json['donor_id']?.toString(),
         breedId: json['breed_id']?.toString(),
         animalId: json['animal_id']?.toString(),
@@ -147,7 +174,12 @@ class PetResponse {
         shelterName: json['shelter_name']?.toString(),
         shelterVerified: json['shelter_verified'] == true ||
             json['shelter_verified'] == 1 ||
-            json['shelter_verified']?.toString().toLowerCase() == 'true');
+            json['shelter_verified']?.toString().toLowerCase() == 'true',
+        adoptedBy: json['adopted_by']?.toString() ?? json['adopter_id']?.toString(),
+        adopterId: json['adopter_id']?.toString() ?? json['adopted_by']?.toString(),
+        isFree: parsedIsFree,
+        adoptionFeePkr: normalizedFee,
+        feeReason: parsedIsFree || rawReason == null || rawReason.isEmpty ? null : rawReason);
   }
 
   Map<String, dynamic> toJson() {
@@ -180,7 +212,12 @@ class PetResponse {
     if (isShelterListing != null) data['is_shelter_listing'] = isShelterListing;
     if (shelterName != null) data['shelter_name'] = shelterName;
     if (shelterVerified != null) data['shelter_verified'] = shelterVerified;
+    if (adoptedBy != null) data['adopted_by'] = adoptedBy;
+    if (adopterId != null) data['adopter_id'] = adopterId;
     if (recognitionToken != null) data['recognition_token'] = recognitionToken;
+    data['is_free'] = isFree;
+    data['adoption_fee_pkr'] = isFree ? 0 : adoptionFeePkr;
+    data['fee_reason'] = isFree ? null : feeReason;
     return data;
   }
 }

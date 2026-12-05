@@ -18,6 +18,9 @@ class PetRequest {
   final double? latitude;
   final double? longitude;
   final String? locationLabel;
+  final bool isFree;
+  final int adoptionFeePkr;
+  final String? feeReason;
 
   String? petId;
 
@@ -40,6 +43,9 @@ class PetRequest {
     this.latitude,
     this.longitude,
     this.locationLabel,
+    this.isFree = true,
+    this.adoptionFeePkr = 0,
+    this.feeReason,
   });
 
   factory PetRequest.fromJson(Map<String, dynamic> json) {
@@ -62,6 +68,16 @@ class PetRequest {
           ? (json['longitude'] as num).toDouble()
           : double.tryParse(json['longitude']?.toString() ?? ''),
       locationLabel: json['location_label']?.toString() ?? json['location']?.toString(),
+      isFree: json['is_free'] == null
+          ? true
+          : (json['is_free'] == true ||
+              json['is_free'] == 1 ||
+              json['is_free']?.toString().toLowerCase() == 'true' ||
+              json['is_free']?.toString() == '1'),
+      adoptionFeePkr: json['adoption_fee_pkr'] is num
+          ? (json['adoption_fee_pkr'] as num).toInt()
+          : (int.tryParse(json['adoption_fee_pkr']?.toString() ?? '') ?? 0),
+      feeReason: json['fee_reason']?.toString(),
     );
   }
 
@@ -81,6 +97,10 @@ class PetRequest {
       if (latitude != null) 'latitude': latitude,
       if (longitude != null) 'longitude': longitude,
       if (locationLabel != null) 'location_label': locationLabel,
+      'is_free': isFree,
+      'adoption_fee_pkr': isFree ? 0 : adoptionFeePkr,
+      if (!isFree && feeReason != null && feeReason!.trim().isNotEmpty)
+        'fee_reason': feeReason!.trim(),
     };
   }
 }

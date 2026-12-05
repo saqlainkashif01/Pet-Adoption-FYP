@@ -2,6 +2,7 @@ import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/admin_ui.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
 import 'package:petadoption/models/hive_models/user.dart';
 import 'package:petadoption/viewModel/admin_view_models/user_admin_view_model.dart';
@@ -21,6 +22,7 @@ class _UserEditModalState extends State<UserEditModal> {
 
   late TextEditingController emailController;
   late TextEditingController numberController;
+  late bool _isLessTrusted;
 
   @override
   void initState() {
@@ -30,6 +32,7 @@ class _UserEditModalState extends State<UserEditModal> {
 
     emailController = TextEditingController(text: widget.user.email);
     numberController = TextEditingController(text: widget.user.phoneNumber);
+    _isLessTrusted = widget.user.isLessTrusted;
 
     viewModel.role = widget.user.role ?? "N/A";
   }
@@ -77,6 +80,73 @@ class _UserEditModalState extends State<UserEditModal> {
                       ),
                       child: Column(
                         children: [
+                          if (_isLessTrusted) ...[
+                            Container(
+                              margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEE2E2),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: const Color(0xFFB91C1C)
+                                        .withValues(alpha: 0.35)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const AdminStatusBadge(
+                                        label: 'Less Trusted',
+                                        icon: Icons.gpp_bad_rounded,
+                                        foregroundColor: Color(0xFFB91C1C),
+                                        backgroundColor: Colors.white,
+                                      ),
+                                      const Spacer(),
+                                      if (viewModel.isAdmin())
+                                        TextButton.icon(
+                                          onPressed: () async {
+                                            final ok = await viewModel
+                                                .restoreTrustedStatus(
+                                                    widget.user);
+                                            if (ok && mounted) {
+                                              setState(() =>
+                                                  _isLessTrusted = false);
+                                            }
+                                          },
+                                          icon: const Icon(
+                                            Icons.verified_user_outlined,
+                                            size: 16,
+                                            color: Color(0xFF1B7F3A),
+                                          ),
+                                          label: const Text(
+                                            'Restore Trusted',
+                                            style: TextStyle(
+                                              color: Color(0xFF1B7F3A),
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (widget.user.trustFlagReason != null &&
+                                      widget.user.trustFlagReason!
+                                          .trim()
+                                          .isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      widget.user.trustFlagReason!,
+                                      style: const TextStyle(
+                                        color: Color(0xFF7F1D1D),
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                           _buildUpdateUser(viewModel),
                           const SizedBox(height: 10),
                           const SizedBox(height: 20),

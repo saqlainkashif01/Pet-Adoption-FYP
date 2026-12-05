@@ -855,6 +855,10 @@ class SecureMeetupAdminViewModel extends BaseViewModel {
 
   bool verificationLock = true;
   void isLock() {
+    if (meets?.isFreeAdoption == true) {
+      verificationLock = false;
+      return;
+    }
     if (isAdopter && meets?.addVerification == "Applied") {
       if (payment != null && payment!.meetupId == meets?.meetupId) {
         verificationLock = false;

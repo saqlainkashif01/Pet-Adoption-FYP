@@ -23,4 +23,36 @@ async function setupPetGeolocationColumns() {
   }
 }
 
-module.exports = { setupPetGeolocationColumns };
+async function setupPetAdoptionFeeColumns() {
+  try {
+    const columnsToAdd = [
+      {
+        name: 'is_free',
+        ddl: 'ALTER TABLE pets ADD COLUMN is_free TINYINT(1) NOT NULL DEFAULT 1',
+      },
+      {
+        name: 'adoption_fee_pkr',
+        ddl: 'ALTER TABLE pets ADD COLUMN adoption_fee_pkr INT UNSIGNED NOT NULL DEFAULT 0',
+      },
+      {
+        name: 'fee_reason',
+        ddl: 'ALTER TABLE pets ADD COLUMN fee_reason VARCHAR(120) NULL',
+      },
+    ];
+    for (const col of columnsToAdd) {
+      const [rows] = await db.query(
+        `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pets' AND COLUMN_NAME = ? LIMIT 1`,
+        [col.name]
+      );
+      if (!rows.length) {
+        await db.query(col.ddl);
+        logger.info(`Added ${col.name} column to pets table`);
+      }
+    }
+  } catch (error) {
+    logger.error('Failed to setup pet adoption fee columns:', error);
+  }
+}
+
+module.exports = { setupPetGeolocationColumns, setupPetAdoptionFeeColumns };

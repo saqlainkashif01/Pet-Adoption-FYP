@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import '../../custom_widgets/app_back_button.dart';
+import '../../custom_widgets/admin_ui.dart';
 import '../../custom_widgets/app_network_image.dart';
 import '../../custom_widgets/pet_match_loader.dart';
+import '../../helpers/locator.dart';
+import '../../services/global_service.dart';
+import '../../viewModel/message_view_model.dart';
 import 'welfare_checkup_model.dart';
 import 'welfare_service.dart';
 
@@ -14,19 +17,27 @@ class WelfareMonitorScreen extends StatefulWidget {
 
 class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
   final WelfareService _welfareService = WelfareService();
+  final TextEditingController _searchController = TextEditingController();
   bool _isLoading = true;
   List<WelfareCheckup> _allCheckups = [];
-  String _selectedFilter = 'All'; // 'All', 'High Risk', 'Pending Review', 'Verified', 'Flagged'
+  String _selectedFilter = 'All'; // 'All', 'High Risk', 'Needs Review', 'Verified', 'Flagged'
+  String _searchQuery = '';
 
-  static const Color espresso = Color(0xFF3D1B00);
+  static const Color espresso = AdminTheme.espressoDark;
   static const Color darkBrown = Color(0xFF5D1F00);
-  static const Color warmAmber = Color(0xFFFF7700);
+  static const Color warmAmber = AdminTheme.amberAccent;
   static const Color creamBg = Color(0xFFFDFBF7);
 
   @override
   void initState() {
     super.initState();
     _loadMonitorData();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadMonitorData() async {
@@ -75,20 +86,103 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
     }
   }
 
-  List<WelfareCheckup> get _filteredCheckups {
-    switch (_selectedFilter) {
-      case 'High Risk':
-        return _allCheckups.where((c) => c.riskScore.toLowerCase() == 'high').toList();
-      case 'Needs Review':
-        return _allCheckups.where((c) => c.isSubmitted).toList();
-      case 'Verified':
-        return _allCheckups.where((c) => c.isVerified).toList();
-      case 'Flagged':
-        return _allCheckups.where((c) => c.isFlagged).toList();
-      case 'All':
-      default:
-        return _allCheckups;
+  bool get _isAdminUser {
+    final g = locator<GlobalService>();
+    final role = (g.activeRole.isNotEmpty ? g.activeRole : (g.getuser()?.role ?? ''))
+        .trim()
+        .toLowerCase();
+    return role == 'admin';
+  }
+
+  Future<void> _handleTrustEscalation(WelfareCheckup checkup, {required bool restrict}) async {
+    final actionLabel = restrict ? 'Mark Less Trusted & Restrict' : 'Restore Trusted Status';
+    final adopterLabel = checkup.adopterName ?? checkup.adopterEmail ?? 'this adopter';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AdminTheme.cardSurface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Text(
+          actionLabel,
+          style: const TextStyle(color: AdminTheme.espressoDark, fontWeight: FontWeight.bold, fontSize: 17),
+        ),
+        content: Text(
+          restrict
+              ? 'Mark $adopterLabel as Less Trusted and restrict them from submitting new adoption requests due to a ${checkup.effectiveOverdueDays}-day overdue check-in?'
+              : 'Restore Trusted status for $adopterLabel and allow them to submit adoption requests again?',
+          style: const TextStyle(color: AdminTheme.textPrimary, fontSize: 13.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel', style: TextStyle(color: AdminTheme.textMuted)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: restrict ? const Color(0xFFB91C1C) : const Color(0xFF1B7F3A),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(restrict ? 'Confirm Restrict' : 'Restore Trusted'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final result = await _welfareService.updateAdopterTrustStatus(
+      userId: checkup.adopterId,
+      trustStatus: restrict ? 'less_trusted' : 'trusted',
+      reason: restrict
+          ? 'Post-adoption check-in overdue by ${checkup.effectiveOverdueDays} days (${checkup.milestoneLabel})'
+          : null,
+    );
+
+    if (!mounted) return;
+    if (result != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: restrict ? const Color(0xFFB91C1C) : const Color(0xFF1B7F3A),
+          content: Text(
+            restrict
+                ? '$adopterLabel marked Less Trusted & restricted from adoptions.'
+                : 'Trusted status restored for $adopterLabel.',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+          ),
+        ),
+      );
+      await _loadMonitorData();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.red,
+          content: Text('Failed to update adopter trust status.'),
+        ),
+      );
     }
+  }
+
+  List<WelfareCheckup> get _filteredCheckups {
+    final byStatus = switch (_selectedFilter) {
+      'High Risk' => _allCheckups
+          .where((c) => c.riskScore.toLowerCase() == 'high')
+          .toList(),
+      'Needs Review' => _allCheckups.where((c) => c.isSubmitted).toList(),
+      'Verified' => _allCheckups.where((c) => c.isVerified).toList(),
+      'Flagged' => _allCheckups.where((c) => c.isFlagged).toList(),
+      _ => _allCheckups,
+    };
+
+    if (_searchQuery.trim().isEmpty) return byStatus;
+    final q = _searchQuery.trim().toLowerCase();
+    return byStatus.where((c) {
+      return (c.petName ?? '').toLowerCase().contains(q) ||
+          (c.adopterName ?? '').toLowerCase().contains(q) ||
+          (c.adopterEmail ?? '').toLowerCase().contains(q) ||
+          (c.donorName ?? '').toLowerCase().contains(q);
+    }).toList();
   }
 
   @override
@@ -97,46 +191,53 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
     final submittedCount = _allCheckups.where((c) => c.isSubmitted).length;
 
     return Scaffold(
-      backgroundColor: creamBg,
-      appBar: AppBar(
-        backgroundColor: espresso,
-        elevation: 0,
-        leading: const AppBackButton(color: Colors.white),
-        title: const Text(
-          'Post-Adoption Welfare Monitor',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
+      backgroundColor: AdminTheme.bgCream,
+      body: Column(
+        children: [
+          AdminHeader(
+            title: 'Post-Adoption Welfare Monitor',
+            onBack: () => Navigator.of(context).pop(),
+            onRefresh: _loadMonitorData,
           ),
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            tooltip: 'Refresh Monitor',
-            onPressed: _loadMonitorData,
+          AdminSearchBar(
+            controller: _searchController,
+            onChanged: (val) => setState(() => _searchQuery = val),
+            onClear: () => setState(() => _searchQuery = ''),
+            hintText: 'Search by pet, adopter, or donor...',
+          ),
+          AdminFilterChips(
+            options: const [
+              'All',
+              'High Risk',
+              'Needs Review',
+              'Verified',
+              'Flagged',
+            ],
+            selected: _selectedFilter,
+            onSelected: (val) => setState(() => _selectedFilter = val),
+          ),
+          Expanded(
+            child: _isLoading
+                ? const PetMatchLoader(
+                    message: 'Loading post-adoption welfare cases...')
+                : RefreshIndicator(
+                    color: darkBrown,
+                    onRefresh: _loadMonitorData,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        _buildSummaryHeader(highRiskCount, submittedCount),
+                        const SizedBox(height: 14),
+                        if (_filteredCheckups.isEmpty)
+                          _buildEmptyFilterState()
+                        else
+                          ..._filteredCheckups.map((c) => _buildCaseCard(c)),
+                      ],
+                    ),
+                  ),
           ),
         ],
       ),
-      body: _isLoading
-          ? const PetMatchLoader(message: 'Loading post-adoption welfare cases...')
-          : RefreshIndicator(
-              color: darkBrown,
-              onRefresh: _loadMonitorData,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  _buildSummaryHeader(highRiskCount, submittedCount),
-                  const SizedBox(height: 14),
-                  _buildFilterBar(),
-                  const SizedBox(height: 14),
-                  if (_filteredCheckups.isEmpty)
-                    _buildEmptyFilterState()
-                  else
-                    ..._filteredCheckups.map((c) => _buildCaseCard(c)),
-                ],
-              ),
-            ),
     );
   }
 
@@ -251,35 +352,6 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
     );
   }
 
-  Widget _buildFilterBar() {
-    final filters = ['All', 'High Risk', 'Needs Review', 'Verified', 'Flagged'];
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: filters.map((f) {
-          final isSelected = _selectedFilter == f;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              label: Text(f),
-              selected: isSelected,
-              selectedColor: darkBrown,
-              backgroundColor: Colors.white,
-              labelStyle: TextStyle(
-                color: isSelected ? Colors.white : darkBrown,
-                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                fontSize: 12,
-              ),
-              onSelected: (val) {
-                if (val) setState(() => _selectedFilter = f);
-              },
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
   Widget _buildEmptyFilterState() {
     return Container(
       padding: const EdgeInsets.all(32),
@@ -300,98 +372,103 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
   Widget _buildCaseCard(WelfareCheckup checkup) {
     final isPendingSubmission = checkup.isPending;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: checkup.riskScore.toLowerCase() == 'high'
-              ? Colors.red.shade400
-              : checkup.isFlagged
-                  ? Colors.red.shade300
-                  : checkup.isVerified
-                      ? Colors.green.shade300
-                      : Colors.black12,
-          width: checkup.riskScore.toLowerCase() == 'high' || checkup.isFlagged || checkup.isVerified ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 8,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
+    return AdminCard(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      borderColor: checkup.riskScore.toLowerCase() == 'high'
+          ? Colors.red.shade400
+          : checkup.isFlagged
+              ? Colors.red.shade300
+              : checkup.isVerified
+                  ? Colors.green.shade300
+                  : null,
+      child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Top Status Bar: Milestone, Risk Pill & Review Status Pill
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: darkBrown.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(8),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: darkBrown.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          checkup.milestoneLabel,
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: darkBrown),
+                        ),
                       ),
-                      child: Text(
-                        checkup.milestoneLabel,
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: darkBrown),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Risk Pill
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: checkup.riskColor.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: checkup.riskColor.withOpacity(0.3)),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            checkup.riskScore.toLowerCase() == 'high'
-                                ? Icons.warning_rounded
-                                : Icons.shield_outlined,
-                            size: 13,
-                            color: checkup.riskColor,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '${checkup.riskScore} Risk',
-                            style: TextStyle(
+                      // Risk Pill
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: checkup.riskColor.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: checkup.riskColor.withOpacity(0.3)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              checkup.riskScore.toLowerCase() == 'high'
+                                  ? Icons.warning_rounded
+                                  : Icons.shield_outlined,
+                              size: 13,
                               color: checkup.riskColor,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 4),
+                            Text(
+                              '${checkup.riskScore} Risk',
+                              style: TextStyle(
+                                color: checkup.riskColor,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                      if (checkup.isThirtyPlusDaysOverdue)
+                        AdminStatusBadge(
+                          label:
+                              '30d+ Overdue (${checkup.effectiveOverdueDays}d)',
+                          icon: Icons.gpp_bad_rounded,
+                          foregroundColor: const Color(0xFFB91C1C),
+                          backgroundColor: const Color(0xFFFEE2E2),
+                        )
+                      else if (checkup.isSevenPlusDaysOverdue)
+                        AdminStatusBadge(
+                          label:
+                              '7d+ Overdue (${checkup.effectiveOverdueDays}d)',
+                          icon: Icons.schedule_rounded,
+                          foregroundColor: const Color(0xFFB45309),
+                          backgroundColor: const Color(0xFFFEF3C7),
+                        ),
+                      AdopterTrackRecordBadge(
+                        trustTier: checkup.trustTier ??
+                            (checkup.isAdopterLessTrusted
+                                ? 'less_trusted_7d'
+                                : null),
+                        completedAdoptionsCount: checkup.completedAdoptionsCount,
+                        maxOverdueDays: checkup.effectiveOverdueDays > 0
+                            ? checkup.effectiveOverdueDays
+                            : checkup.maxOverdueDays,
+                      ),
+                    ],
+                  ),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: checkup.statusColor.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    checkup.status,
-                    style: TextStyle(
-                      color: checkup.statusColor,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                    ),
-                  ),
+                const SizedBox(width: 8),
+                AdminStatusBadge(
+                  label: checkup.status,
+                  foregroundColor: checkup.statusColor,
+                  backgroundColor: checkup.statusColor.withValues(alpha: 0.12),
                 ),
               ],
             ),
@@ -583,7 +660,13 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
                   const Icon(Icons.favorite, size: 14, color: warmAmber),
                   const SizedBox(width: 4),
                   const Text('Reported Health: ', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  Text(checkup.healthStatus!, style: const TextStyle(fontSize: 12)),
+                  Flexible(
+                    child: Text(
+                      checkup.healthStatus!,
+                      style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -612,29 +695,35 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: checkup.isFlagged ? null : () => _handleReview(checkup, 'Flagged'),
-                      icon: const Icon(Icons.flag_outlined, size: 16),
-                      label: const Text('Flag for Follow-Up'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.red.shade700,
-                        side: BorderSide(color: Colors.red.shade300),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: SizedBox(
+                      height: 38,
+                      child: OutlinedButton.icon(
+                        onPressed: checkup.isFlagged ? null : () => _handleReview(checkup, 'Flagged'),
+                        icon: const Icon(Icons.flag_outlined, size: 16),
+                        label: const Text('Flag for Follow-Up', overflow: TextOverflow.ellipsis),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red.shade700,
+                          side: BorderSide(color: Colors.red.shade300),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: checkup.isVerified ? null : () => _handleReview(checkup, 'Verified'),
-                      icon: const Icon(Icons.check_circle_outline, size: 16),
-                      label: const Text('Approve Welfare'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.green.shade700,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: SizedBox(
+                      height: 38,
+                      child: ElevatedButton.icon(
+                        onPressed: checkup.isVerified ? null : () => _handleReview(checkup, 'Verified'),
+                        icon: const Icon(Icons.check_circle_outline, size: 16),
+                        label: const Text('Approve Welfare', overflow: TextOverflow.ellipsis),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green.shade700,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                       ),
                     ),
                   ),
@@ -654,9 +743,65 @@ class _WelfareMonitorScreenState extends State<WelfareMonitorScreen> {
                   style: TextStyle(fontSize: 12, color: Colors.black54, fontStyle: FontStyle.italic),
                 ),
               ),
+            if (checkup.adopterId > 0 && checkup.petId > 0) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 38,
+                child: OutlinedButton.icon(
+                  onPressed: () => locator<MessageViewModel>().initiateAndOpenChat(
+                    petId: checkup.petId.toString(),
+                    adopterId: checkup.adopterId.toString(),
+                    adopterName: checkup.adopterName,
+                    adopterEmail: checkup.adopterEmail,
+                    petName: checkup.petName,
+                  ),
+                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                  label: const Text(
+                    'Message Adopter',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: darkBrown,
+                    side: const BorderSide(color: darkBrown),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            if (_isAdminUser &&
+                (checkup.isSevenPlusDaysOverdue || checkup.isAdopterLessTrusted)) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 38,
+                child: checkup.isAdopterLessTrusted
+                    ? OutlinedButton.icon(
+                        onPressed: () => _handleTrustEscalation(checkup, restrict: false),
+                        icon: const Icon(Icons.verified_user_outlined, size: 16),
+                        label: const Text('Restore Trusted Status'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF1B7F3A),
+                          side: const BorderSide(color: Color(0xFF1B7F3A)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      )
+                    : ElevatedButton.icon(
+                        onPressed: () => _handleTrustEscalation(checkup, restrict: true),
+                        icon: const Icon(Icons.block_rounded, size: 16),
+                        label: const Text('Mark Less Trusted & Restrict'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFB91C1C),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+              ),
+            ],
           ],
         ),
-      ),
     );
   }
 }

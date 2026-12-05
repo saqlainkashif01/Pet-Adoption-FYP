@@ -1,6 +1,6 @@
 param(
   [string]$Device = '',
-  [string]$ApiBaseUrl = 'http://10.0.2.2:3000',
+  [string]$ApiBaseUrl = 'http://localhost:3000',
   [string]$FlutterPath = (Join-Path $PSScriptRoot '../.tools/flutter/bin/flutter.bat')
 )
 $ErrorActionPreference = 'Stop'

@@ -174,6 +174,68 @@ class StrayViewModel extends BaseViewModel {
     }
   }
 
+  Future<bool> claimStray(int reportId) => claimRescue(reportId);
+
+  Future<bool> cancelClaim(int reportId) async {
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      dynamic response = await _httpService.postData('api/strays/$reportId/cancel-claim', {});
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        response = await _httpService.patchData('api/strays/$reportId/cancel-claim', {});
+      }
+      final body = json.decode(response.body);
+      if (body['success'] == true) {
+        await fetchStrays();
+        return true;
+      } else {
+        throw StateError(body['message'] ?? 'Failed to cancel rescue claim');
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<bool> releaseClaim(int reportId) => cancelClaim(reportId);
+
+  Future<bool> reopenReport(int reportId) async {
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final response = await _httpService.postData('api/strays/$reportId/reopen', {});
+      final body = json.decode(response.body);
+      if (body['success'] == true) {
+        await fetchStrays();
+        return true;
+      } else {
+        throw StateError(body['message'] ?? 'Failed to re-open stray alert');
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<Map<String, dynamic>> confirmSighting(
+    StrayReport report, {
+    String? notes,
+  }) async {
+    return await reportStray(
+      species: report.species,
+      detectedBreed: report.detectedBreed,
+      conditionSeverity: report.conditionSeverity,
+      description: (notes != null && notes.trim().isNotEmpty)
+          ? notes.trim()
+          : 'Sighting confirmed near reported location by community member.',
+      latitude: report.latitude,
+      longitude: report.longitude,
+      locationLabel: report.locationLabel,
+    );
+  }
+
   Future<bool> markRescued(
     int reportId, {
     String? proofFilePath,
@@ -281,9 +343,25 @@ class StrayViewModel extends BaseViewModel {
   }
 
   String? get currentUserEmail => _globalService.getuser()?.email;
+  String? get currentUserId => _globalService.getuser()?.userId;
+
   bool isCurrentUserClaimant(StrayReport report) {
+    final uid = currentUserId?.trim();
+    if (uid != null && uid.isNotEmpty && report.claimedBy != null && report.claimedBy!.trim().isNotEmpty) {
+      if (report.claimedBy!.trim() == uid) return true;
+    }
     final email = currentUserEmail?.trim().toLowerCase();
     final claimant = report.claimedByEmail?.trim().toLowerCase();
     return email != null && email.isNotEmpty && email == claimant;
+  }
+
+  bool isCurrentUserReporter(StrayReport report) {
+    final uid = currentUserId?.trim();
+    if (uid != null && uid.isNotEmpty && report.reporterId != null) {
+      if (report.reporterId.toString() == uid) return true;
+    }
+    final email = currentUserEmail?.trim().toLowerCase();
+    final reporter = report.reporterEmail.trim().toLowerCase();
+    return email != null && email.isNotEmpty && email == reporter;
   }
 }

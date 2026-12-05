@@ -56,12 +56,47 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
   }
   router.get('/', async (req, res) => {
     let sql = `SELECT * FROM ${table} ORDER BY ${id} DESC`;
+    if (table === 'applications') {
+      sql = `SELECT a.*,
+                    u.role AS user_role,
+                    u.verification_status AS user_verification_status,
+                    uv.verification_status AS cnic_verification_status,
+                    COALESCE(m.pet_id, (SELECT pet_id FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1)) AS pet_id,
+                    COALESCE(p.name, (SELECT name FROM pets WHERE pet_id = (SELECT pet_id FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1)), 'Pet') AS pet_name,
+                    COALESCE(p.image_url, (SELECT image_url FROM pets WHERE pet_id = (SELECT pet_id FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1))) AS pet_image,
+                    COALESCE((SELECT living_environment FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1), 'Verified Shelter Facility / Residential') AS living_environment,
+                    COALESCE((SELECT experience FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1), 'Experienced / Caregiver') AS experience,
+                    COALESCE((SELECT status FROM adoption_applications WHERE adopter_id = a.user_id ORDER BY application_id DESC LIMIT 1), a.verification_status) AS adoption_status
+             FROM applications a
+             LEFT JOIN users u ON u.user_id = a.user_id
+             LEFT JOIN user_verifications uv ON uv.user_id = a.user_id
+             LEFT JOIN MeetupRequest m ON m.meetup_id = a.meetup_id
+             LEFT JOIN pets p ON p.pet_id = m.pet_id
+             ORDER BY a.application_id DESC`;
+    }
     if (table === 'meetup_verifications') {
       sql = `SELECT mv.*, m.time, m.location, m.pet_id FROM meetup_verifications mv LEFT JOIN MeetupRequest m ON m.meetup_id=mv.meetup_id ORDER BY mv.meetup_id DESC`;
     }
     const [rows] = await db.query(sql);
     const result = [];
-    for (const row of rows) if (await permitted(req, row)) result.push(row);
+    for (const row of rows) {
+      if (await permitted(req, row)) {
+        if (table === 'applications') {
+          const isVerified =
+            String(row.user_role || '').toLowerCase() === 'ngo' ||
+            ['verified', 'approved', 'valid', 'done'].includes(String(row.user_verification_status || '').toLowerCase()) ||
+            ['verified', 'approved', 'valid', 'done'].includes(String(row.cnic_verification_status || '').toLowerCase());
+          const s = String(row.verification_status || '').toLowerCase();
+          if (isVerified && (s === 'pending_verification' || s === 'pending_identity_verification' || s === 'pending identity verification')) {
+            row.verification_status = 'pending';
+            try {
+              await db.query("UPDATE applications SET verification_status='pending' WHERE application_id=?", [row.application_id]);
+            } catch (_) {}
+          }
+        }
+        result.push(row);
+      }
+    }
     return success(res, result);
   });
   if (!meetup) router.get('/user/:user_id', async (req, res) => {

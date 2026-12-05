@@ -16,6 +16,7 @@ const router = require("express").Router();
 const db = require('../../config/database').promise();
 const upload = require('../middleware/upload');
 const { success, failure, isAdmin, normalizeMedia, fileUrl } = require('../common/response');
+const { attachAdopterTrustSummaries } = require('../common/adopter_trust');
 const { checkToken } = require("../auth/token_validation");
 
 function maybeUploadDoc(req, res, next) {
@@ -79,6 +80,10 @@ router.get('/profile/:id', checkToken, async (req, res) => {
     COALESCE(u.org_name, u.organization_name) AS org_name,
     u.registration_number, u.verification_doc_url,
     COALESCE(u.verification_status, uv.verification_status, 'Not Required') AS verification_status,
+    uv.verification_status AS kyc_status,
+    COALESCE(u.trust_status, 'trusted') AS trust_status,
+    COALESCE(u.is_adoption_restricted, 0) AS is_adoption_restricted,
+    u.trust_flag_reason,
     a.adopter_id, d.donor_id,
     COALESCE(d.location,a.location,'Default Location') AS location,
     COALESCE(d.is_active,a.is_active,1) AS is_active
@@ -86,7 +91,8 @@ router.get('/profile/:id', checkToken, async (req, res) => {
     LEFT JOIN donors d ON d.donor_id=u.user_id
     LEFT JOIN user_verifications uv ON uv.user_id=u.user_id WHERE u.user_id=?`, [req.params.id]);
   if (!rows.length) return failure(res, 404, 'User not found');
-  return success(res, normalizeMedia(req, rows[0]));
+  const enriched = await attachAdopterTrustSummaries(db, rows, 'user_id');
+  return success(res, normalizeMedia(req, enriched[0]));
 });
 router.post('/upload-profile/:id', checkToken, (req, res, next) => {
   if (!isAdmin(req) && String(req.user.id) !== req.params.id) return failure(res, 403, 'You can only change your own image');

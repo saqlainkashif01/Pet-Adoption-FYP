@@ -29,6 +29,12 @@ class UserAdminViewModel extends BaseViewModel {
 
   List<User>? users;
   List<User>? filteredUsers;
+  String selectedRoleFilter = 'All';
+  String _searchPattern = '';
+
+  bool isAdmin() {
+    return _globalService.getuser()?.role.toString().toLowerCase() == "admin";
+  }
 
   List<String> roles = ["Adopter", "Donor", "Admin"];
   String role = "Adopter";
@@ -64,6 +70,30 @@ class UserAdminViewModel extends BaseViewModel {
     notifyListeners();
   }
 
+  Future<bool> restoreTrustedStatus(User user) async {
+    try {
+      loading(true);
+      final res = await _apiService.updateUserTrustStatus(
+        user.userId,
+        trustStatus: 'trusted',
+      );
+      if (res.errorCode == "PA0004") {
+        await getUsers();
+        _dialogService.showBeautifulToast(
+            'Trusted status restored for ${user.name ?? user.email ?? "user"}.');
+        return true;
+      } else {
+        await _dialogService.showApiError(res.data);
+      }
+    } catch (e, s) {
+      _globalService.logError(
+          "Error restoring trusted status", e.toString(), s);
+    } finally {
+      loading(false);
+    }
+    return false;
+  }
+
   Future<void> getUsers() async {
     try {
       loading(true);
@@ -73,7 +103,7 @@ class UserAdminViewModel extends BaseViewModel {
         users = (usersRes.data as List)
             .map((json) => User.fromJson(json as Map<String, dynamic>))
             .toList();
-        filteredUsers = List.from(users!);
+        _applyFilters(notify: false);
       } else {
         await _dialogService.showApiError(usersRes.data);
       }
@@ -87,20 +117,39 @@ class UserAdminViewModel extends BaseViewModel {
   }
 
   void filterUsers(String pattern) {
-    if (pattern.trim().isEmpty) {
-      filteredUsers = List.from(users ?? []);
-    } else {
-      filteredUsers = users
-          ?.where((u) =>
-              (u.email ?? "N/A").toLowerCase().contains(pattern.toLowerCase()))
-          .toList();
-    }
-    notifyListeners();
+    _searchPattern = pattern;
+    _applyFilters();
+  }
+
+  void setRoleFilter(String role) {
+    selectedRoleFilter = role;
+    _applyFilters();
   }
 
   void resetFilter() {
-    filteredUsers = List.from(users ?? []);
-    notifyListeners();
+    _searchPattern = '';
+    _applyFilters();
+  }
+
+  void _applyFilters({bool notify = true}) {
+    if (users == null) {
+      filteredUsers = null;
+      if (notify) notifyListeners();
+      return;
+    }
+
+    final query = _searchPattern.trim().toLowerCase();
+    final roleTarget = selectedRoleFilter.trim().toLowerCase();
+
+    filteredUsers = users!.where((u) {
+      final matchesSearch = query.isEmpty ||
+          (u.email ?? "N/A").toLowerCase().contains(query);
+      final matchesRole = roleTarget == 'all' ||
+          (u.role ?? '').trim().toLowerCase() == roleTarget;
+      return matchesSearch && matchesRole;
+    }).toList();
+
+    if (notify) notifyListeners();
   }
 
   IconData getRoleIcon(String role) {
@@ -111,6 +160,8 @@ class UserAdminViewModel extends BaseViewModel {
         return Icons.favorite;
       case 'donor':
         return Icons.volunteer_activism;
+      case 'ngo':
+        return Icons.business_rounded;
       default:
         return Icons.help_outline;
     }
@@ -191,23 +242,68 @@ class UserAdminViewModel extends BaseViewModel {
   }
 
   UserProfile? userProfile;
+  bool isCheckingLinks = false;
+  String? linkCheckError;
 
-  void showLink(String userId,
+  Future<void> showLink(String userId,
       {bool isAdmin = false, String role = "Adopter"}) async {
     User? user;
-    try {
-      userProfile = null;
-      pets = null;
-      loading(true, loadingText: "Checking Links");
-
-      var userRes = await _apiService.userInfoById(SingleUser(userId: userId));
-      if (userRes.errorCode == "PA0004") {
-        user = userRes.dataAs(User.fromJson);
-      } else {
-        return;
+    if (users != null) {
+      for (final candidate in users!) {
+        if (candidate.userId == userId) {
+          user = candidate;
+          break;
+        }
       }
+    }
 
-      var profileRes = await _apiService.getProfile(SingleUser(userId: userId));
+    if (user == null) {
+      try {
+        loading(true, loadingText: "Checking Links");
+        final userRes = await _apiService
+            .userInfoById(SingleUser(userId: userId))
+            .timeout(const Duration(seconds: 8));
+        if (userRes.errorCode == "PA0004") {
+          user = userRes.dataAs(User.fromJson);
+        }
+      } catch (e) {
+        debugPrint("showLink userInfoById error: $e");
+      } finally {
+        loading(false);
+      }
+    }
+
+    if (user == null) return;
+
+    userProfile = null;
+    pets = null;
+    linkCheckError = null;
+    isCheckingLinks = true;
+    notifyListeners();
+
+    // Load linked profile & pets asynchronously with an 8s timeout so the
+    // modal opens immediately without a blocking overlay.
+    _loadLinkedRecords(userId, isAdmin: isAdmin, role: role);
+
+    await _navigationService.pushModalBottom(
+      Routes.user_link_modal,
+      data: UserLinkModal(
+        user: user,
+        pets: pets,
+        userProfile: userProfile,
+      ),
+    );
+  }
+
+  Future<void> _loadLinkedRecords(
+    String userId, {
+    required bool isAdmin,
+    required String role,
+  }) async {
+    try {
+      final profileRes = await _apiService
+          .getProfile(SingleUser(userId: userId))
+          .timeout(const Duration(seconds: 8));
 
       if (profileRes.errorCode == "PA0004") {
         userProfile = profileRes.dataAs(UserProfile.fromJson);
@@ -216,33 +312,28 @@ class UserAdminViewModel extends BaseViewModel {
         }
       }
     } catch (e) {
-      loading(false);
+      linkCheckError = e.toString();
+      debugPrint("showLink _loadLinkedRecords error: $e");
     } finally {
-      if (user != null) {
-        await _navigationService.pushModalBottom(Routes.user_link_modal,
-            data: UserLinkModal(
-              user: user,
-              pets: pets,
-              userProfile: userProfile,
-            ));
-      }
-      loading(false);
+      isCheckingLinks = false;
+      notifyListeners();
     }
   }
 
   List<PetResponse>? pets;
   Future<void> _getpetuserId(String userId) async {
-    var petRes = await _apiService.getPetByUserId(SingleUser(userId: userId));
+    try {
+      final petRes = await _apiService
+          .getPetByUserId(SingleUser(userId: userId))
+          .timeout(const Duration(seconds: 8));
 
-    if (petRes.errorCode == "PA0004") {
-      debugPrint(petRes.data.toString());
-
-      // Parse the response
-      pets = (petRes.data as List)
-          .map((json) => PetResponse.fromJson(json as Map<String, dynamic>))
-          .toList();
-
-      // Get all names for the dialog
+      if (petRes.errorCode == "PA0004" && petRes.data is List) {
+        pets = (petRes.data as List)
+            .map((json) => PetResponse.fromJson(json as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (e) {
+      debugPrint("showLink _getpetuserId error: $e");
     }
   }
 

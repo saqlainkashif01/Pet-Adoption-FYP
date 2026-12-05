@@ -8,6 +8,11 @@ class ApplicationModel {
   String? reason;
   String? createdAt;
   String? meetupId; // New field
+  String? petName;
+  String? petImage;
+  String? livingEnvironment;
+  String? experience;
+  String? adoptionStatus;
   User? user;
 
   ApplicationModel({
@@ -18,17 +23,28 @@ class ApplicationModel {
     this.verificationStatus,
     this.createdAt,
     this.meetupId,
+    this.petName,
+    this.petImage,
+    this.livingEnvironment,
+    this.experience,
+    this.adoptionStatus,
+    this.user,
   });
 
   factory ApplicationModel.fromJson(Map<String, dynamic> json) {
     return ApplicationModel(
-      applicationId: json['application_id'] as String?,
-      userId: json['user_id'] as String?,
+      applicationId: json['application_id']?.toString(),
+      userId: json['user_id']?.toString(),
       profession: json['profession'] as String?,
       reason: json['reason'] as String?,
       verificationStatus: json['verification_status'] as String?,
       createdAt: json['created_at'] as String?,
-      meetupId: json['meetup_id'] as String?,
+      meetupId: json['meetup_id']?.toString(),
+      petName: json['pet_name'] as String?,
+      petImage: json['pet_image'] as String?,
+      livingEnvironment: json['living_environment'] as String?,
+      experience: json['experience'] as String?,
+      adoptionStatus: json['adoption_status'] as String?,
     );
   }
 

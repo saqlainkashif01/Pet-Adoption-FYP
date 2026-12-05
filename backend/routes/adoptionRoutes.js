@@ -2,6 +2,7 @@ const router = require('express').Router();
 const db = require('../config/database').promise();
 const logger = require('../config/logger');
 const { success, failure, fileUrl } = require('../api/common/response');
+const { attachAdopterTrustSummaries } = require('../api/common/adopter_trust');
 const { checkToken } = require('../api/auth/token_validation');
 
 // Authenticated router
@@ -38,6 +39,37 @@ function resolveAdoptionStatus(meetupStatus, petStatus, isAdopted, isDonorAccept
 
   // Default: Pending Request
   return 'Pending Request';
+}
+
+/**
+ * Check if applicant is verified (CNIC approved or role === 'ngo' or users.verification_status === 'Verified')
+ */
+function isApplicantVerified(userRow, uvRow) {
+  const role = String(userRow?.role || '').toLowerCase();
+  if (role === 'ngo') return true;
+  const userVer = String(userRow?.verification_status || '').toLowerCase();
+  if (['verified', 'approved', 'valid', 'done'].includes(userVer)) return true;
+  const uvStatus = String(uvRow?.verification_status || '').toLowerCase();
+  if (['verified', 'approved', 'valid', 'done'].includes(uvStatus)) return true;
+  return false;
+}
+
+/**
+ * Normalize application status: if applicant is verified and status is pending verification, advance to 'pending'
+ */
+async function normalizeAppStatusIfNeeded(appId, currentStatus, isVerified) {
+  const s = String(currentStatus || '').toLowerCase();
+  const isPendingVer = s === 'pending_verification' || s === 'pending_identity_verification' || s === 'pending identity verification';
+  if (isPendingVer && isVerified) {
+    try {
+      await db.query(
+        "UPDATE adoption_applications SET status = 'pending' WHERE application_id = ?",
+        [appId]
+      );
+    } catch (_) {}
+    return 'pending';
+  }
+  return currentStatus;
 }
 
 /**
@@ -404,11 +436,11 @@ router.get('/my-adoptions', async (req, res) => {
 // ==========================================
 
 /**
- * POST /api/adoptions/apply
+ * POST /api/adoptions or POST /api/adoptions/apply
  * Formal adoption application submission by an adopter.
  * Resolves pet ownership strictly from MySQL (pets.owner_id / user_id / donor_id).
  */
-router.post('/apply', async (req, res) => {
+router.post(['/', '/apply'], async (req, res) => {
   try {
     const adopterId = req.user.id;
     const petId = req.body.pet_id || req.body.petId;
@@ -427,9 +459,35 @@ router.post('/apply', async (req, res) => {
       return failure(res, 400, 'Please provide your reason for adopting (up to 5000 characters)');
     }
 
+    // 0. Check if adopter is restricted / marked Less Trusted due to 7+ or 30+ day overdue check-in
+    const [requesterRows] = await db.query(
+      `SELECT u.user_id, u.role, u.verification_status, uv.verification_status AS kyc_status,
+              u.trust_status, u.is_adoption_restricted
+       FROM users u
+       LEFT JOIN user_verifications uv ON uv.user_id = u.user_id
+       WHERE u.user_id = ? LIMIT 1`,
+      [adopterId]
+    );
+    const requester = requesterRows[0];
+    if (requester) {
+      const [requesterSummary] = await attachAdopterTrustSummaries(db, [requester], 'user_id');
+      if (
+        requesterSummary.trust_tier === 'restricted_30d' ||
+        requesterSummary.trust_tier === 'less_trusted_7d'
+      ) {
+        return failure(
+          res,
+          403,
+          requesterSummary.trust_tier === 'restricted_30d'
+            ? 'Adoption requests are restricted because you have a post-adoption check-in overdue by 30+ days.'
+            : 'Adoption requests are restricted because your account is marked Less Trusted due to a post-adoption check-in overdue by 7+ days.'
+        );
+      }
+    }
+
     // 1. Resolve pet and ownership strictly from MySQL (NEVER trust donor_id from frontend)
     const [pets] = await db.query(
-      'SELECT pet_id, name, user_id, donor_id, image_url, status, is_adopted FROM pets WHERE pet_id = ?',
+      'SELECT pet_id, name, user_id, donor_id, image_url, status, is_adopted, has_active_return FROM pets WHERE pet_id = ?',
       [petId]
     );
     if (!pets.length) {
@@ -438,13 +496,48 @@ router.post('/apply', async (req, res) => {
     const pet = pets[0];
     const donorId = pet.owner_id ?? pet.user_id ?? pet.donor_id;
 
+    // Guardrail: Pet with active return hold cannot be applied for by new adopters (409)
+    if (pet.has_active_return) {
+      return failure(res, 409, 'This pet is currently in an active return or rehoming process and is not available for adoption');
+    }
+
     // Prevent owner from applying to own pet
     if (String(donorId) === String(adopterId)) {
       return failure(res, 400, 'You cannot apply to adopt your own pet listing');
     }
 
-    if (pet.is_adopted || String(pet.status).toLowerCase() === 'adopted') {
-      return failure(res, 409, 'This pet has already been adopted');
+    const petStatusLower = String(pet.status || '').toLowerCase().trim();
+    const isAdopted = Boolean(pet.is_adopted) || petStatusLower === 'adopted';
+
+    // Verify target pet's status is still 'available' (and has no completed adoption record)
+    if (isAdopted || petStatusLower === 'adopted') {
+      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+    }
+
+    // Check if pet has a completed adoption record in meetuprequest or adoption_applications
+    const [completedMeetups] = await db.query(
+      `SELECT meetup_id FROM meetuprequest WHERE pet_id = ? AND LOWER(status) IN ('completed', 'adopted') LIMIT 1`,
+      [petId]
+    );
+    if (completedMeetups.length > 0) {
+      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+    }
+
+    const [completedApps] = await db.query(
+      `SELECT application_id FROM adoption_applications WHERE pet_id = ? AND LOWER(status) = 'completed' LIMIT 1`,
+      [petId]
+    );
+    // Guardrail: Pet with active return hold cannot be applied for by new adopters (409)
+    if (pet.has_active_return) {
+      return failure(res, 409, 'This pet is currently in an active return or rehoming process and is not available for adoption');
+    }
+
+    if (completedApps.length > 0) {
+      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+    }
+
+    if (petStatusLower !== 'available' && petStatusLower !== '') {
+      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
     }
 
     // 2. Block duplicate active applications for the same (adopter_id, pet_id)
@@ -462,21 +555,29 @@ router.post('/apply', async (req, res) => {
       );
     }
 
-    // 3. Resolve Adopter's verified KYC state
+    // 3. Resolve Adopter's verified KYC state (Exempt registered NGOs/Shelters from CNIC gate)
+    const [userRows] = await db.query(
+      'SELECT role, verification_status FROM users WHERE user_id = ? LIMIT 1',
+      [adopterId]
+    );
+    const applicantUser = userRows[0] || {};
+    const isApplicantNgo = String(applicantUser.role || req.user?.role || '').toLowerCase() === 'ngo';
+
     const [uvRows] = await db.query(
       'SELECT verification_status, cnic_pic, cnic_back_pic FROM user_verifications WHERE user_id = ? LIMIT 1',
       [adopterId]
     );
     const uv = uvRows[0] || {};
     const uvStatus = (uv.verification_status || '').trim().toLowerCase();
-    const isKycVerified = ['approved', 'verified', 'valid', 'done'].includes(uvStatus);
+    const isUserVerified = ['verified', 'approved', 'valid', 'done'].includes(
+      String(applicantUser.verification_status || '').toLowerCase()
+    );
+    const isKycVerified = isApplicantNgo || isUserVerified || ['approved', 'verified', 'valid', 'done'].includes(uvStatus);
 
     // Initial status gate:
-    // If Adopter CNIC is not yet verified -> 'Pending Identity Verification'
-    // If Adopter CNIC is Admin-verified -> 'Pending Owner Approval'
-    const initialStatus = isKycVerified
-      ? 'Pending Owner Approval'
-      : 'Pending Identity Verification';
+    // If Adopter CNIC is not yet verified -> 'pending_verification'
+    // If Adopter is Admin-verified or Applicant is a registered NGO/Shelter -> 'pending'
+    const initialStatus = isKycVerified ? 'pending' : 'pending_verification';
 
     // 4. Calculate / capture 6-D compatibility score if available
     let compatibilityScore = null;
@@ -604,7 +705,12 @@ router.get('/applications', async (req, res) => {
       SELECT a.*,
              p.name AS pet_name, p.category AS species, p.breed, p.image_url AS pet_image,
              p.status AS pet_status, p.is_adopted,
-             adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.profile_image AS adopter_profile_image,
+             adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
+             adopter.verification_status AS adopter_user_verification_status,
+             adopter.profile_image AS adopter_profile_image,
+             COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
+             COALESCE(adopter.is_adoption_restricted, 0) AS adopter_is_adoption_restricted,
+             adopter.trust_flag_reason AS adopter_trust_flag_reason,
              donor.name AS donor_name, donor.email AS donor_email,
              uv.verification_status AS adopter_kyc_status, uv.cnic_number, uv.address AS adopter_address
       FROM adoption_applications a
@@ -616,9 +722,12 @@ router.get('/applications', async (req, res) => {
     const params = [];
 
     if (!isAdminUser) {
-      if (userRole === 'donor' || userRole === 'ngo') {
+      if (userRole === 'donor') {
         sql += ' WHERE a.donor_id = ?';
         params.push(userId);
+      } else if (userRole === 'ngo') {
+        sql += ' WHERE (a.donor_id = ? OR a.adopter_id = ?)';
+        params.push(userId, userId);
       } else {
         sql += ' WHERE a.adopter_id = ?';
         params.push(userId);
@@ -628,13 +737,21 @@ router.get('/applications', async (req, res) => {
     sql += ' ORDER BY a.application_id DESC';
 
     const [rows] = await db.query(sql, params);
-    const data = rows.map((r) => ({
-      ...r,
-      pet_image: r.pet_image ? fileUrl(req, r.pet_image) : null,
-      adopter_profile_image: r.adopter_profile_image ? fileUrl(req, r.adopter_profile_image) : null,
-      is_kyc_verified: ['approved', 'verified', 'valid', 'done'].includes(
-        String(r.adopter_kyc_status || '').toLowerCase()
-      ),
+    const enrichedRows = await attachAdopterTrustSummaries(db, rows, 'adopter_id');
+    const data = await Promise.all(enrichedRows.map(async (r) => {
+      const isVerified = isApplicantVerified(
+        { role: r.adopter_role, verification_status: r.adopter_user_verification_status },
+        { verification_status: r.adopter_kyc_status }
+      );
+      const normalizedStatus = await normalizeAppStatusIfNeeded(r.application_id, r.status, isVerified);
+
+      return {
+        ...r,
+        status: normalizedStatus,
+        pet_image: r.pet_image ? fileUrl(req, r.pet_image) : null,
+        adopter_profile_image: r.adopter_profile_image ? fileUrl(req, r.adopter_profile_image) : null,
+        is_kyc_verified: isVerified,
+      };
     }));
 
     return success(res, data);
@@ -654,7 +771,12 @@ router.get('/application/:id', async (req, res) => {
       `SELECT a.*,
               p.name AS pet_name, p.category AS species, p.breed, p.image_url AS pet_image,
               p.status AS pet_status, p.is_adopted,
-              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.profile_image AS adopter_profile_image,
+              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
+              adopter.verification_status AS adopter_user_verification_status,
+              adopter.profile_image AS adopter_profile_image,
+              COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
+              COALESCE(adopter.is_adoption_restricted, 0) AS adopter_is_adoption_restricted,
+              adopter.trust_flag_reason AS adopter_trust_flag_reason,
               donor.name AS donor_name, donor.email AS donor_email,
               uv.verification_status AS adopter_kyc_status, uv.cnic_number, uv.address AS adopter_address
        FROM adoption_applications a
@@ -670,7 +792,10 @@ router.get('/application/:id', async (req, res) => {
       return failure(res, 404, 'Application not found');
     }
 
-    const app = rows[0];
+    const [enrichedApps] = await Promise.all([
+      attachAdopterTrustSummaries(db, [rows[0]], 'adopter_id'),
+    ]);
+    const app = enrichedApps[0];
     const isParticipant =
       String(req.user.id) === String(app.adopter_id) ||
       String(req.user.id) === String(app.donor_id) ||
@@ -680,13 +805,18 @@ router.get('/application/:id', async (req, res) => {
       return failure(res, 403, 'This adoption application is private');
     }
 
+    const isVerified = isApplicantVerified(
+      { role: app.adopter_role, verification_status: app.adopter_user_verification_status },
+      { verification_status: app.adopter_kyc_status }
+    );
+    const normalizedStatus = await normalizeAppStatusIfNeeded(app.application_id, app.status, isVerified);
+
     return success(res, {
       ...app,
+      status: normalizedStatus,
       pet_image: app.pet_image ? fileUrl(req, app.pet_image) : null,
       adopter_profile_image: app.adopter_profile_image ? fileUrl(req, app.adopter_profile_image) : null,
-      is_kyc_verified: ['approved', 'verified', 'valid', 'done'].includes(
-        String(app.adopter_kyc_status || '').toLowerCase()
-      ),
+      is_kyc_verified: isVerified,
     });
   } catch (err) {
     logger.error('Error in GET /api/adoptions/application/:id:', err);
@@ -718,9 +848,12 @@ router.post('/application/:id/review', async (req, res) => {
 
     const [rows] = await db.query(
       `SELECT a.*, p.name AS pet_name,
+              u.role AS adopter_role,
+              u.verification_status AS adopter_user_status,
               uv.verification_status AS adopter_kyc_status
        FROM adoption_applications a
        JOIN pets p ON p.pet_id = a.pet_id
+       LEFT JOIN users u ON u.user_id = a.adopter_id
        LEFT JOIN user_verifications uv ON uv.user_id = a.adopter_id
        WHERE a.application_id = ?`,
       [applicationId]
@@ -730,7 +863,10 @@ router.post('/application/:id/review', async (req, res) => {
       return failure(res, 404, 'Application not found');
     }
 
-    const app = rows[0];
+    const [enrichedApps] = await Promise.all([
+      attachAdopterTrustSummaries(db, [rows[0]], 'adopter_id'),
+    ]);
+    const app = enrichedApps[0];
     const isOwner = String(req.user.id) === String(app.donor_id);
     const isAdminUser = String(req.user.role).toLowerCase() === 'admin';
 
@@ -738,10 +874,13 @@ router.post('/application/:id/review', async (req, res) => {
       return failure(res, 403, 'Only the pet owner or an administrator can review this application');
     }
 
-    // Donor can only approve if adopter KYC is verified
-    const isKycVerified = ['approved', 'verified', 'valid', 'done'].includes(
-      String(app.adopter_kyc_status || '').toLowerCase()
-    );
+    // Donor can only approve if adopter KYC is verified (or adopter is a registered NGO/Shelter)
+    const isAdopterNgo = String(app.adopter_role || '').toLowerCase() === 'ngo';
+    const verifiedStatuses = ['approved', 'verified', 'valid', 'done'];
+    const isKycVerified =
+      isAdopterNgo ||
+      verifiedStatuses.includes(String(app.adopter_kyc_status || '').trim().toLowerCase()) ||
+      verifiedStatuses.includes(String(app.adopter_user_status || '').trim().toLowerCase());
 
     if (normalizedStatus === 'Approved' && !isKycVerified && !isAdminUser) {
       return failure(
@@ -800,24 +939,57 @@ router.get('/for-pet/:pet_id', async (req, res) => {
     const petId = req.params.pet_id;
     const userId = req.user.id;
 
-    const [rows] = await db.query(
-      `SELECT a.*, uv.verification_status AS adopter_kyc_status
-       FROM adoption_applications a
-       LEFT JOIN user_verifications uv ON uv.user_id = a.adopter_id
-       WHERE a.pet_id = ? AND a.adopter_id = ?
-       ORDER BY a.application_id DESC LIMIT 1`,
-      [petId, userId]
+    // Resolve pet owner to determine if requester is donor
+    const [pets] = await db.query(
+      'SELECT pet_id, user_id, donor_id FROM pets WHERE pet_id = ? LIMIT 1',
+      [petId]
     );
+    const pet = pets[0] || {};
+    const petOwnerId = pet.owner_id ?? pet.user_id ?? pet.donor_id;
+    const isDonor = String(userId) === String(petOwnerId);
+
+    // If donor, fetch the most recent active application for this pet; if adopter, fetch user's application
+    let query = `
+      SELECT a.*,
+             adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
+             adopter.verification_status AS adopter_user_verification_status,
+             COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
+             COALESCE(adopter.is_adoption_restricted, 0) AS adopter_is_adoption_restricted,
+             adopter.trust_flag_reason AS adopter_trust_flag_reason,
+             uv.verification_status AS adopter_kyc_status
+      FROM adoption_applications a
+      JOIN users adopter ON adopter.user_id = a.adopter_id
+      LEFT JOIN user_verifications uv ON uv.user_id = a.adopter_id
+      WHERE a.pet_id = ?
+    `;
+    const params = [petId];
+
+    if (!isDonor) {
+      query += ' AND a.adopter_id = ?';
+      params.push(userId);
+    }
+    query += ' ORDER BY a.application_id DESC LIMIT 1';
+
+    const [rows] = await db.query(query, params);
 
     if (!rows.length) {
       return success(res, null);
     }
 
+    const [enrichedApps] = await Promise.all([
+      attachAdopterTrustSummaries(db, [rows[0]], 'adopter_id'),
+    ]);
+    const app = enrichedApps[0];
+    const isVerified = isApplicantVerified(
+      { role: app.adopter_role, verification_status: app.adopter_user_verification_status },
+      { verification_status: app.adopter_kyc_status }
+    );
+    const normalizedStatus = await normalizeAppStatusIfNeeded(app.application_id, app.status, isVerified);
+
     return success(res, {
-      ...rows[0],
-      is_kyc_verified: ['approved', 'verified', 'valid', 'done'].includes(
-        String(rows[0].adopter_kyc_status || '').toLowerCase()
-      ),
+      ...app,
+      status: normalizedStatus,
+      is_kyc_verified: isVerified,
     });
   } catch (err) {
     logger.error('Error in GET /api/adoptions/for-pet/:pet_id:', err);

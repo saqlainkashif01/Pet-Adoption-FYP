@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import '../../custom_widgets/app_back_button.dart';
+import '../../custom_widgets/admin_ui.dart';
 import '../../custom_widgets/app_network_image.dart';
 import '../../helpers/locator.dart';
 import '../../services/dialog_service.dart';
@@ -15,22 +15,30 @@ class NgoAdminView extends StatefulWidget {
 }
 
 class _NgoAdminViewState extends State<NgoAdminView> {
+  static const List<String> _filters = ['All', 'Pending', 'Verified', 'Rejected'];
+
   HttpService get _httpService => locator<HttpService>();
   IDialogService get _dialogService => locator<IDialogService>();
+
+  final TextEditingController _searchController = TextEditingController();
 
   List<dynamic> _ngos = [];
   bool _isLoading = true;
   bool _isProcessing = false;
   String? _errorMessage;
   String _selectedFilter = 'All';
-
-  static const Color espresso = Color(0xFF3D1B00);
-  static const Color amber = Color(0xFFFF7700);
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _fetchNgos();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchNgos() async {
@@ -63,10 +71,27 @@ class _NgoAdminViewState extends State<NgoAdminView> {
   }
 
   List<dynamic> get _filteredNgos {
-    if (_selectedFilter == 'All') return _ngos;
     return _ngos.where((item) {
-      final status = (item['verification_status'] ?? 'Pending').toString().toLowerCase();
-      return status == _selectedFilter.toLowerCase();
+      final status =
+          (item['verification_status'] ?? 'Pending').toString().toLowerCase();
+      if (_selectedFilter != 'All' &&
+          status != _selectedFilter.toLowerCase()) {
+        return false;
+      }
+      if (_searchQuery.isNotEmpty) {
+        final orgName = (item['org_name'] ?? '').toString().toLowerCase();
+        final name = (item['name'] ?? '').toString().toLowerCase();
+        final regNumber =
+            (item['registration_number'] ?? '').toString().toLowerCase();
+        final email = (item['email'] ?? '').toString().toLowerCase();
+        if (!orgName.contains(_searchQuery) &&
+            !name.contains(_searchQuery) &&
+            !regNumber.contains(_searchQuery) &&
+            !email.contains(_searchQuery)) {
+          return false;
+        }
+      }
+      return true;
     }).toList();
   }
 
@@ -97,7 +122,9 @@ class _NgoAdminViewState extends State<NgoAdminView> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: targetStatus == 'Verified' ? Colors.green.shade800 : Colors.red.shade800,
+              backgroundColor: targetStatus == 'Verified'
+                  ? Colors.green.shade800
+                  : Colors.red.shade800,
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(targetStatus == 'Verified' ? 'Approve' : 'Reject'),
@@ -124,7 +151,8 @@ class _NgoAdminViewState extends State<NgoAdminView> {
                     ? 'Shelter "$shelterName" has been verified!'
                     : 'Shelter "$shelterName" has been rejected.',
               ),
-              backgroundColor: targetStatus == 'Verified' ? Colors.green : Colors.red,
+              backgroundColor:
+                  targetStatus == 'Verified' ? Colors.green : Colors.red,
             ),
           );
         }
@@ -145,7 +173,8 @@ class _NgoAdminViewState extends State<NgoAdminView> {
 
   void _showCertificateDialog(String? imageUrl, String shelterName) {
     if (imageUrl == null || imageUrl.isEmpty) {
-      _dialogService.showCustomPetDialog('No certificate image uploaded for this shelter.');
+      _dialogService
+          .showCustomPetDialog('No certificate image uploaded for this shelter.');
       return;
     }
 
@@ -160,7 +189,7 @@ class _NgoAdminViewState extends State<NgoAdminView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               decoration: const BoxDecoration(
-                color: espresso,
+                color: AdminTheme.espressoDark,
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(4),
                   topRight: Radius.circular(4),
@@ -168,7 +197,11 @@ class _NgoAdminViewState extends State<NgoAdminView> {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.verified, color: amber, size: 20),
+                  const Icon(
+                    Icons.verified,
+                    color: AdminTheme.amberAccent,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -200,6 +233,10 @@ class _NgoAdminViewState extends State<NgoAdminView> {
                 child: AppNetworkImage(
                   imageUrl: imageUrl,
                   fit: BoxFit.contain,
+                  errorWidget: (_, __, ___) => SizedBox(
+                    height: 200,
+                    child: _buildNoImageBox(),
+                  ),
                 ),
               ),
             ),
@@ -211,48 +248,47 @@ class _NgoAdminViewState extends State<NgoAdminView> {
 
   @override
   Widget build(BuildContext context) {
+    final filtered = _filteredNgos;
+
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      appBar: AppBar(
-        backgroundColor: espresso,
-        leading: const AppBackButton(color: Colors.white),
-        title: const Text(
-          'NGO & Shelter Approvals',
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-          ),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: _isProcessing ? null : _fetchNgos,
-          ),
-        ],
-      ),
+      backgroundColor: AdminTheme.bgCream,
       body: Column(
         children: [
-          _buildFilterChips(),
+          AdminHeader(
+            title: 'NGO & Shelter Approvals',
+            onBack: () => Navigator.of(context).pop(),
+            onRefresh: _isProcessing ? null : _fetchNgos,
+          ),
+          AdminSearchBar(
+            controller: _searchController,
+            onChanged: (val) =>
+                setState(() => _searchQuery = val.trim().toLowerCase()),
+            onClear: () => setState(() => _searchQuery = ''),
+            hintText: 'Search NGO or registration number...',
+          ),
+          AdminFilterChips(
+            options: _filters,
+            selected: _selectedFilter,
+            onSelected: (f) => setState(() => _selectedFilter = f),
+          ),
+          const SizedBox(height: 4),
           Expanded(
             child: _isLoading
                 ? const Center(
                     child: CupertinoActivityIndicator(
                       radius: 16,
-                      color: Color(0xFF3E2723),
+                      color: AdminTheme.espressoDark,
                     ),
                   )
                 : _errorMessage != null
                     ? _buildErrorView()
-                    : _filteredNgos.isEmpty
+                    : filtered.isEmpty
                         ? _buildEmptyView()
                         : ListView.builder(
-                            padding: const EdgeInsets.all(12),
-                            itemCount: _filteredNgos.length,
-                            itemBuilder: (context, index) {
-                              return _buildNgoCard(_filteredNgos[index]);
-                            },
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                            itemCount: filtered.length,
+                            itemBuilder: (context, index) =>
+                                _buildNgoCard(filtered[index]),
                           ),
           ),
         ],
@@ -260,226 +296,287 @@ class _NgoAdminViewState extends State<NgoAdminView> {
     );
   }
 
-  Widget _buildFilterChips() {
-    final filters = ['All', 'Pending', 'Verified', 'Rejected'];
+  Widget _buildNgoCard(dynamic ngo) {
+    final shelterName =
+        (ngo['org_name'] ?? ngo['name'] ?? 'Unnamed Shelter').toString();
+    final regNumber = (ngo['registration_number'] ?? 'Not Provided').toString();
+    final repName = (ngo['name'] ?? 'N/A').toString();
+    final email = (ngo['email'] ?? 'N/A').toString();
+    final phone = (ngo['phone_number'] ?? 'N/A').toString();
+    final docUrl = ngo['verification_doc_url']?.toString();
+    final status = (ngo['verification_status'] ?? 'Pending').toString();
+    final statusLower = status.toLowerCase();
+    final int missedClaimsCount =
+        int.tryParse((ngo['missed_claims_count'] ?? 0).toString()) ?? 0;
 
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: Row(
-        children: filters.map((f) {
-          final isSelected = _selectedFilter == f;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilterChip(
-              label: Text(
-                f,
-                style: TextStyle(
-                  color: isSelected ? Colors.white : Colors.black87,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 12,
+    return AdminCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AdminTheme.bgCream,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AdminTheme.cardBorder, width: 1),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.apartment_rounded,
+                  color: AdminTheme.espressoDark,
+                  size: 20,
                 ),
               ),
-              selected: isSelected,
-              selectedColor: espresso,
-              backgroundColor: Colors.grey.shade200,
-              showCheckmark: false,
-              onSelected: (_) {
-                setState(() => _selectedFilter = f);
-              },
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      shelterName,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.bold,
+                        color: AdminTheme.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Reg: $regNumber',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AdminTheme.textMuted,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              AdminStatusBadge(label: status),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _buildMetaRow('Rep', repName),
+          const SizedBox(height: 4),
+          _buildMetaRow('Email', email),
+          const SizedBox(height: 4),
+          _buildMetaRow('Phone', phone),
+          if (missedClaimsCount > 0) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.orange.shade50,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.orange.shade300, width: 1),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.warning_amber_rounded,
+                    size: 15,
+                    color: Colors.deepOrange.shade800,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Unfulfilled Claims: $missedClaimsCount',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.deepOrange.shade800,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          );
-        }).toList(),
+          ],
+          const SizedBox(height: 12),
+          _buildDocThumbnail(
+            label: 'Registration Certificate',
+            imageUrl: docUrl,
+            shelterName: shelterName,
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (statusLower != 'rejected')
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade700,
+                        side: BorderSide(color: Colors.red.shade300),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _updateVerificationStatus(ngo, 'Rejected'),
+                      child: const Text(
+                        'Reject',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (statusLower != 'rejected' && statusLower != 'verified')
+                const SizedBox(width: 10),
+              if (statusLower != 'verified')
+                Expanded(
+                  child: SizedBox(
+                    height: 38,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AdminTheme.espressoDark,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onPressed: _isProcessing
+                          ? null
+                          : () => _updateVerificationStatus(ngo, 'Verified'),
+                      child: const Text(
+                        'Approve',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildNgoCard(dynamic ngo) {
-    final shelterName = ngo['org_name'] ?? ngo['name'] ?? 'Unnamed Shelter';
-    final regNumber = ngo['registration_number'] ?? 'Not Provided';
-    final repName = ngo['name'] ?? 'N/A';
-    final email = ngo['email'] ?? 'N/A';
-    final phone = ngo['phone_number'] ?? 'N/A';
-    final docUrl = ngo['verification_doc_url']?.toString();
-    final status = (ngo['verification_status'] ?? 'Pending').toString();
-    final statusLower = status.toLowerCase();
+  Widget _buildMetaRow(String label, String value) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '$label: ',
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AdminTheme.textMuted,
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 13,
+              color: AdminTheme.textMuted,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
 
-    Color statusBg = Colors.amber.shade100;
-    Color statusFg = Colors.amber.shade900;
-    if (statusLower == 'verified') {
-      statusBg = Colors.green.shade100;
-      statusFg = Colors.green.shade800;
-    } else if (statusLower == 'rejected') {
-      statusBg = Colors.red.shade100;
-      statusFg = Colors.red.shade800;
-    }
+  Widget _buildDocThumbnail({
+    required String label,
+    required String? imageUrl,
+    required String shelterName,
+  }) {
+    final hasUrl = imageUrl != null && imageUrl.trim().isNotEmpty;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Colors.orange.shade50,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.apartment_rounded, color: espresso, size: 26),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onTap: hasUrl
+              ? () => _showCertificateDialog(imageUrl, shelterName)
+              : null,
+          child: Container(
+            width: 72,
+            height: 56,
+            decoration: BoxDecoration(
+              color: AdminTheme.bgCream,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: AdminTheme.cardBorder, width: 1),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: hasUrl
+                ? Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Text(
-                        shelterName,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: espresso,
+                      AppNetworkImage(
+                        imageUrl: imageUrl,
+                        width: 72,
+                        height: 56,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) => _buildNoImageBox(),
+                      ),
+                      Positioned(
+                        right: 3,
+                        bottom: 3,
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: Colors.black45,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Icon(
+                            Icons.zoom_in,
+                            color: Colors.white,
+                            size: 12,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          const Icon(Icons.badge_outlined, size: 14, color: Colors.black54),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              'Reg: $regNumber',
-                              style: const TextStyle(fontSize: 12, color: Colors.black87),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
                     ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusBg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    status,
-                    style: TextStyle(
-                      color: statusFg,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const Divider(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Rep: $repName', style: const TextStyle(fontSize: 12, color: Colors.black87)),
-                      const SizedBox(height: 2),
-                      Text('Email: $email', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                      const SizedBox(height: 2),
-                      Text('Phone: $phone', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-                    ],
-                  ),
-                ),
-                if (docUrl != null && docUrl.isNotEmpty)
-                  GestureDetector(
-                    onTap: () => _showCertificateDialog(docUrl, shelterName),
-                    child: Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          AppNetworkImage(imageUrl: docUrl, fit: BoxFit.cover),
-                          Container(
-                            color: Colors.black26,
-                            alignment: Alignment.center,
-                            child: const Icon(Icons.zoom_in, color: Colors.white, size: 22),
-                          ),
-                        ],
-                      ),
-                    ),
                   )
-                else
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade200,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Text('No Doc', style: TextStyle(fontSize: 10, color: Colors.black54)),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                if (docUrl != null && docUrl.isNotEmpty) ...[
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: espresso,
-                      side: const BorderSide(color: espresso),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    icon: const Icon(Icons.visibility, size: 14),
-                    label: const Text('Certificate', style: TextStyle(fontSize: 12)),
-                    onPressed: () => _showCertificateDialog(docUrl, shelterName),
-                  ),
-                  const Spacer(),
-                ] else
-                  const Spacer(),
-                if (statusLower != 'rejected') ...[
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade800,
-                      side: BorderSide(color: Colors.red.shade300),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: _isProcessing
-                        ? null
-                        : () => _updateVerificationStatus(ngo, 'Rejected'),
-                    child: const Text('Reject', style: TextStyle(fontSize: 12)),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                if (statusLower != 'verified')
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.green.shade800,
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    onPressed: _isProcessing
-                        ? null
-                        : () => _updateVerificationStatus(ngo, 'Verified'),
-                    child: const Text('Approve', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                  ),
-              ],
-            ),
-          ],
+                : _buildNoImageBox(),
+          ),
         ),
-      ),
+        const SizedBox(height: 4),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 10.5,
+            color: AdminTheme.textMuted,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNoImageBox() {
+    return const Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.badge_outlined, size: 18, color: AdminTheme.textMuted),
+        SizedBox(height: 2),
+        Text(
+          'No Image',
+          style: TextStyle(
+            fontSize: 9.5,
+            color: AdminTheme.textMuted,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 
@@ -488,13 +585,17 @@ class _NgoAdminViewState extends State<NgoAdminView> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.domain_disabled, size: 48, color: Colors.grey.shade400),
+          Icon(
+            Icons.domain_disabled,
+            size: 48,
+            color: AdminTheme.textMuted.withValues(alpha: 0.45),
+          ),
           const SizedBox(height: 12),
           Text(
             _selectedFilter == 'All'
                 ? 'No registered animal shelters or NGOs yet.'
                 : 'No $_selectedFilter animal shelters found.',
-            style: const TextStyle(color: Colors.black54, fontSize: 14),
+            style: const TextStyle(color: AdminTheme.textMuted, fontSize: 14),
           ),
         ],
       ),
@@ -513,11 +614,16 @@ class _NgoAdminViewState extends State<NgoAdminView> {
             Text(
               _errorMessage ?? 'An error occurred',
               textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.black87),
+              style: const TextStyle(color: AdminTheme.textPrimary),
             ),
             const SizedBox(height: 16),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: espresso),
+              style: FilledButton.styleFrom(
+                backgroundColor: AdminTheme.espressoDark,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
               onPressed: _fetchNgos,
               child: const Text('Retry'),
             ),

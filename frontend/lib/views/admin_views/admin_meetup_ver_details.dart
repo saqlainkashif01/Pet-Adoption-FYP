@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:petadoption/helpers/constants.dart';
+import 'package:petadoption/custom_widgets/admin_ui.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/response_models/meetup_verification.dart';
@@ -248,83 +248,27 @@ class _MeetupVerificationDetailPageState
   }
 
   Widget _buildHeader() {
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          decoration: BoxDecoration(
-            gradient: appBarGradient,
-            borderRadius: const BorderRadius.only(
-              bottomLeft: Radius.circular(30),
-              bottomRight: Radius.circular(30),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.2),
-                offset: const Offset(0, 3),
-                blurRadius: 8,
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => navigationService.pop(),
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      child: const Icon(
-                        Icons.arrow_back_ios_new_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      'Meetup verification Details',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                  ),
-                  // Placeholder to balance the Row so text stays centered
-                  const SizedBox(width: 48),
-                ],
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        ),
-      ],
+    return AdminHeader(
+      title: 'Meetup Verification Details',
+      onBack: () => navigationService.pop(),
     );
   }
 
   Widget _sectionCard(String title, List<Widget> children) {
-    return Card(
-      elevation: 4,
-      shadowColor: Colors.black26,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      margin: const EdgeInsets.symmetric(vertical: 12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title,
-                style: TextStyle(
-                    color: darkBrown,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold)),
-            const Divider(color: Colors.black26, height: 20, thickness: 1),
-            ...children,
-          ],
-        ),
+    return AdminCard(
+      margin: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title,
+              style: const TextStyle(
+                  color: AdminTheme.textPrimary,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold)),
+          const Divider(color: AdminTheme.cardBorder, height: 20, thickness: 1),
+          ...children,
+        ],
       ),
     );
   }
@@ -351,6 +295,7 @@ class _MeetupVerificationDetailPageState
     final amount = meetup.paymentInfo?.amount ?? meetup.paymentAmount ?? 0;
 
     return Scaffold(
+      backgroundColor: AdminTheme.bgCream,
       body: Column(
         children: [
           _buildHeader(),
@@ -507,24 +452,26 @@ class _MeetupVerificationDetailPageState
     return Padding(
       padding: const EdgeInsets.all(8.0),
       child: Center(
-        child: ElevatedButton.icon(
-          onPressed: () {
-            _ver.updateMeetupVerification(widget.meetupVerification);
-          },
-          icon: const Icon(Icons.pets, size: 24),
-          label: const Text(
-            'Update Item',
-            style: TextStyle(fontSize: 18),
-          ),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color.fromARGB(255, 53, 30, 14),
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          height: 38,
+          child: ElevatedButton.icon(
+            onPressed: () {
+              _ver.updateMeetupVerification(widget.meetupVerification);
+            },
+            icon: const Icon(Icons.pets, size: 18),
+            label: const Text(
+              'Update Item',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
             ),
-            elevation: 6,
-            shadowColor: Colors.brown.shade200,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AdminTheme.espressoDark,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              elevation: 0,
+            ),
           ),
         ),
       ),

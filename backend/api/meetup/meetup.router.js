@@ -8,7 +8,8 @@ router.use(checkToken);
 const meetupSelect = `SELECT m.*, m.location AS location_name, m.location AS address, donor.name AS donor_name, adopter.name AS adopter_name,
   donor.email AS donor_email, adopter.email AS adopter_email, p.name AS pet_name,
   p.status AS pet_status, p.is_adopted AS pet_is_adopted,
-  COALESCE(m.payment_status, mv.payment_status, 'Pending') AS payment_status,
+  p.is_free AS pet_is_free, p.adoption_fee_pkr AS pet_adoption_fee_pkr,
+  CASE WHEN (p.is_free = 1 OR p.adoption_fee_pkr = 0) AND COALESCE(m.payment_status, mv.payment_status, 'Pending') IN ('Pending', 'Not Paid', '') THEN 'waived' ELSE COALESCE(m.payment_status, mv.payment_status, 'Pending') END AS payment_status,
   COALESCE(m.payment_amount, mv.payment_amount, 0) AS payment_amount,
   COALESCE(mv.adopter_verification_status, m.add_verification, 'Pending') AS adopter_verification_status,
   mv.payment_id, mv.application_id, mv.verification_id,
@@ -35,12 +36,32 @@ router.post('/',async (req,res) => {
     return failure(res, 400, 'Cannot request a meetup on your own pet listing');
   }
   const adopter = isAdmin(req) ? body.adopter_id : (isPetOwner && body.adopter_id != null ? body.adopter_id : req.user.id);
-  if (!isAdmin(req) && ['donor', 'ngo'].includes(String(req.user.role).toLowerCase()) && !isPetOwner && body.adopter_id != null) return failure(res,403,'Choose your own listing');
+  if (!isAdmin(req) && ['donor'].includes(String(req.user.role).toLowerCase()) && !isPetOwner && body.adopter_id != null && String(body.adopter_id) !== String(req.user.id)) return failure(res,403,'Choose your own listing');
   if (body.donor_id != null && String(body.donor_id) !== String(donor)) return failure(res,400,'Donor must own the pet');
   if (!isPetOwner && body.adopter_id != null && String(body.adopter_id) !== String(req.user.id)) return failure(res,403,'You cannot request a meetup for another adopter');
   if (!isAdmin(req) && (pet.is_approved !== 'Approved' || !pet.is_live)) return failure(res,400,'This pet is not available for meetups');
-  const [adopters] = await db.query("SELECT user_id FROM users WHERE user_id=? AND LOWER(role) IN ('adopter','donor','ngo')",[adopter]);
+  const [adopters] = await db.query(
+    `SELECT u.user_id, u.role, u.verification_status, uv.verification_status AS kyc_status,
+            u.trust_status, u.is_adoption_restricted
+     FROM users u
+     LEFT JOIN user_verifications uv ON uv.user_id = u.user_id
+     WHERE u.user_id=? AND LOWER(u.role) IN ('adopter','donor','ngo')`,
+    [adopter]
+  );
   if (!adopters.length || String(adopter) === String(donor)) return failure(res,400,'Choose a valid adopter');
+  if (!isAdmin(req)) {
+    const { attachAdopterTrustSummaries } = require('../common/adopter_trust');
+    const [adopterSummary] = await attachAdopterTrustSummaries(db, [adopters[0]], 'user_id');
+    if (adopterSummary.trust_tier === 'restricted_30d' || adopterSummary.trust_tier === 'less_trusted_7d') {
+      return failure(
+        res,
+        403,
+        adopterSummary.trust_tier === 'restricted_30d'
+          ? 'Adoption requests are restricted due to a post-adoption check-in overdue by 30+ days.'
+          : 'Adoption requests are restricted because this account is marked Less Trusted due to a post-adoption check-in overdue by 7+ days.'
+      );
+    }
+  }
   if (!await require('../preference/require-completed')(res, adopter)) return;
   if (pet.status !== 'available' || String(pet.status).toLowerCase() === 'adopted' || pet.is_adopted) {
     return failure(res, 409, 'This pet is already adopted and no longer available');
@@ -77,7 +98,11 @@ router.post('/',async (req,res) => {
     if(!isAdmin(req)&&String(owner)!==String(req.user.id)&&Boolean(body[key]))return failure(res,403,'You can only confirm your own acceptance');
     accepted[key]=(isAdmin(req)||String(owner)===String(req.user.id))&&Boolean(body[key]);
   }
-  const [result] = await db.query('INSERT INTO MeetupRequest (pet_id,donor_id,adopter_id,location,time,latitude,longitude,add_verification,is_accepted_by_donor,is_accepted_by_adopter) VALUES (?,?,?,?,?,?,?,?,?,?)',[body.pet_id,donor,adopter,body.location.trim(),new Date(body.time),latitude,longitude,verification,accepted.is_accepted_by_donor,accepted.is_accepted_by_adopter]);
+  const isFreePet = Number(pet.is_free) === 1 || pet.is_free === true || Number(pet.adoption_fee_pkr) === 0;
+  const [result] = await db.query(
+    'INSERT INTO MeetupRequest (pet_id,donor_id,adopter_id,location,time,latitude,longitude,add_verification,is_accepted_by_donor,is_accepted_by_adopter,payment_status,payment_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    [body.pet_id,donor,adopter,body.location.trim(),new Date(body.time),latitude,longitude,verification,accepted.is_accepted_by_donor,accepted.is_accepted_by_adopter,isFreePet ? 'waived' : 'Pending',0]
+  );
 
   // Dispatch cross-role notifications
   try {
@@ -349,12 +374,28 @@ router.post(['/:meetup_id/complete', '/complete/:meetup_id', '/complete'], async
     );
   }
 
-  await db.query("UPDATE MeetupRequest SET status = 'completed' WHERE meetup_id = ?", [meetupId]);
+  if (evalResult.isFreePet) {
+    await db.query("UPDATE MeetupRequest SET status = 'completed', payment_status = 'waived', payment_amount = 0 WHERE meetup_id = ?", [meetupId]);
+    try {
+      await db.query(
+        "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+        [meetupId]
+      );
+    } catch (_) {}
+  } else {
+    await db.query("UPDATE MeetupRequest SET status = 'completed' WHERE meetup_id = ?", [meetupId]);
+  }
   if (meetup.pet_id) {
     await db.query(
-      "UPDATE pets SET status = 'Adopted', is_adopted = 1 WHERE pet_id = ?",
-      [meetup.pet_id]
+      "UPDATE pets SET status = 'Adopted', is_adopted = 1, adopted_by = ? WHERE pet_id = ?",
+      [meetup.adopter_id, meetup.pet_id]
     );
+    try {
+      await db.query(
+        "UPDATE adoption_applications SET status = 'Completed' WHERE pet_id = ? AND adopter_id = ?",
+        [meetup.pet_id, meetup.adopter_id]
+      );
+    } catch (_) {}
     try {
       const { scheduleAdoptionCheckups } = require('../../routes/welfareRoutes');
       await scheduleAdoptionCheckups(meetupId, meetup.pet_id, meetup.adopter_id);

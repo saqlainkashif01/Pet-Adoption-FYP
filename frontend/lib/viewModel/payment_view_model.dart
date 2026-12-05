@@ -62,6 +62,11 @@ class PaymentViewModel extends BaseViewModel {
   // ─────────────────────────  PRIVATE
   Future<void> _payInternal(int amount) async {
     if (busy) return;
+    if (meetup?.isFreeAdoption == true) {
+      await _dialogService.showSuccess(
+          text: 'Free Adoption • No Payment Required');
+      return;
+    }
     await setBusy(true);
     try {
       loading(true);
@@ -102,6 +107,26 @@ class PaymentViewModel extends BaseViewModel {
             message: 'Could Not Start Payment try Again Later'));
         loading(false);
         return;
+      }
+
+      final rawIntentData = intentRes.data;
+      if (rawIntentData is Map) {
+        final isWaived = rawIntentData['waived'] == true ||
+            rawIntentData['is_free'] == true ||
+            rawIntentData['payment_status']?.toString().toLowerCase() ==
+                'waived';
+        if (isWaived) {
+          meetup?.paymentStatus = 'waived';
+          meetup?.paymentAmount = 0;
+          meetup?.petIsFree = true;
+          _meetupModel.isLock();
+          _meetupModel.notifyListeners();
+          notifyListeners();
+          loading(false);
+          await _dialogService.showSuccess(
+              text: 'Free Adoption • No Payment Required');
+          return;
+        }
       }
 
       final clientSecret =

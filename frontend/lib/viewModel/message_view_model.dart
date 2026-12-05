@@ -14,7 +14,9 @@ import '../models/hive_models/user.dart';
 import '../models/message.dart';
 import '../models/request_models/delete_user.dart';
 import '../models/request_models/receiver_model.dart';
+import '../models/request_models/single_pet.dart';
 import '../models/response_models/meetup.dart';
+import '../models/response_models/pet_response.dart';
 import '../services/dialog_service.dart';
 import '../services/navigation_service.dart';
 import '../views/modals/meetup_modal.dart';
@@ -42,17 +44,28 @@ class MessageViewModel extends BaseViewModel {
   bool _readingInbox = false;
   int _inboxRequestEpoch = 0;
   String? activePetId;
+  PetResponse? activePet;
 
   MessageViewModel() {
     _globalService.activeRoleNotifier.addListener(_onActiveRoleChanged);
   }
 
+  bool get isNgo =>
+      _globalService.isNgoUser ||
+      _globalService.activeRole.toLowerCase() == 'ngo' ||
+      (_globalService.getuser()?.role ?? '').toLowerCase() == 'ngo';
+
   bool get isDonorMode => _globalService.activeRole.toLowerCase() == 'donor';
-  String get activeModeParam => isDonorMode ? 'donor' : 'adopter';
-  String get inboxTitle => isDonorMode ? 'Donor Inbox' : 'Adopter Inbox';
-  String get emptyInboxMessage => isDonorMode
-      ? 'No adoption inquiries on your listed pets yet'
-      : 'No messages with donors yet';
+  String get activeModeParam =>
+      isNgo ? 'ngo' : (isDonorMode ? 'donor' : 'adopter');
+  String get inboxTitle => isNgo
+      ? 'Shelter Inbox'
+      : (isDonorMode ? 'Donor Inbox' : 'Adopter Inbox');
+  String get emptyInboxMessage => isNgo
+      ? 'No messages yet.'
+      : (isDonorMode
+          ? 'No adoption inquiries on your listed pets yet'
+          : 'No messages with donors yet');
 
   int get unreadCount =>
       (messagesinfo ?? []).fold<int>(0, (sum, item) => sum + item.unreadCount);
@@ -77,6 +90,7 @@ class MessageViewModel extends BaseViewModel {
     currentInfo = null;
     receiverId = null;
     activePetId = null;
+    activePet = null;
     selectedMessage = null;
     inboxError = null;
     intailized = false;
@@ -85,6 +99,9 @@ class MessageViewModel extends BaseViewModel {
 
   bool _belongsToActiveMode(
       MessageInfo thread, String currentUserId, String mode) {
+    if (isNgo || mode == 'ngo') {
+      return true;
+    }
     final donorId = thread.donorId?.trim() ?? '';
     final adopterId = thread.adopterId?.trim() ?? '';
     final threadRole = thread.role?.trim().toLowerCase() ?? '';
@@ -379,6 +396,7 @@ class MessageViewModel extends BaseViewModel {
       loading(true);
       receiverId = messageInfo.userId;
       activePetId = messageInfo.petId;
+      activePet = null;
       user = _globalService.getuser();
       if (user == null) return;
       senderId = user!.userId;
@@ -388,6 +406,10 @@ class MessageViewModel extends BaseViewModel {
         return;
       }
       currentInfo = messageInfo;
+      if (activePetId != null && activePetId!.trim().isNotEmpty) {
+        await fetchActivePet();
+        await fetchActiveAdoptionApplication();
+      }
       await getReceiverInfo(receiverId!);
       if (reciverInfo == null) {
         _dialogService.showBeautifulToast(
@@ -408,6 +430,176 @@ class MessageViewModel extends BaseViewModel {
       debugPrint("Error ${e.toString()} Stack ${s.toString()}");
     } finally {
       loading(false);
+    }
+  }
+
+  /// Deep-links directly to a specific chat conversation thread from notification metadata.
+  /// Falls back to the Messages inbox list only if no matching thread can be opened.
+  Future<bool> openChatThread({
+    String? conversationId,
+    String? chatId,
+    String? referenceId,
+    String? senderId,
+    String? petId,
+    String? senderName,
+    Map<String, dynamic>? metadata,
+  }) async {
+    try {
+      // 1. Extract parameters from metadata if provided
+      if (metadata != null) {
+        conversationId ??= (metadata['conversation_id'] ??
+                metadata['conversationId'] ??
+                metadata['chat_id'] ??
+                metadata['chatId'])
+            ?.toString();
+        senderId ??= (metadata['sender_id'] ??
+                metadata['senderId'] ??
+                metadata['user_id'] ??
+                metadata['userId'])
+            ?.toString();
+        petId ??= (metadata['pet_id'] ?? metadata['petId'])?.toString();
+        senderName ??= (metadata['sender_name'] ??
+                metadata['senderName'] ??
+                metadata['name'])
+            ?.toString();
+      }
+
+      // If conversationId is of form "user1_user2_pet" or "user_pet", parse components
+      if (conversationId != null && conversationId.isNotEmpty) {
+        final parts = conversationId.split('_');
+        if (parts.length >= 2) {
+          final currentUser = _globalService.getuser();
+          final currentUid = currentUser?.userId;
+          if (parts[0] == currentUid) {
+            senderId ??= parts[1];
+          } else {
+            senderId ??= parts[0];
+          }
+          if (parts.length >= 3 && (petId == null || petId.isEmpty)) {
+            petId = parts.sublist(2).join('_');
+          } else if (parts.length == 2 &&
+              int.tryParse(parts[1]) != null &&
+              senderId == parts[0]) {
+            petId ??= parts[1];
+          }
+        }
+      }
+
+      // If referenceId is provided, fallback to petId
+      if (referenceId != null && referenceId.isNotEmpty) {
+        if (petId == null || petId.isEmpty) {
+          petId = referenceId;
+        }
+      }
+
+      // 2. Fetch conversations if not loaded yet
+      if (messagesinfo == null || messagesinfo!.isEmpty) {
+        await getMessagesInfo(forceReload: true);
+      }
+
+      MessageInfo? matched;
+
+      // Match strategy A: match by senderId + petId
+      if (senderId != null &&
+          senderId.isNotEmpty &&
+          petId != null &&
+          petId.isNotEmpty) {
+        matched = (messagesinfo ?? []).cast<MessageInfo?>().firstWhere(
+          (t) =>
+              t?.userId == senderId &&
+              (t?.petId == petId ||
+                  t?.petId == null ||
+                  t?.petId!.isEmpty == true),
+          orElse: () => null,
+        );
+      }
+
+      // Match strategy B: match by senderId alone
+      if (matched == null && senderId != null && senderId.isNotEmpty) {
+        matched = (messagesinfo ?? []).cast<MessageInfo?>().firstWhere(
+          (t) => t?.userId == senderId,
+          orElse: () => null,
+        );
+      }
+
+      // Match strategy C: match by conversationId in thread
+      if (matched == null &&
+          conversationId != null &&
+          conversationId.isNotEmpty) {
+        matched = (messagesinfo ?? []).cast<MessageInfo?>().firstWhere(
+          (t) {
+            if (t == null) return false;
+            final key1 = '${t.userId}_${t.petId ?? ""}';
+            final key2 = '${t.userId}_${t.petId ?? "direct"}';
+            return conversationId == key1 ||
+                conversationId == key2 ||
+                conversationId == t.userId;
+          },
+          orElse: () => null,
+        );
+      }
+
+      // Match strategy D: match by senderName (e.g. from title "New Message from Alice")
+      if (matched == null &&
+          senderName != null &&
+          senderName.trim().isNotEmpty) {
+        final cleanName = senderName.trim().toLowerCase();
+        matched = (messagesinfo ?? []).cast<MessageInfo?>().firstWhere(
+          (t) {
+            if (t == null) return false;
+            final n = (t.name ?? '').toLowerCase();
+            final e = (t.email ?? '').toLowerCase();
+            return n == cleanName ||
+                n.contains(cleanName) ||
+                cleanName.contains(n) ||
+                e.contains(cleanName);
+          },
+          orElse: () => null,
+        );
+      }
+
+      // Match strategy E: match by petId if referenceId or petId matched
+      if (matched == null && petId != null && petId.isNotEmpty) {
+        matched = (messagesinfo ?? []).cast<MessageInfo?>().firstWhere(
+          (t) => t?.petId == petId,
+          orElse: () => null,
+        );
+      }
+
+      // If matched, navigate directly to Chat / Conversation Detail screen
+      if (matched != null) {
+        await gotoMessagePage(matched);
+        return true;
+      }
+
+      // If no thread was found in inbox, but we have a valid senderId, construct a target MessageInfo
+      if (senderId != null &&
+          senderId.isNotEmpty &&
+          senderId != _globalService.getuser()?.userId) {
+        final syntheticInfo = MessageInfo(
+          userId: senderId,
+          petId: petId,
+          name: senderName,
+        );
+        await gotoMessagePage(syntheticInfo);
+        return true;
+      }
+
+      // Fallback: navigate to Messages list
+      await _navigationService.pushNamed(
+        Routes.message_info,
+        data: null,
+        args: TransitionType.slideRight,
+      );
+      return false;
+    } catch (e, s) {
+      debugPrint('Error opening chat thread from notification: $e\n$s');
+      await _navigationService.pushNamed(
+        Routes.message_info,
+        data: null,
+        args: TransitionType.slideRight,
+      );
+      return false;
     }
   }
 
@@ -620,6 +812,22 @@ class MessageViewModel extends BaseViewModel {
   List<String> listItems = [];
   Map<String, dynamic>? activeAdoptionApplication;
 
+  Future<void> fetchActivePet() async {
+    if (activePetId == null || activePetId!.trim().isEmpty) {
+      activePet = null;
+      return;
+    }
+    try {
+      final res = await _apiService.getPetById(SinglePet(petId: activePetId!));
+      if (res.errorCode == 'PA0004' && res.data != null) {
+        activePet = res.dataAs(PetResponse.fromJson);
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint("Error fetching active pet: $e");
+    }
+  }
+
   Future<void> fetchActiveAdoptionApplication() async {
     if (activePetId == null || activePetId!.isEmpty) {
       activeAdoptionApplication = null;
@@ -647,6 +855,14 @@ class MessageViewModel extends BaseViewModel {
         addmeetupModal();
         break;
       case "apply for adoption":
+        final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
+            (activePet?.isAdopted == true) ||
+            (activePet?.isAdoptedClean == true);
+        if (isPetAdopted) {
+          _dialogService.showBeautifulToast(
+              'This pet has already been adopted and is no longer accepting applications.');
+          return;
+        }
         if (context != null) applyForAdoptionModal(context);
         break;
       case "review application":
@@ -665,6 +881,14 @@ class MessageViewModel extends BaseViewModel {
   Future<void> applyForAdoptionModal(BuildContext context) async {
     if (activePetId == null) {
       _dialogService.showBeautifulToast('No pet associated with this conversation.');
+      return;
+    }
+    final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
+        (activePet?.isAdopted == true) ||
+        (activePet?.isAdoptedClean == true);
+    if (isPetAdopted) {
+      _dialogService.showBeautifulToast(
+          'This pet has already been adopted and is no longer accepting applications.');
       return;
     }
     final applied = await showModalBottomSheet<bool>(
@@ -881,6 +1105,9 @@ class MessageViewModel extends BaseViewModel {
 
       // Fetch active application if pet is present
       if (activePetId != null && activePetId!.isNotEmpty) {
+        if (activePet == null) {
+          await fetchActivePet();
+        }
         await fetchActiveAdoptionApplication();
       }
 
@@ -901,10 +1128,18 @@ class MessageViewModel extends BaseViewModel {
       } else {
         await addAdopterActions();
 
+        final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
+            (activePet?.isAdopted == true) ||
+            (activePet?.isAdoptedClean == true);
+
         if (activePetId != null && activePetId!.isNotEmpty) {
-          if (activeAdoptionApplication == null) {
-            listItems.add("Apply for Adoption");
-          } else {
+          if (!isPetAdopted) {
+            if (activeAdoptionApplication == null) {
+              listItems.add("Apply for Adoption");
+            } else {
+              listItems.add("View Application");
+            }
+          } else if (activeAdoptionApplication != null) {
             listItems.add("View Application");
           }
         }
@@ -956,6 +1191,126 @@ class MessageViewModel extends BaseViewModel {
       }
     } catch (e) {
       loading(false);
+    }
+  }
+
+  static String _threadPetKey(String? petId, String? petName) {
+    if (petId != null && petId.trim().isNotEmpty) {
+      return 'id:${petId.trim()}';
+    }
+    if (petName != null && petName.trim().isNotEmpty) {
+      return 'name:${petName.trim().toLowerCase()}';
+    }
+    return 'direct';
+  }
+
+  Future<bool> deleteConversation({
+    required String otherUserId,
+    String? petId,
+    String? petName,
+  }) async {
+    final targetUserId = otherUserId.trim();
+    if (targetUserId.isEmpty) return false;
+    try {
+      final res = await _apiService.deleteConversation(
+        targetUserId,
+        petId: petId,
+        petName: petName,
+      );
+      if (res.errorCode == "PA0004") {
+        final targetPetKey = _threadPetKey(petId, petName);
+        bool matches(MessageInfo t) =>
+            t.userId.trim() == targetUserId &&
+            _threadPetKey(t.petId, t.petName) == targetPetKey;
+
+        messagesinfo?.removeWhere(matches);
+        filteredMessage?.removeWhere(matches);
+
+        if (receiverId?.trim() == targetUserId &&
+            _threadPetKey(activePetId, currentInfo?.petName) == targetPetKey) {
+          disposeSocket();
+          messages = [];
+          currentInfo = null;
+          receiverId = null;
+          activePetId = null;
+          activePet = null;
+          selectedMessage = null;
+        }
+        notifyListeners();
+        return true;
+      }
+      _dialogService.showBeautifulToast(
+          'Could not delete this chat. Please try again.');
+      return false;
+    } catch (e, s) {
+      _globalService.logError(
+          "Error Occured While Deleting Conversation", e.toString(), s);
+      _dialogService.showBeautifulToast(
+          'Could not delete this chat. Please try again.');
+      return false;
+    }
+  }
+
+  Future<bool> initiateAndOpenChat({
+    required String petId,
+    String? adopterId,
+    String? adopterName,
+    String? adopterEmail,
+    String? petName,
+    String? petImage,
+  }) async {
+    final cleanPetId = petId.trim();
+    if (cleanPetId.isEmpty) {
+      _dialogService.showBeautifulToast('Pet information is missing.');
+      return false;
+    }
+    try {
+      final res = await _apiService.initiateChat(
+        cleanPetId,
+        adopterId: adopterId,
+        otherUserId: adopterId,
+      );
+      if (res.errorCode == 'PA0004' && res.data is Map) {
+        final data = Map<String, dynamic>.from(res.data as Map);
+        final currentUserId = _globalService.getuser()?.userId ?? '';
+        final donorId = data['donor_id']?.toString() ?? '';
+        final resolvedAdopterId = data['adopter_id']?.toString() ?? adopterId ?? '';
+        final targetUserId = (data['other_user_id']?.toString().isNotEmpty == true)
+            ? data['other_user_id'].toString()
+            : (donorId == currentUserId ? resolvedAdopterId : donorId);
+
+        if (targetUserId.isEmpty) {
+          _dialogService.showBeautifulToast(
+              'Could not identify the recipient for this chat.');
+          return false;
+        }
+
+        final info = MessageInfo(
+          userId: targetUserId,
+          name: data['other_name']?.toString() ?? adopterName ?? 'User',
+          email: data['other_email']?.toString() ?? adopterEmail ?? adopterName,
+          profileImage: data['other_profile_image']?.toString(),
+          petId: data['pet_id']?.toString() ?? cleanPetId,
+          petName: data['pet_name']?.toString() ?? petName,
+          petImage: data['pet_image']?.toString() ?? petImage,
+          donorId: donorId.isNotEmpty ? donorId : null,
+          adopterId: resolvedAdopterId.isNotEmpty ? resolvedAdopterId : null,
+        );
+        await gotoMessagePage(info);
+        return true;
+      }
+
+      String msg = 'Could not open chat with adopter.';
+      if (res.data is Map && res.data['message'] != null) {
+        msg = res.data['message'].toString();
+      }
+      _dialogService.showBeautifulToast(msg);
+      return false;
+    } catch (e, s) {
+      _globalService.logError(
+          'Error Occured While Initiating Chat', e.toString(), s);
+      _dialogService.showBeautifulToast('Could not open chat. Please try again.');
+      return false;
     }
   }
 }

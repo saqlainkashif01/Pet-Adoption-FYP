@@ -35,7 +35,17 @@ const select = `SELECT p.*, p.type_id AS animal_id,
   COALESCE(NULLIF(p.location_label,''),NULLIF(d.location,''),'') AS location,
   u.role AS owner_role,
   COALESCE(u.org_name, u.organization_name) AS shelter_org_name,
-  u.verification_status AS owner_verification_status
+  u.verification_status AS owner_verification_status,
+  COALESCE(
+    p.adopted_by,
+    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1),
+    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+  ) AS adopted_by,
+  COALESCE(
+    p.adopted_by,
+    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1),
+    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+  ) AS adopter_id
   FROM pets p LEFT JOIN animaltypes a ON a.type_id=p.type_id
   LEFT JOIN breeds b ON b.breed_id=p.breed_id
   LEFT JOIN users u ON u.user_id=COALESCE(p.user_id, p.donor_id)
@@ -68,6 +78,16 @@ function present(req, row) {
   const verificationStatus = String(row.owner_verification_status || row.verification_status || '').trim().toLowerCase();
   const shelterVerified = isShelterListing && ['verified', 'approved'].includes(verificationStatus);
 
+  const adoptionFeePkr = Number.isFinite(Number(row.adoption_fee_pkr))
+    ? Math.max(0, Math.trunc(Number(row.adoption_fee_pkr)))
+    : 0;
+  const isFree = row.is_free == null
+    ? adoptionFeePkr === 0
+    : Boolean(Number(row.is_free) !== 0 && row.is_free !== false && String(row.is_free).toLowerCase() !== 'false');
+  const feeReason = !isFree && row.fee_reason != null && String(row.fee_reason).trim() !== ''
+    ? String(row.fee_reason).trim()
+    : null;
+
   return {
     ...row,
     latitude: lat,
@@ -81,6 +101,11 @@ function present(req, row) {
     is_shelter_listing: isShelterListing,
     shelter_name: shelterName,
     shelter_verified: shelterVerified,
+    is_free: isFree,
+    adoption_fee_pkr: isFree ? 0 : adoptionFeePkr,
+    fee_reason: feeReason,
+    adopted_by: row.adopted_by != null ? String(row.adopted_by) : null,
+    adopter_id: row.adopter_id != null ? String(row.adopter_id) : (row.adopted_by != null ? String(row.adopted_by) : null),
   };
 }
 

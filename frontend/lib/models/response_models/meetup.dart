@@ -32,6 +32,8 @@ class Meetup {
   String? status;
   String? petStatus;
   bool? petIsAdopted;
+  bool? petIsFree;
+  int? petAdoptionFeePkr;
   MeetupVerification? verificationmeetup;
   UserVerification? userVerification;
 
@@ -44,6 +46,14 @@ class Meetup {
       (status ?? '').toLowerCase() == 'completed' ||
       (petStatus ?? '').toLowerCase() == 'adopted' ||
       petIsAdopted == true;
+  bool get isFreeAdoption {
+    if (petIsFree != null || petAdoptionFeePkr != null) {
+      return petIsFree == true || (petAdoptionFeePkr ?? 0) <= 0;
+    }
+    final pStatus =
+        (verificationmeetup?.paymentStatus ?? paymentStatus ?? '').toLowerCase();
+    return pStatus == 'waived';
+  }
 
   Meetup({
     this.userId,
@@ -73,6 +83,8 @@ class Meetup {
     this.status,
     this.petStatus,
     this.petIsAdopted,
+    this.petIsFree,
+    this.petAdoptionFeePkr,
   });
 
   factory Meetup.fromJson(Map<String, dynamic> json) {
@@ -118,6 +130,14 @@ class Meetup {
           json['pet_is_adopted'] == 1 ||
           json['pet_is_adopted']?.toString() == '1' ||
           json['pet_is_adopted']?.toString().toLowerCase() == 'true',
+      petIsFree: json['pet_is_free'] == null
+          ? null
+          : (json['pet_is_free'] == true ||
+              json['pet_is_free'] == 1 ||
+              json['pet_is_free']?.toString() == '1' ||
+              json['pet_is_free']?.toString().toLowerCase() == 'true'),
+      petAdoptionFeePkr:
+          num.tryParse(json['pet_adoption_fee_pkr']?.toString() ?? '')?.toInt(),
     );
 
     if (json['payment_status'] != null ||

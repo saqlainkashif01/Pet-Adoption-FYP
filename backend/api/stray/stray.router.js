@@ -22,7 +22,23 @@ router.get('/:id', controller.getReportById);
 
 // Custody claiming & rescue verification
 router.patch('/:id/claim', controller.claimReport);
+router.post('/:id/claim', controller.claimReport);
+router.put('/:id/claim', controller.claimReport);
+
+router.post('/:id/cancel-claim', controller.cancelClaim);
+router.patch('/:id/cancel-claim', controller.cancelClaim);
+router.put('/:id/cancel-claim', controller.cancelClaim);
+router.delete('/:id/cancel-claim', controller.cancelClaim);
+
+router.post('/:id/release-claim', controller.cancelClaim);
+router.patch('/:id/release-claim', controller.cancelClaim);
+router.put('/:id/release-claim', controller.cancelClaim);
+
+router.post('/:id/reopen', controller.reopenReport);
+
 router.patch('/:id/rescue', maybeUploadImage, controller.markRescued);
+router.post('/:id/rescue', maybeUploadImage, controller.markRescued);
+router.put('/:id/rescue', maybeUploadImage, controller.markRescued);
 
 // Conversion to standard pet adoption listing
 router.post('/:id/convert-to-adoption', controller.convertToAdoption);

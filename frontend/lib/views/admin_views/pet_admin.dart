@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/admin_ui.dart';
 import 'package:petadoption/helpers/colors.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
@@ -26,139 +27,80 @@ class PetAdmin extends StatelessWidget {
 
     // We'll override the dark mode check, you can toggle it if you want
     // For now, assume always using your brown theme
+    final selectedApprovalChip = switch (viewModel.approvalFilter?.toLowerCase()) {
+      'pending' => 'Pending',
+      'approved' => 'Approved',
+      'rejected' => 'Rejected',
+      _ => 'All',
+    };
+
     return StatefulWrapper(
         onInit: () => viewModel.getPets(),
         onDispose: () {},
         child: Scaffold(
           key: scaffoldKey,
-          backgroundColor: lightBrown, // Light brown background
-          body: SafeArea(
-            child: Column(
-              children: [
-                // App Bar Section
-                _buildAppBar(context, viewModel),
-
-                // Search Section
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                  child: _buildSearchField(context, viewModel),
-                ),
-
-                // Pet List Section
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: viewModel.filteredPets == null
-                        ? _buildLoadingShimmer()
-                        : viewModel.filteredPets!.isEmpty
-                            ? _buildEmptyState()
-                            : _buildPetList(viewModel, context),
+          backgroundColor: AdminTheme.bgCream,
+          body: Column(
+            children: [
+              AdminHeader(
+                title: 'Pet Management',
+                onBack: () => viewModel.gotoPrevious(),
+                onRefresh: () => viewModel.getPets(),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: AdminSearchBar(
+                      controller: searchController,
+                      onChanged: viewModel.filterPets,
+                      onClear: viewModel.resetFilters,
+                      hintText: 'Search pets...',
+                    ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16, top: 4),
+                    child: Material(
+                      color: AdminTheme.espressoDark,
+                      borderRadius: BorderRadius.circular(24),
+                      child: InkWell(
+                        onTap: () => _showFilterOptions(context, viewModel),
+                        borderRadius: BorderRadius.circular(24),
+                        child: const SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Icon(
+                            Icons.filter_list,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              AdminFilterChips(
+                options: const ['All', 'Pending', 'Approved', 'Rejected'],
+                selected: selectedApprovalChip,
+                onSelected: (val) => viewModel.setApprovalFilter(
+                  val == 'All' ? null : val.toLowerCase(),
                 ),
-              ],
-            ),
+              ),
+
+              // Pet List Section
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 300),
+                  child: viewModel.filteredPets == null
+                      ? _buildLoadingShimmer()
+                      : viewModel.filteredPets!.isEmpty
+                          ? _buildEmptyState()
+                          : _buildPetList(viewModel, context),
+                ),
+              ),
+            ],
           ),
         ));
-  }
-
-  Widget _buildAppBar(BuildContext context, PetAdminViewModel viewModel) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-      child: Row(
-        children: [
-          // Back Button
-          InkWell(
-            onTap: () => viewModel.gotoPrevious(),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: darkBrown, // dark brown background
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: darkBrown.withValues(alpha: 0.7),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Icon(Icons.arrow_back,
-                  color: whiteColor), // white icon on dark brown
-            ),
-          ),
-
-          const SizedBox(width: 16),
-
-          // Title
-          Expanded(
-            child: Text("Pet Management",
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: darkBrown, // dark brown text
-                )),
-          ),
-
-          // Filter Button
-          InkWell(
-            onTap: () => _showFilterOptions(context, viewModel),
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: darkBrown,
-                borderRadius: BorderRadius.circular(12),
-                boxShadow: [
-                  BoxShadow(
-                    color: darkBrown.withValues(alpha: 0.7),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
-              ),
-              child: Icon(Icons.filter_list, color: whiteColor),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSearchField(BuildContext context, PetAdminViewModel viewModel) {
-    return Container(
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(16)),
-      child: TextField(
-        controller: searchController,
-        onChanged: viewModel.filterPets,
-        style: TextStyle(color: darkBrown),
-        decoration: InputDecoration(
-          hintText: "Search pets...",
-          hintStyle: TextStyle(color: darkBrown.withValues(alpha: 0.6)),
-          prefixIcon:
-              Icon(Icons.search, color: darkBrown.withValues(alpha: 0.6)),
-          suffixIcon: searchController.text.isNotEmpty
-              ? IconButton(
-                  icon: Icon(Icons.clear,
-                      color: darkBrown.withValues(alpha: 0.6)),
-                  onPressed: () {
-                    searchController.clear();
-                    viewModel.resetFilters();
-                  },
-                )
-              : null,
-          filled: true,
-          fillColor: whiteColor,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(16),
-            borderSide: BorderSide.none,
-          ),
-          contentPadding:
-              const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-        ),
-      ),
-    );
   }
 
   void _showFilterOptions(BuildContext context, PetAdminViewModel viewModel) {
@@ -194,173 +136,141 @@ class PetAdmin extends StatelessWidget {
   Widget _buildPetCard(
       BuildContext context, PetResponse pet, PetAdminViewModel viewModel) {
     final status = pet.isLive == true ? "Live" : "Not Live";
-    final statusColor = pet.isLive == true ? greenColor : lightred;
 
     // Normalize approval status to lowercase string for safe checks
     final approvalStatus = (pet.isApproved ?? "").toLowerCase();
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 3,
-      color: whiteColor,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => viewModel.gotoEditPet(pet),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Stack(
+    return AdminCard(
+      onTap: () => viewModel.gotoEditPet(pet),
+      child: Stack(
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  // Pet Image
-                  Hero(
-                    tag: 'pet-${pet.petId}',
-                    child: Container(
-                      width: 80,
-                      height: 80,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(12),
-                        image: pet.image != null
-                            ? DecorationImage(
-                                image: NetworkImage(pet.image!),
-                                fit: BoxFit.cover)
-                            : const DecorationImage(
-                                image: AssetImage("assets/images/signup.png"),
-                                fit: BoxFit.cover),
-                      ),
-                    ),
+              // Pet Image
+              Hero(
+                tag: 'pet-${pet.petId}',
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AdminTheme.cardBorder, width: 1),
+                    image: pet.image != null
+                        ? DecorationImage(
+                            image: NetworkImage(pet.image!),
+                            fit: BoxFit.cover)
+                        : const DecorationImage(
+                            image: AssetImage("assets/images/signup.png"),
+                            fit: BoxFit.cover),
                   ),
+                ),
+              ),
 
-                  const SizedBox(width: 16),
+              const SizedBox(width: 14),
 
-                  // Pet Info
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              // Pet Info
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
                       children: [
-                        Row(
-                          children: [
-                            Text(pet.name ?? "Unnamed",
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: darkBrown,
-                                )),
-                            const Spacer(),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: statusColor.withValues(alpha: 0.5),
-                                borderRadius: BorderRadius.circular(8),
+                        Expanded(
+                          child: Text(pet.name ?? "Unnamed",
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: AdminTheme.textPrimary,
                               ),
-                              child: Text(status,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                  )),
-                            ),
-                          ],
+                              overflow: TextOverflow.ellipsis),
                         ),
-                        const SizedBox(height: 4),
-                        Text(pet.animal ?? "Unknown breed",
-                            style: TextStyle(
-                              color: darkBrown.withValues(alpha: 0.7),
-                              fontSize: 14,
-                            )),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Icon(Icons.person_outline,
-                                size: 16,
-                                color: darkBrown.withValues(alpha: 0.7)),
-                            const SizedBox(width: 4),
-                            Text(pet.userEmail ?? "No owner",
-                                style: TextStyle(
-                                  color: darkBrown.withValues(alpha: 0.7),
-                                  fontSize: 13,
-                                )),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            _buildActionButton(
-                              icon: Icons.edit,
-                              color: darkBrown,
-                              onPressed: () => viewModel.gotoEditPet(pet),
-                              bgColor: lightBrown,
-                            ),
-                            const SizedBox(width: 8),
-                            _buildActionButton(
-                              icon: Icons.delete,
-                              color: rejectedRed,
-                              onPressed: () =>
-                                  _showDeleteDialog(context, viewModel, pet),
-                              bgColor: lightBrown,
-                            ),
-                          ],
+                        const SizedBox(width: 8),
+                        AdminStatusBadge(
+                          label: status,
+                          foregroundColor: pet.isLive == true
+                              ? null
+                              : const Color(0xFFB91C1C),
+                          backgroundColor: pet.isLive == true
+                              ? null
+                              : const Color(0xFFFEE2E2),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-
-              // Red Rejected Stamp Overlay
-              if (approvalStatus == "rejected")
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: Transform.rotate(
-                    angle: -0.3, // slight tilt for style
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: rejectedRed, width: 2),
-                        color: rejectedRed.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        'REJECTED',
-                        style: TextStyle(
-                          color: rejectedRed,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 14,
-                          letterSpacing: 1.5,
+                    const SizedBox(height: 4),
+                    Text(pet.animal ?? "Unknown breed",
+                        style: const TextStyle(
+                          color: AdminTheme.textMuted,
+                          fontSize: 13,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        const Icon(Icons.person_outline,
+                            size: 15, color: AdminTheme.textMuted),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(pet.userEmail ?? "No owner",
+                              style: const TextStyle(
+                                color: AdminTheme.textMuted,
+                                fontSize: 12,
+                              ),
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        AdminSquareIconButton.edit(
+                          tooltip: 'Edit Pet',
+                          onTap: () => viewModel.gotoEditPet(pet),
+                        ),
+                        const SizedBox(width: 8),
+                        AdminSquareIconButton.delete(
+                          tooltip: 'Delete Pet',
+                          onTap: () =>
+                              _showDeleteDialog(context, viewModel, pet),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+
+            // Red Rejected Stamp Overlay
+            if (approvalStatus == "rejected")
+              Positioned(
+                top: 8,
+                right: 8,
+                child: Transform.rotate(
+                  angle: -0.3, // slight tilt for style
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: rejectedRed, width: 2),
+                      color: rejectedRed.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'REJECTED',
+                      style: TextStyle(
+                        color: rejectedRed,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        letterSpacing: 1.5,
                       ),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildActionButton({
-    required IconData icon,
-    required Color color,
-    required VoidCallback onPressed,
-    Color? bgColor,
-  }) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.all(6),
-        decoration: BoxDecoration(
-          color: bgColor ?? lightBrown,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(icon, size: 20, color: color),
-      ),
     );
   }
 
@@ -422,7 +332,10 @@ class PetAdmin extends StatelessWidget {
       ),
     );
     if (confirm) {
-      viewModel.deletePet(pet.petId ?? "");
+      final petId = (pet.petId != null && pet.petId!.isNotEmpty)
+          ? pet.petId!
+          : (pet.id ?? "");
+      await viewModel.deletePet(petId, skipConfirmation: true);
     }
   }
 }

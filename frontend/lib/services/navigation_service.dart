@@ -1,4 +1,4 @@
-// ignore_for_file: constant_identifier_names
+// ignore_for_file: constant_identifier_names, unused_import
 
 import 'package:flutter/material.dart';
 import '../views/transfer_payments.dart';
@@ -10,6 +10,10 @@ import '../views/my_pets_page.dart';
 import '../screens/welfare/post_adoption_checkup_screen.dart';
 import '../screens/welfare/welfare_monitor_screen.dart';
 import '../screens/adoptions/my_adoptions_screen.dart';
+import '../screens/donor/previously_donated_pets_screen.dart';
+import '../screens/pet_return/return_status_tracker_screen.dart';
+import '../views/admin_views/pet_return_admin.dart';
+import '../models/pet_return_model.dart';
 import '../views/notifications_screen.dart';
 import 'package:petadoption/models/health_info.dart';
 import 'package:petadoption/models/message.dart';
@@ -128,6 +132,9 @@ class Routes {
   static const String myAdoptions = "myAdoptions";
   static const String myAdoptionsPage = "myAdoptionsPage";
   static const String myPetsPage = "myPetsPage";
+  static const String previouslyDonatedPets = "previouslyDonatedPets";
+  static const String returnStatusTracker = "returnStatusTracker";
+  static const String petReturnAdmin = "petReturnAdmin";
   static const String notifications = "notifications";
 }
 
@@ -711,10 +718,11 @@ class RouteManager {
         }
       case Routes.strayAdmin:
         {
+          final initialFilter = (data is String) ? data : null;
           return PageRouteBuilder(
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
-              return const AdminStrayMonitorScreen();
+              return AdminStrayMonitorScreen(initialFilter: initialFilter);
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,
@@ -963,6 +971,94 @@ class RouteManager {
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
               return const MyPetsPage();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.previouslyDonatedPets:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              int tabIndex = 0;
+              int? petId;
+              int? reqId;
+              if (data is int) {
+                tabIndex = data;
+              } else if (data is Map) {
+                tabIndex = int.tryParse(data['initialTabIndex']?.toString() ?? '') ?? 0;
+                petId = int.tryParse(data['petId']?.toString() ?? data['pet_id']?.toString() ?? '');
+                reqId = int.tryParse(data['returnRequestId']?.toString() ??
+                    data['requestId']?.toString() ??
+                    data['return_request_id']?.toString() ?? '');
+              }
+              return PreviouslyDonatedPetsScreen(
+                initialTabIndex: tabIndex,
+                highlightPetId: petId,
+                highlightRequestId: reqId,
+              );
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.returnStatusTracker:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              int? reqId;
+              PetReturnRequest? initialReq;
+              if (data is PetReturnRequest) {
+                initialReq = data;
+              } else if (data is int) {
+                reqId = data;
+              } else if (data is Map) {
+                reqId = int.tryParse(data['returnRequestId']?.toString() ??
+                    data['requestId']?.toString() ??
+                    data['return_request_id']?.toString() ?? '');
+              }
+              return ReturnStatusTrackerScreen(
+                initialRequest: initialReq,
+                requestId: reqId,
+              );
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.petReturnAdmin:
+        {
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              int? reqId;
+              int? petId;
+              if (data is int) {
+                reqId = data;
+              } else if (data is Map) {
+                reqId = int.tryParse(data['returnRequestId']?.toString() ??
+                    data['requestId']?.toString() ??
+                    data['return_request_id']?.toString() ?? '');
+                petId = int.tryParse(data['petId']?.toString() ?? data['pet_id']?.toString() ?? '');
+              }
+              return PetReturnAdminPage(
+                highlightRequestId: reqId,
+                highlightPetId: petId,
+              );
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,

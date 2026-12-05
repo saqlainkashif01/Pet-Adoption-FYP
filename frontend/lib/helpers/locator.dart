@@ -10,6 +10,7 @@ import 'package:petadoption/services/api_service.dart';
 import 'package:petadoption/services/dialog_service.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/services/http_service.dart';
+import 'package:petadoption/services/pet_return_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/services/network_service.dart';
 import 'package:petadoption/services/pref_service.dart';
@@ -59,6 +60,7 @@ class LocatorInjector {
       // 3. HTTP & API SERVICES
       locator.registerLazySingleton(() => HttpService());
       locator.registerLazySingleton<IAPIService>(() => APIService());
+      locator.registerLazySingleton(() => PetReturnService());
 
       // 4. GLOBAL SERVICE (Depends on LoggingService)
       locator.registerLazySingleton(() => GlobalService());

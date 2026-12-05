@@ -10,9 +10,9 @@ class AdminViewModel extends ChangeNotifier {
   NavigationService get _navigationService => locator<NavigationService>();
   final Map<int, List<String>> subItemsMap = {
     0: [
-      'Config User',
-      'Config Adopter',
-      'Config Donor',
+      'Manage Users',
+      'Manage Adopters',
+      'Manage Donors',
       'Identity Verification',
       'NGO Approvals'
     ],
@@ -84,8 +84,13 @@ class AdminViewModel extends ChangeNotifier {
         await _navigationService.pushNamed(Routes.welfareMonitor,
             data: null, args: TransitionType.slideRight);
         break;
-      case 'stray monitor':
       case 'active radar alerts':
+      case 'stray radar':
+      case 'radar alerts':
+        await _navigationService.pushNamed(Routes.strayRadar,
+            data: null, args: TransitionType.slideRight);
+        break;
+      case 'stray monitor':
       case 'stray management':
         {
           await _navigationService.pushNamed(Routes.strayAdmin,
@@ -101,18 +106,21 @@ class AdminViewModel extends ChangeNotifier {
             data: null, args: TransitionType.slideRight);
         break;
       case 'user management':
+      case 'manage users':
       case 'config user':
         {
           await _navigationService.pushNamed(Routes.userAdmin,
               data: null, args: TransitionType.slideRight);
         }
         break;
+      case 'manage adopters':
       case 'config adopter':
         {
           await _navigationService.pushNamed(Routes.adopterAdmin,
               data: null, args: TransitionType.slideRight);
         }
         break;
+      case 'manage donors':
       case 'config donor':
         {
           await _navigationService.pushNamed(Routes.donorAdmin,

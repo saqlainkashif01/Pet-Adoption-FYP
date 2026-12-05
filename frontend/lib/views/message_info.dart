@@ -198,6 +198,27 @@ class _MessageInfoState extends State<MessageInfo> {
                                   lastMessage: msg.lastMessage,
                                   petName: msg.petName,
                                   unreadCount: msg.unreadCount,
+                                  onDelete: () async {
+                                    final confirmed =
+                                        await showDeleteChatConfirmationDialog(
+                                            context);
+                                    if (!confirmed || !context.mounted) return;
+                                    final deleted =
+                                        await viewModel.deleteConversation(
+                                      otherUserId: msg.userId,
+                                      petId: msg.petId,
+                                      petName: msg.petName,
+                                    );
+                                    if (deleted && context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Chat deleted'),
+                                          duration: Duration(seconds: 2),
+                                        ),
+                                      );
+                                    }
+                                  },
                                 ),
                               );
                             },
@@ -219,6 +240,58 @@ class _MessageInfoState extends State<MessageInfo> {
   }
 }
 
+Future<bool> showDeleteChatConfirmationDialog(BuildContext context) async {
+  final result = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: const Color(0xFFFDF6EC),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: const Text(
+        'Delete this chat?',
+        style: TextStyle(
+          color: Color(0xFF3E2723),
+          fontWeight: FontWeight.bold,
+          fontSize: 18,
+        ),
+      ),
+      content: const Text(
+        'This conversation will be removed from your inbox.',
+        style: TextStyle(
+          color: Color(0xFF5D4037),
+          fontSize: 14,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text(
+            'Cancel',
+            style: TextStyle(
+              color: Color(0xFF5D4037),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.red.shade600,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: const Text(
+            'Delete',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
+
 class MessageCard extends StatelessWidget {
   final String email;
   final bool isOnline;
@@ -228,6 +301,7 @@ class MessageCard extends StatelessWidget {
   final String? lastMessage;
   final String? petName;
   final int unreadCount;
+  final VoidCallback? onDelete;
 
   const MessageCard({
     super.key,
@@ -239,6 +313,7 @@ class MessageCard extends StatelessWidget {
     this.lastMessage,
     this.petName,
     this.unreadCount = 0,
+    this.onDelete,
   });
 
   @override
@@ -395,6 +470,29 @@ class MessageCard extends StatelessWidget {
                   color: Colors.white,
                   fontSize: 12,
                   fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+          if (onDelete != null) ...[
+            const SizedBox(width: 8),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onDelete,
+                borderRadius: BorderRadius.circular(8),
+                child: Ink(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade600,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.white,
+                    size: 18,
+                  ),
                 ),
               ),
             ),

@@ -378,6 +378,28 @@ class APIService implements IAPIService {
       _processResponse(await _httpService.deleteData(
           'api/messages/${message.messageId}', null));
 
+  @override
+  Future<ApiStatus> deleteConversation(String otherUserId,
+      {String? petId, String? petName}) async {
+    final params = <String>[];
+    if (petId != null && petId.trim().isNotEmpty) {
+      params.add('pet_id=${Uri.encodeQueryComponent(petId.trim())}');
+    }
+    if (petName != null && petName.trim().isNotEmpty) {
+      params.add('pet_name=${Uri.encodeQueryComponent(petName.trim())}');
+    }
+    final query = params.isEmpty ? '' : '?${params.join('&')}';
+    return _processResponse(await _httpService.deleteData(
+      'api/messages/conversations/$otherUserId$query',
+      {
+        'other_user_id': otherUserId,
+        if (petId != null && petId.trim().isNotEmpty) 'pet_id': petId.trim(),
+        if (petName != null && petName.trim().isNotEmpty)
+          'pet_name': petName.trim(),
+      },
+    ));
+  }
+
   // <============================ Health Requests =======================>
 
   @override
@@ -823,8 +845,15 @@ class APIService implements IAPIService {
   // <============================ Chat Initiation & Security =======================>
 
   @override
-  Future<ApiStatus> initiateChat(String petId) async =>
-      _processResponse(await _httpService.postData('api/chat/initiate', {'petId': petId}));
+  Future<ApiStatus> initiateChat(String petId,
+          {String? adopterId, String? otherUserId}) async =>
+      _processResponse(await _httpService.postData('api/chat/initiate', {
+        'petId': petId,
+        if (adopterId != null && adopterId.trim().isNotEmpty)
+          'adopterId': adopterId.trim(),
+        if (otherUserId != null && otherUserId.trim().isNotEmpty)
+          'otherUserId': otherUserId.trim(),
+      }));
 
   @override
   Future<ApiStatus> reportUser({
@@ -886,6 +915,24 @@ class APIService implements IAPIService {
           if (reason != null && reason.isNotEmpty) 'reason': reason,
         },
       ));
+
+  @override
+  Future<ApiStatus> updateUserTrustStatus(
+    String userId, {
+    required String trustStatus,
+    String? reason,
+  }) async =>
+      _processResponse(await _httpService.patchData(
+        'api/admin/users/$userId/trust-status',
+        {
+          'trust_status': trustStatus,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        },
+      ));
+
+  @override
+  Future<ApiStatus> getUserProfileById(String userId) async =>
+      _processResponse(await _httpService.getData('api/users/profile/$userId'));
 
   // <============================ Favourite Requests =======================>
 
@@ -990,6 +1037,8 @@ abstract class IAPIService {
       {required String senderId, String? petId});
   Future<ApiStatus> updateMessages(MessageModel message);
   Future<ApiStatus> deleteMessage(MessageModel message);
+  Future<ApiStatus> deleteConversation(String otherUserId,
+      {String? petId, String? petName});
   Future<ApiStatus> getUserinfo(SingleUser user);
   Future<ApiStatus> getProfile(SingleUser user);
   Future<ApiStatus> getUsers();
@@ -1030,7 +1079,8 @@ abstract class IAPIService {
   Future<ApiStatus> getAnimalDiseaseById(GetAnimal disease);
   Future<ApiStatus> getAnimalDisabilityById(GetAnimal disablility);
   Future<ApiStatus> getAnimalBreed(GetAnimal breed);
-  Future<ApiStatus> initiateChat(String petId);
+  Future<ApiStatus> initiateChat(String petId,
+      {String? adopterId, String? otherUserId});
   Future<ApiStatus> reportUser({
     required String reportedUserId,
     required String reason,
@@ -1052,4 +1102,10 @@ abstract class IAPIService {
     required String status,
     String? reason,
   });
+  Future<ApiStatus> updateUserTrustStatus(
+    String userId, {
+    required String trustStatus,
+    String? reason,
+  });
+  Future<ApiStatus> getUserProfileById(String userId);
 }

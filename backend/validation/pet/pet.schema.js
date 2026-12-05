@@ -19,7 +19,10 @@ const petSchema = {
     recognition_token: Joi.string().allow("", null).max(4096).optional(),
     latitude: Joi.number().allow(null, "").optional(),
     longitude: Joi.number().allow(null, "").optional(),
-    location_label: Joi.string().allow("", null).max(255).optional()
+    location_label: Joi.string().allow("", null).max(255).optional(),
+    is_free: Joi.any().optional(),
+    adoption_fee_pkr: Joi.any().optional(),
+    fee_reason: Joi.string().allow("", null).max(120).optional()
 }).or('animal_type', 'animal_id', 'type_id').unknown(true)};
 
 module.exports =  petSchema ;

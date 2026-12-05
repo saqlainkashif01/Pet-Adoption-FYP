@@ -102,71 +102,79 @@ class _LifestyleRecommendationsState extends State<LifestyleRecommendations> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: warmAmber.withOpacity(0.18),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.auto_awesome_rounded,
-                  color: deepBrown, size: 20),
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.of(context).size.width < 600;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+          horizontal: 16, vertical: isMobile ? 8 : 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            padding: const EdgeInsets.all(7),
+            decoration: BoxDecoration(
+              color: warmAmber.withOpacity(0.18),
+              borderRadius: BorderRadius.circular(10),
             ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Recommended for Your Lifestyle',
-                    style: TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
-                      color: espresso,
-                    ),
-                  ),
-                  Text(
-                    'Weighted Cosine Match + Behavioral Affinity Re-Ranking',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Color(0xFF8D6E63),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              onPressed: busy ? null : load,
-              tooltip: 'Refresh suggestions',
-              icon: const Icon(Icons.refresh_rounded, color: deepBrown),
-            ),
-          ]),
-          const SizedBox(height: 6),
-          Text(
-            'Personalized using your questionnaire responses, donor care profiles, and favorited pet affinities.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade700, height: 1.3),
+            child: const Icon(Icons.auto_awesome_rounded,
+                color: deepBrown, size: 20),
           ),
-          const SizedBox(height: 4),
-          TextButton.icon(
-            onPressed: busy ? null : edit,
-            style: TextButton.styleFrom(
-              foregroundColor: deepBrown,
-              padding: EdgeInsets.zero,
-              alignment: Alignment.centerLeft,
-            ),
-            icon: const Icon(Icons.tune_rounded, size: 18),
-            label: Text(
-              requiredQuestionnaire
-                  ? 'Complete your questionnaire'
-                  : 'Edit lifestyle preferences',
-              style: const TextStyle(fontWeight: FontWeight.bold),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Recommended for Your Lifestyle',
+                  style: TextStyle(
+                    fontSize: isMobile ? 17 : 19,
+                    fontWeight: FontWeight.bold,
+                    color: espresso,
+                  ),
+                ),
+                const Text(
+                  'Weighted Cosine Match + Behavioral Affinity Re-Ranking',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF8D6E63),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
+          IconButton(
+            onPressed: busy ? null : load,
+            tooltip: 'Refresh suggestions',
+            constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+            padding: const EdgeInsets.all(6),
+            icon: const Icon(Icons.refresh_rounded, color: deepBrown),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Text(
+          'Personalized using your questionnaire responses, donor care profiles, and favorited pet affinities.',
+          style: TextStyle(
+              fontSize: 12, color: Colors.grey.shade700, height: 1.3),
+        ),
+        const SizedBox(height: 2),
+        TextButton.icon(
+          onPressed: busy ? null : edit,
+          style: TextButton.styleFrom(
+            foregroundColor: deepBrown,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            alignment: Alignment.centerLeft,
+          ),
+          icon: const Icon(Icons.tune_rounded, size: 17),
+          label: Text(
+            requiredQuestionnaire
+                ? 'Complete your questionnaire'
+                : 'Edit lifestyle preferences',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          ),
+        ),
+        const SizedBox(height: 4),
           if (busy)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 24),
@@ -232,6 +240,7 @@ class _LifestyleRecommendationsState extends State<LifestyleRecommendations> {
             for (final raw in items.take(6)) _item(raw as Map<String, dynamic>),
         ]),
       );
+  }
 
   Widget _item(Map<String, dynamic> row) {
     final pet = PetResponse.fromJson(row['pet'] as Map<String, dynamic>);

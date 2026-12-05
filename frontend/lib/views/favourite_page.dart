@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
@@ -402,6 +403,11 @@ class _FavouritePageState extends State<FavouritePage> {
                         compact: true,
                       ),
                     ],
+                    const SizedBox(height: 4),
+                    AdoptionFeeBadge(
+                      isFree: pet.isFreeAdoption,
+                      adoptionFeePkr: pet.adoptionFeePkr,
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       breedSubtitle,

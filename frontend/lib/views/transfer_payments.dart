@@ -3,7 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import '../custom_widgets/app_back_button.dart';
+import '../custom_widgets/admin_ui.dart';
 import '../custom_widgets/app_network_image.dart';
 import '../custom_widgets/pet_match_loader.dart';
 import '../helpers/locator.dart';
@@ -24,7 +24,6 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
   static const Color espresso = Color(0xFF411801);
   static const Color amber = Color(0xFFFF9B04);
   static const Color cream = Color(0xFFFFF7ED);
-  static const Color backgroundCream = Color(0xFFF9F7F4);
   static const Color cardBorderColor = Color(0xFFEFE9E1);
   static const Color textMuted = Color(0xFF7D6B5D);
 
@@ -45,8 +44,48 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
   Timer? refreshTimer;
   int dialogs = 0;
   String? error;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _statusFilter = 'All';
 
   String get role => locator<GlobalService>().activeRole.toLowerCase();
+
+  List<dynamic> get _filteredRows {
+    if (role != 'admin') return rows;
+    return rows.where((item) {
+      final row = Map<String, dynamic>.from(item as Map);
+      final status = (row['status'] ?? 'Requested').toString().toLowerCase();
+      if (_statusFilter == 'Pending' &&
+          !['requested', 'submitted', 'pending'].contains(status)) {
+        return false;
+      }
+      if (_statusFilter == 'Approved' &&
+          !['verified', 'approved', 'paid'].contains(status)) {
+        return false;
+      }
+      if (_statusFilter == 'Rejected' && status != 'rejected') {
+        return false;
+      }
+      if (_searchQuery.trim().isNotEmpty) {
+        final q = _searchQuery.trim().toLowerCase();
+        final petName = (row['pet_name'] ?? '').toString().toLowerCase();
+        final reqId = (row['request_id'] ?? '').toString().toLowerCase();
+        final adopter = (row['adopter_email'] ?? row['adopter_name'] ?? '')
+            .toString()
+            .toLowerCase();
+        final donor = (row['donor_email'] ?? row['donor_name'] ?? '')
+            .toString()
+            .toLowerCase();
+        if (!petName.contains(q) &&
+            !reqId.contains(q) &&
+            !adopter.contains(q) &&
+            !donor.contains(q)) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+  }
 
   Future<T?> dialog<T>({required WidgetBuilder builder}) async {
     dialogs++;
@@ -73,6 +112,7 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
   @override
   void dispose() {
     refreshTimer?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -168,18 +208,19 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
     IconData? icon,
     bool isLoading = false,
   }) {
+    final isAdmin = role == 'admin';
     return SizedBox(
       width: double.infinity,
-      height: 48,
+      height: isAdmin ? 38 : 48,
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
-          backgroundColor: espresso,
+          backgroundColor: AdminTheme.espressoDark,
           foregroundColor: Colors.white,
           disabledBackgroundColor: espresso.withOpacity(0.45),
           disabledForegroundColor: Colors.white70,
           elevation: 0,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(isAdmin ? 10 : 30),
           ),
         ),
         onPressed: isLoading ? null : onPressed,
@@ -220,10 +261,11 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
     IconData? icon,
     Color? color,
   }) {
-    final btnColor = color ?? espresso;
+    final btnColor = color ?? AdminTheme.espressoDark;
+    final isAdmin = role == 'admin';
     return SizedBox(
       width: double.infinity,
-      height: 48,
+      height: isAdmin ? 38 : 48,
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
           foregroundColor: btnColor,
@@ -234,7 +276,7 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
             width: 1.4,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
+            borderRadius: BorderRadius.circular(isAdmin ? 10 : 30),
           ),
         ),
         onPressed: onPressed,
@@ -262,59 +304,37 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
   Widget _buildStatusBadge(String? status) {
     final s = (status ?? 'Requested').toLowerCase();
     Color bg;
-    Color border;
     Color fg;
     IconData icon;
     String label;
 
     if (s == 'verified' || s == 'approved' || s == 'paid') {
       bg = statusGreenBg;
-      border = statusGreenBorder;
       fg = statusGreen;
       icon = Icons.check_circle_rounded;
       label = 'Verified';
     } else if (s == 'rejected') {
       bg = statusRedBg;
-      border = statusRedBorder;
       fg = statusRed;
       icon = Icons.cancel_rounded;
       label = 'Rejected';
     } else if (s == 'submitted') {
       bg = statusAmberBg;
-      border = statusAmberBorder;
       fg = statusAmber;
       icon = Icons.hourglass_top_rounded;
       label = 'Under Review';
     } else {
       bg = statusAmberBg;
-      border = statusAmberBorder;
       fg = statusAmber;
       icon = Icons.schedule_rounded;
       label = 'Pending';
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(color: border, width: 1.2),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 13, color: fg),
-          const SizedBox(width: 5),
-          Text(
-            label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 12,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
+    return AdminStatusBadge(
+      label: label,
+      foregroundColor: fg,
+      backgroundColor: bg,
+      icon: icon,
     );
   }
 
@@ -1173,21 +1193,9 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
     final method = row['method'];
     final receiptUrl = row['receipt_url'];
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: cardBorderColor, width: 1.2),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
+    return AdminCard(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1633,7 +1641,33 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
                   height: 1.4,
                 ),
               ),
-              if (role == 'donor' && error == null) ...[
+              if (widget.meetup?.isFreeAdoption == true) ...[
+                const SizedBox(height: 20),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: statusGreenBg,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: statusGreenBorder),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.check_circle, color: statusGreen, size: 18),
+                      SizedBox(width: 8),
+                      Text(
+                        'Free Adoption • No Payment Required',
+                        style: TextStyle(
+                          color: statusGreen,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ] else if (role == 'donor' && error == null) ...[
                 const SizedBox(height: 24),
                 _buildPrimaryButton(
                   text: 'Send Payment Request',
@@ -1650,51 +1684,49 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final displayedRows = _filteredRows;
     return Scaffold(
-      backgroundColor: backgroundCream,
-      appBar: AppBar(
-        backgroundColor: espresso,
-        elevation: 0,
-        leading: const AppBackButton(color: Colors.white),
-        title: Text(
-          widget.meetup != null ? 'Adoption Payment' : 'Payment Requests',
-          style: const TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
+      backgroundColor: AdminTheme.bgCream,
+      body: Column(
+        children: [
+          AdminHeader(
+            title: widget.meetup != null ? 'Adoption Payment' : 'Payment Requests',
+            onBack: () => Navigator.pop(context),
+            onRefresh: busy ? null : () => load(),
           ),
-        ),
-        actions: [
-          IconButton(
-            onPressed: busy ? null : () => load(),
-            tooltip: 'Refresh payments',
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            if (busy)
-              const LinearProgressIndicator(
-                backgroundColor: cream,
-                valueColor: AlwaysStoppedAnimation<Color>(amber),
-              ),
-            Expanded(
-              child: loading
-                  ? const Center(
-                      child: PetMatchLoader(
-                        message: 'Loading payment requests...',
-                      ),
-                    )
-                  : RefreshIndicator(
-                      color: amber,
-                      onRefresh: () => load(),
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 16),
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
+          if (role == 'admin') ...[
+            AdminSearchBar(
+              controller: _searchController,
+              onChanged: (val) => setState(() => _searchQuery = val),
+              onClear: () => setState(() => _searchQuery = ''),
+              hintText: 'Search by pet, request ID, or user...',
+            ),
+            AdminFilterChips(
+              options: const ['All', 'Pending', 'Approved', 'Rejected'],
+              selected: _statusFilter,
+              onSelected: (val) => setState(() => _statusFilter = val),
+            ),
+          ],
+          if (busy)
+            const LinearProgressIndicator(
+              backgroundColor: cream,
+              valueColor: AlwaysStoppedAnimation<Color>(amber),
+            ),
+          Expanded(
+            child: loading
+                ? const Center(
+                    child: PetMatchLoader(
+                      message: 'Loading payment requests...',
+                    ),
+                  )
+                : RefreshIndicator(
+                    color: amber,
+                    onRefresh: () => load(),
+                    child: ListView(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 16),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
                           // Guidance Banner
                           Container(
                             margin: const EdgeInsets.only(bottom: 16),
@@ -1753,7 +1785,35 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
                               ),
                             ),
 
-                          if (role == 'donor' &&
+                          if (widget.meetup?.isFreeAdoption == true &&
+                              rows.isNotEmpty) ...[
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 16),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: statusGreenBg,
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(color: statusGreenBorder),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.check_circle,
+                                      color: statusGreen, size: 18),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Free Adoption • No Payment Required',
+                                    style: TextStyle(
+                                      color: statusGreen,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ] else if (role == 'donor' &&
                               rows.isNotEmpty &&
                               error == null) ...[
                             _buildPrimaryButton(
@@ -1764,18 +1824,17 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
                             const SizedBox(height: 16),
                           ],
 
-                          if (rows.isEmpty && error == null)
+                          if (displayedRows.isEmpty && error == null)
                             _buildEmptyState()
                           else
-                            for (final row in rows)
+                            for (final row in displayedRows)
                               _buildPaymentCard(
                                   Map<String, dynamic>.from(row as Map)),
                         ],
                       ),
                     ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

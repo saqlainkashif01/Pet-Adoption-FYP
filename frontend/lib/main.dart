@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_easyloading/flutter_easyloading.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
 import 'package:hive_flutter/adapters.dart';
@@ -35,6 +36,11 @@ void main() {
   runZonedGuarded(
     () async {
       WidgetsFlutterBinding.ensureInitialized();
+      SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ));
 
       // 🚀 MOVED THIS HERE: Now it bypasses SSL before any services initialize!
 
@@ -249,15 +255,22 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: ProviderInjector.providers,
-      child: MaterialApp(
-        title: 'PetMatch AI',
-        debugShowCheckedModeBanner: false,
-        theme: petTheme,
-        builder: EasyLoading.init(),
-        initialRoute: Routes.startup,
-        navigatorKey: locator<NavigationService>().navigatorKey,
-        navigatorObservers: [routeObserver],
-        onGenerateRoute: RouteManager.generateRoute,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+        ),
+        child: MaterialApp(
+          title: 'PetMatch AI',
+          debugShowCheckedModeBanner: false,
+          theme: petTheme,
+          builder: EasyLoading.init(),
+          initialRoute: Routes.startup,
+          navigatorKey: locator<NavigationService>().navigatorKey,
+          navigatorObservers: [routeObserver],
+          onGenerateRoute: RouteManager.generateRoute,
+        ),
       ),
     );
   }

@@ -72,6 +72,38 @@ async function isVerifiedRescuer(req) {
   return isVerified && isRescuerRole;
 }
 
+// Auto-expire claimed reports older than 24h with no rescue photo uploaded
+async function expireStaleClaims() {
+  try {
+    const [staleRows] = await db.query(
+      `SELECT id, COALESCE(claimed_by_ngo_id, claimed_by) AS ngo_id
+       FROM stray_reports
+       WHERE LOWER(status) = 'claimed'
+         AND (rescue_photo_url IS NULL OR rescue_photo_url = '')
+         AND (rescue_proof_url IS NULL OR rescue_proof_url = '')
+         AND claimed_at IS NOT NULL
+         AND TIMESTAMPDIFF(HOUR, claimed_at, NOW()) >= 24`
+    );
+
+    if (!staleRows.length) return;
+
+    for (const row of staleRows) {
+      if (row.ngo_id) {
+        await db.query(
+          'UPDATE users SET missed_claims_count = COALESCE(missed_claims_count, 0) + 1 WHERE user_id = ?',
+          [row.ngo_id]
+        );
+      }
+      await db.query(
+        "UPDATE stray_reports SET status = 'Reported', claimed_by = NULL, claimed_by_ngo_id = NULL, claimed_by_email = NULL, claimed_by_name = NULL, claimed_at = NULL WHERE id = ? AND LOWER(status) = 'claimed'",
+        [row.id]
+      );
+    }
+  } catch (err) {
+    console.warn('[Stray] Safe error expiring stale claims:', err.message);
+  }
+}
+
 module.exports = {
   // 1. Report a Stray (POST /api/strays)
   createReport: async (req, res) => {
@@ -205,9 +237,10 @@ module.exports = {
       // Otherwise insert new report
       const [insertResult] = await db.query(
         `INSERT INTO stray_reports
-          (reporter_email, species, detected_breed, condition_severity, description, photo_url, latitude, longitude, location_label, report_count, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Reported')`,
+          (reporter_id, reporter_email, species, detected_breed, condition_severity, description, photo_url, latitude, longitude, location_label, report_count, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'Reported')`,
         [
+          req.user.id,
           reporter_email,
           species,
           detected_breed,
@@ -265,35 +298,64 @@ module.exports = {
   // 2. Proximity & Triage Radar Feed (GET /api/strays)
   getReports: async (req, res) => {
     try {
+      await expireStaleClaims();
+
       const userLat = Number(req.query.lat) || 31.5204;
       const userLng = Number(req.query.lng) || 74.3587;
       const radiusKm = req.query.radius_km ? Number(req.query.radius_km) : null;
       const includeAll = req.query.include_all === 'true' || req.query.include_all === true;
       const statusFilter = req.query.status;
 
-      let sql = 'SELECT * FROM stray_reports';
+      const role = String(req.user?.role || '').trim().toLowerCase();
+      const isPrivileged = role === 'ngo' || role === 'admin';
+
+      let sql = `
+        SELECT
+          sr.*,
+          u_rep.name AS reporter_name,
+          COALESCE(
+            NULLIF(sr.claimed_by_name, ''),
+            NULLIF(u_claim.org_name, ''),
+            NULLIF(u_claim.organization_name, ''),
+            u_claim.name
+          ) AS claimed_by_ngo_name
+        FROM stray_reports sr
+        LEFT JOIN users u_rep ON u_rep.user_id = sr.reporter_id
+        LEFT JOIN users u_claim ON u_claim.user_id = sr.claimed_by
+      `;
       const params = [];
 
-      if (!includeAll) {
-        let userEmail = '';
-        if (req.user?.id) {
-          const user = await getUserInfo(req.user.id);
-          userEmail = (user?.email || req.user?.email || '').trim().toLowerCase();
-        } else if (req.user?.email) {
-          userEmail = req.user.email.trim().toLowerCase();
-        }
+      if (isPrivileged) {
+        if (!includeAll) {
+          let userEmail = '';
+          if (req.user?.id) {
+            const user = await getUserInfo(req.user.id);
+            userEmail = (user?.email || req.user?.email || '').trim().toLowerCase();
+          } else if (req.user?.email) {
+            userEmail = req.user.email.trim().toLowerCase();
+          }
 
-        // Return ONLY active alerts (Reported, Claimed) PLUS any 'Rescued' report claimed by current user
-        sql += " WHERE (status IN ('Reported', 'Claimed') OR (status = 'Rescued' AND LOWER(claimed_by_email) = ?))";
-        params.push(userEmail);
+          // Return active alerts (Reported, Claimed) PLUS any 'Rescued' report claimed by current user
+          sql += " WHERE (sr.status IN ('Reported', 'Claimed') OR (sr.status = 'Rescued' AND (sr.claimed_by = ? OR LOWER(sr.claimed_by_email) = ?)))";
+          params.push(req.user.id, userEmail);
 
-        if (statusFilter) {
-          sql += ' AND status = ?';
+          if (statusFilter) {
+            sql += ' AND sr.status = ?';
+            params.push(statusFilter);
+          }
+        } else if (statusFilter) {
+          sql += ' WHERE sr.status = ?';
           params.push(statusFilter);
         }
-      } else if (statusFilter) {
-        sql += ' WHERE status = ?';
-        params.push(statusFilter);
+      } else {
+        // Adopters & Donors only see their own reported strays
+        sql += ' WHERE sr.reporter_id = ?';
+        params.push(req.user.id);
+
+        if (statusFilter) {
+          sql += ' AND sr.status = ?';
+          params.push(statusFilter);
+        }
       }
 
       const [rows] = await db.query(sql, params);
@@ -333,13 +395,39 @@ module.exports = {
   // 3. Get Single Report (GET /api/strays/:id)
   getReportById: async (req, res) => {
     try {
-      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      await expireStaleClaims();
+
+      const [rows] = await db.query(
+        `SELECT
+          sr.*,
+          u_rep.name AS reporter_name,
+          COALESCE(
+            NULLIF(sr.claimed_by_name, ''),
+            NULLIF(u_claim.org_name, ''),
+            NULLIF(u_claim.organization_name, ''),
+            u_claim.name
+          ) AS claimed_by_ngo_name
+         FROM stray_reports sr
+         LEFT JOIN users u_rep ON u_rep.user_id = sr.reporter_id
+         LEFT JOIN users u_claim ON u_claim.user_id = sr.claimed_by
+         WHERE sr.id = ?`,
+        [req.params.id]
+      );
       if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      const rawReport = rows[0];
+      const role = String(req.user?.role || '').trim().toLowerCase();
+      const isPrivileged = role === 'ngo' || role === 'admin';
+      const isOwner = rawReport.reporter_id != null && Number(rawReport.reporter_id) === Number(req.user.id);
+
+      if (!isPrivileged && !isOwner) {
+        return failure(res, 403, 'You do not have permission to view this stray report.');
+      }
 
       const userLat = Number(req.query.lat) || 31.5204;
       const userLng = Number(req.query.lng) || 74.3587;
 
-      const report = normalizeMedia(req, rows[0]);
+      const report = normalizeMedia(req, rawReport);
       report.distance_km = haversineDistanceKm(userLat, userLng, report.latitude, report.longitude);
 
       return success(res, report);
@@ -381,8 +469,8 @@ module.exports = {
       }
 
       await db.query(
-        "UPDATE stray_reports SET status = 'Claimed', claimed_by_email = ?, claimed_by_name = ? WHERE id = ?",
-        [claimed_by_email, claimed_by_name, req.params.id]
+        "UPDATE stray_reports SET status = 'Claimed', claimed_by = ?, claimed_by_ngo_id = ?, claimed_by_email = ?, claimed_by_name = ?, claimed_at = NOW() WHERE id = ?",
+        [req.user.id, req.user.id, claimed_by_email, claimed_by_name, req.params.id]
       );
 
       // Notify the reporting user and notify admins
@@ -409,6 +497,77 @@ module.exports = {
     }
   },
 
+  // 4b. Cancel Rescue Claim (POST /api/strays/:id/cancel-claim)
+  cancelClaim: async (req, res) => {
+    try {
+      const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+
+      const role = String(user.role || req.user.role || '').toLowerCase();
+      const isAdminUser = role === 'admin' || isAdmin(req);
+
+      // Protected by JWT auth (role === 'ngo' or 'admin' only)
+      if (role !== 'ngo' && !isAdminUser) {
+        return failure(res, 403, 'Only animal shelters and NGOs can cancel rescue claims.');
+      }
+
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      const report = rows[0];
+      const statusLower = String(report.status || '').toLowerCase();
+
+      // Return 400 if already rescued
+      if (statusLower === 'rescued' || statusLower === 'listedforadoption') {
+        return failure(res, 400, 'Cannot cancel claim: stray report is already rescued.');
+      }
+
+      // Verify report is currently in 'claimed' status
+      if (statusLower !== 'claimed') {
+        return failure(res, 400, `Cannot cancel claim: stray report is currently in '${report.status}' status, not claimed.`);
+      }
+
+      // Verify claimed_by === req.user.id (or claimed_by_email matching user email)
+      const userEmail = (user.email || req.user.email || '').trim().toLowerCase();
+      const claimedEmail = (report.claimed_by_email || '').trim().toLowerCase();
+      const isClaimant =
+        (report.claimed_by != null && String(report.claimed_by) === String(req.user.id)) ||
+        (claimedEmail && claimedEmail === userEmail);
+
+      const canCancel = isAdminUser || (role === 'ngo' && isClaimant) || isClaimant;
+      if (!canCancel) {
+        return failure(res, 403, 'Forbidden: Only the shelter that claimed this stray or an admin can cancel the claim.');
+      }
+
+      // Reset the alert back to its open/unclaimed state
+      await db.query(
+        "UPDATE stray_reports SET status = 'Reported', claimed_by = NULL, claimed_by_ngo_id = NULL, claimed_by_email = NULL, claimed_by_name = NULL, claimed_at = NULL WHERE id = ?",
+        [req.params.id]
+      );
+
+      // Safe notification
+      notifyReportingUser(
+        req.params.id,
+        'Stray Report Update: Claim Released',
+        `The rescue claim on stray #${req.params.id} (${report.species || 'animal'}) was released. It is now open for other shelters to claim.`
+      ).catch(() => {});
+
+      const [updatedRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      const stray = normalizeMedia(req, updatedRows[0]);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Rescue claim released.',
+        stray,
+        data: stray,
+        report: stray
+      });
+    } catch (error) {
+      console.error('Error in cancelClaim:', error);
+      return failure(res, 500, 'Failed to cancel rescue claim: ' + error.message);
+    }
+  },
+
   // 5. Mark as Rescued with AI Proof Photo (PATCH /api/strays/:id/rescue)
   markRescued: async (req, res) => {
     try {
@@ -417,15 +576,26 @@ module.exports = {
       const report = rows[0];
 
       const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+
+      const role = String(user.role || req.user.role || '').trim().toLowerCase();
+      const isAdminUser = role === 'admin' || isAdmin(req);
+      if (role !== 'ngo' && !isAdminUser) {
+        return failure(res, 403, 'Only NGOs and Admins can mark a stray as rescued.');
+      }
+
       const userEmail = (user.email || req.user.email || '').toLowerCase();
       const claimedEmail = (report.claimed_by_email || '').toLowerCase();
 
       // Verify single-rescuer ownership lock
-      if (!isAdmin(req) && userEmail !== claimedEmail) {
+      const isClaimant =
+        (report.claimed_by && String(report.claimed_by) === String(req.user.id)) ||
+        (claimedEmail && claimedEmail === userEmail);
+      if (!isAdminUser && !isClaimant) {
         return failure(res, 403, 'Only the rescuer who claimed this stray can mark it as rescued.');
       }
 
-      let rescue_proof_url = req.body.rescue_proof_url || '';
+      let rescue_proof_url = req.body.rescue_photo_url || req.body.rescue_proof_url || '';
       let imageBuffer = null;
 
       if (req.file) {
@@ -442,8 +612,8 @@ module.exports = {
         }
       }
 
-      if (!rescue_proof_url) {
-        return failure(res, 400, 'A valid rescue proof photo is required');
+      if (!rescue_proof_url || !String(rescue_proof_url).trim()) {
+        return failure(res, 400, 'Please upload a rescue intake photo before marking this stray as rescued.');
       }
 
       // Mandatory validation by AI pet classifier
@@ -467,8 +637,8 @@ module.exports = {
       }
 
       await db.query(
-        "UPDATE stray_reports SET status = 'Rescued', rescue_proof_url = ? WHERE id = ?",
-        [rescue_proof_url, req.params.id]
+        "UPDATE stray_reports SET status = 'Rescued', rescue_proof_url = ?, rescue_photo_url = ? WHERE id = ?",
+        [rescue_proof_url, rescue_proof_url, req.params.id]
       );
 
       // Notify the reporting user and notify admins
@@ -503,10 +673,18 @@ module.exports = {
       const report = rows[0];
 
       const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+
+      const role = String(user.role || req.user.role || '').trim().toLowerCase();
+      const isAdminUser = role === 'admin' || isAdmin(req);
+      if (role !== 'ngo' && !isAdminUser) {
+        return failure(res, 403, 'Only NGOs and Admins can list a rescued stray for adoption.');
+      }
+
       const userEmail = (user.email || req.user.email || '').toLowerCase();
       const claimedEmail = (report.claimed_by_email || '').toLowerCase();
 
-      if (!isAdmin(req) && userEmail !== claimedEmail) {
+      if (!isAdminUser && userEmail !== claimedEmail) {
         return failure(res, 403, 'Only the rescuer who claimed and rescued this stray can list it for adoption.');
       }
 
@@ -672,6 +850,59 @@ module.exports = {
     } catch (error) {
       console.error('Error in dismissReport:', error);
       return failure(res, 500, 'Failed to dismiss stray report: ' + error.message);
+    }
+  },
+
+  // 9. Reporter or Admin Re-open Claimed Report without Rescue Photo (POST /api/strays/:id/reopen)
+  reopenReport: async (req, res) => {
+    try {
+      const user = await getUserInfo(req.user.id);
+      if (!user) return failure(res, 401, 'User account not found');
+
+      const [rows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      if (!rows.length) return failure(res, 404, 'Stray report not found');
+
+      const report = rows[0];
+      const role = String(user.role || req.user.role || '').trim().toLowerCase();
+      const isAdminUser = role === 'admin' || isAdmin(req);
+      const userEmail = (user.email || req.user.email || '').trim().toLowerCase();
+      const reporterEmail = (report.reporter_email || '').trim().toLowerCase();
+      const isOriginalReporter =
+        (report.reporter_id != null && Number(report.reporter_id) === Number(req.user.id)) ||
+        (Boolean(reporterEmail) && reporterEmail === userEmail);
+
+      if (!isAdminUser && !isOriginalReporter) {
+        return failure(res, 403, 'Only the original reporter or an admin can re-open this stray report.');
+      }
+
+      if (String(report.status || '').trim().toLowerCase() !== 'claimed') {
+        return failure(res, 400, 'Only claimed stray reports can be re-opened.');
+      }
+
+      const hasRescuePhoto =
+        (report.rescue_photo_url && String(report.rescue_photo_url).trim().length > 0) ||
+        (report.rescue_proof_url && String(report.rescue_proof_url).trim().length > 0);
+      if (hasRescuePhoto) {
+        return failure(res, 400, 'Cannot re-open: a rescue photo has already been uploaded.');
+      }
+
+      await db.query(
+        "UPDATE stray_reports SET status = 'Reported', claimed_by = NULL, claimed_by_ngo_id = NULL, claimed_by_email = NULL, claimed_by_name = NULL, claimed_at = NULL WHERE id = ?",
+        [req.params.id]
+      );
+
+      const [updatedRows] = await db.query('SELECT * FROM stray_reports WHERE id = ?', [req.params.id]);
+      const updatedReport = normalizeMedia(req, updatedRows[0]);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Stray alert re-opened for rescue.',
+        report: updatedReport,
+        data: updatedReport
+      });
+    } catch (error) {
+      console.error('Error in reopenReport:', error);
+      return failure(res, 500, 'Failed to re-open stray report: ' + error.message);
     }
   }
 };

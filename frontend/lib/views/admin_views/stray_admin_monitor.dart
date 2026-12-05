@@ -1,34 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../custom_widgets/app_back_button.dart';
+import '../../custom_widgets/admin_ui.dart';
 import '../../custom_widgets/app_network_image.dart';
 import '../../custom_widgets/pet_match_loader.dart';
 import '../../helpers/locator.dart';
 import '../../models/response_models/stray_report.dart';
 import '../../services/dialog_service.dart';
 import '../../viewModel/stray_view_model.dart';
+import '../stray/stray_report_detail_screen.dart';
 
 class AdminStrayMonitorScreen extends StatefulWidget {
-  const AdminStrayMonitorScreen({super.key});
+  final String? initialFilter;
+  const AdminStrayMonitorScreen({super.key, this.initialFilter});
 
   @override
   State<AdminStrayMonitorScreen> createState() => _AdminStrayMonitorScreenState();
 }
 
 class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
-  String _selectedStatusFilter = 'All';
+  late String _selectedStatusFilter;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
-  static const Color espresso = Color(0xFF3D1B00);
+  static const Color espresso = AdminTheme.espressoDark;
 
   @override
   void initState() {
     super.initState();
+    _selectedStatusFilter = widget.initialFilter ?? 'All';
     Future.microtask(() {
       if (mounted) {
         context.read<StrayViewModel>().fetchStrays(includeAll: true);
       }
     });
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -46,61 +57,96 @@ class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
         return true;
       }).toList();
     }
+    if (_searchQuery.isNotEmpty) {
+      displayReports = displayReports.where((r) {
+        final species = r.species.toLowerCase();
+        final breed = (r.detectedBreed ?? '').toLowerCase();
+        final loc = (r.locationLabel ?? '').toLowerCase();
+        final id = r.id.toString();
+        return species.contains(_searchQuery) ||
+            breed.contains(_searchQuery) ||
+            loc.contains(_searchQuery) ||
+            id.contains(_searchQuery);
+      }).toList();
+    }
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade100,
-      appBar: AppBar(
-        backgroundColor: espresso,
-        leading: const AppBackButton(color: Colors.white),
-        title: const Text(
-          'Stray Rescue & Triage Monitor',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh Monitor',
-            icon: const Icon(Icons.refresh, color: Colors.white),
-            onPressed: () => vm.fetchStrays(includeAll: true),
+      backgroundColor: AdminTheme.bgCream,
+      body: Column(
+        children: [
+          AdminHeader(
+            title: 'Stray Rescue & Triage Monitor',
+            centerTitle: true,
+            onBack: () => Navigator.of(context).pop(),
+            onRefresh: () => vm.fetchStrays(includeAll: true),
+          ),
+          Expanded(
+            child: RefreshIndicator(
+              color: AdminTheme.espressoDark,
+              onRefresh: () => vm.fetchStrays(includeAll: true),
+              child: Column(
+                children: [
+                  // Top Summary Metric Pills
+                  _buildMetricPills(vm),
+
+                  // Search Bar
+                  AdminSearchBar(
+                    controller: _searchController,
+                    onChanged: (val) =>
+                        setState(() => _searchQuery = val.trim().toLowerCase()),
+                    onClear: () => setState(() => _searchQuery = ''),
+                    hintText: 'Search by species, breed, or location...',
+                  ),
+
+                  // Status Filter Tabs
+                  AdminFilterChips(
+                    options: const [
+                      'All',
+                      'Active',
+                      'Critical',
+                      'Claimed',
+                      'Rescued',
+                      'Dismissed',
+                    ],
+                    selected: _selectedStatusFilter,
+                    onSelected: (val) =>
+                        setState(() => _selectedStatusFilter = val),
+                  ),
+                  const SizedBox(height: 6),
+
+                  // Reports List
+                  Expanded(
+                    child: vm.isLoading
+                        ? const Center(
+                            child: PetMatchLoader(
+                                message: 'Loading stray monitoring feed...'))
+                        : displayReports.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No stray alerts found under this category.',
+                                  style: TextStyle(color: Colors.black54),
+                                ),
+                              )
+                            : ListView.builder(
+                                padding:
+                                    const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                                itemCount: displayReports.length,
+                                itemBuilder: (ctx, i) =>
+                                    _buildAdminStrayCard(displayReports[i], vm),
+                              ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () => vm.fetchStrays(includeAll: true),
-        child: Column(
-          children: [
-            // Top Summary Metric Pills
-            _buildMetricPills(vm),
-
-            // Status Filter Tabs
-            _buildFilterTabs(),
-
-            // Reports List
-            Expanded(
-              child: vm.isLoading
-                  ? const Center(child: PetMatchLoader(message: 'Loading stray monitoring feed...'))
-                  : displayReports.isEmpty
-                      ? const Center(
-                          child: Text(
-                            'No stray alerts found under this category.',
-                            style: TextStyle(color: Colors.black54),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(left: 12, right: 12, top: 8, bottom: 24),
-                          itemCount: displayReports.length,
-                          itemBuilder: (ctx, i) => _buildAdminStrayCard(displayReports[i], vm),
-                        ),
-            ),
-          ],
-        ),
       ),
     );
   }
 
   Widget _buildMetricPills(StrayViewModel vm) {
     return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(
         children: [
           _metricPill('Active', vm.activeCount.toString(), Colors.blue.shade700),
@@ -120,9 +166,9 @@ class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 8),
         decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: color.withOpacity(0.4)),
+          color: AdminTheme.cardSurface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.45)),
         ),
         child: Column(
           children: [
@@ -141,65 +187,35 @@ class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
     );
   }
 
-  Widget _buildFilterTabs() {
-    final filters = ['All', 'Active', 'Critical', 'Claimed', 'Rescued', 'Dismissed'];
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 8),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: filters.map((filter) {
-            final isSelected = _selectedStatusFilter == filter;
-            return Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: ChoiceChip(
-                label: Text(
-                  filter,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                    color: isSelected ? Colors.white : Colors.black87,
-                  ),
-                ),
-                selected: isSelected,
-                selectedColor: espresso,
-                backgroundColor: Colors.grey.shade200,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _selectedStatusFilter = filter),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-
   Widget _buildAdminStrayCard(StrayReport report, StrayViewModel vm) {
     final bool hasProof = report.rescueProofUrl != null && report.rescueProofUrl!.isNotEmpty;
 
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      elevation: 2,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Species & Breed + Status/Severity
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    '${report.species} ${report.detectedBreed != null ? '• ${report.detectedBreed}' : ''} (#${report.id})',
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: espresso),
-                  ),
+    return AdminCard(
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => StrayReportDetailScreen(report: report),
+          ),
+        );
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top Row: Species & Breed + Status/Severity
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  '${report.species} ${report.detectedBreed != null ? '• ${report.detectedBreed}' : ''} (#${report.id})',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: espresso),
+                  overflow: TextOverflow.ellipsis,
                 ),
-                _buildStatusPill(report),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              _buildStatusPill(report),
+            ],
+          ),
             const SizedBox(height: 8),
 
             // Photos Row (Initial photo + Rescue proof photo if rescued)
@@ -329,39 +345,58 @@ class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.green.shade800,
-                      side: BorderSide(color: Colors.green.shade800),
-                      visualDensity: VisualDensity.compact,
+                  child: SizedBox(
+                    height: 38,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.green.shade800,
+                        side: BorderSide(color: Colors.green.shade800),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: const Text(
+                        'Force Close / Resolved',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onPressed: report.isRescued
+                          ? null
+                          : () => _handleAdminClose(report, vm),
                     ),
-                    icon: const Icon(Icons.check_circle_outline, size: 16),
-                    label: const Text('Force Close / Resolved', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    onPressed: report.isRescued
-                        ? null
-                        : () => _handleAdminClose(report, vm),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.red.shade800,
-                      side: BorderSide(color: Colors.red.shade800),
-                      visualDensity: VisualDensity.compact,
+                  child: SizedBox(
+                    height: 38,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.red.shade800,
+                        side: BorderSide(color: Colors.red.shade800),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: const Text(
+                        'Dismiss Fake',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onPressed: report.isDismissed
+                          ? null
+                          : () => _handleDismissFake(report, vm),
                     ),
-                    icon: const Icon(Icons.delete_outline, size: 16),
-                    label: const Text('Dismiss Fake', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    onPressed: report.isDismissed
-                        ? null
-                        : () => _handleDismissFake(report, vm),
                   ),
                 ),
               ],
             ),
           ],
         ),
-      ),
     );
   }
 
@@ -388,10 +423,10 @@ class _AdminStrayMonitorScreenState extends State<AdminStrayMonitorScreen> {
       fg = Colors.orange.shade900;
     }
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
-      child: Text(text, style: TextStyle(color: fg, fontWeight: FontWeight.bold, fontSize: 11)),
+    return AdminStatusBadge(
+      label: text,
+      foregroundColor: fg,
+      backgroundColor: bg,
     );
   }
 

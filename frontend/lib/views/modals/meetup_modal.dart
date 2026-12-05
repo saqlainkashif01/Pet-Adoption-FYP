@@ -579,17 +579,45 @@ class MeetupModal extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                // Payment Button
-                GestureDetector(
-                  onTap: () async {
-                    viewModel.gotoPaymentPage();
-                  },
-                  child: _buildIconButton(
-                    icon: Icons.payment,
-                    label: 'Pay',
-                    color: Colors.greenAccent,
+                // Payment Button (hidden for free adoptions)
+                if (viewModel.meets?.isFreeAdoption == true)
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.green.withValues(alpha: 0.2),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                          color: Colors.greenAccent.withValues(alpha: 0.7)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle,
+                            color: Colors.greenAccent, size: 16),
+                        SizedBox(width: 6),
+                        Text(
+                          'Free Adoption • No Payment Required',
+                          style: TextStyle(
+                            color: Colors.greenAccent,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    onTap: () async {
+                      viewModel.gotoPaymentPage();
+                    },
+                    child: _buildIconButton(
+                      icon: Icons.payment,
+                      label: 'Pay',
+                      color: Colors.greenAccent,
+                    ),
                   ),
-                ),
 
                 // Verification Button
                 GestureDetector(

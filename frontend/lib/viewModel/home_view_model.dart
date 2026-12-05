@@ -53,6 +53,73 @@ class HomeViewModel extends BaseViewModel {
   List<PetResponse>? filteredPets;
   bool isSearching = false;
   String searchQuery = "";
+  String selectedAnimal = "";
+  String selectedBreed = "";
+  bool freeOnly = false;
+
+  List<String> get availableBreeds {
+    if (pets == null || pets!.isEmpty) return [];
+
+    final candidatePets = selectedAnimal.trim().isEmpty
+        ? pets!
+        : pets!.where((p) =>
+            p.animal?.toLowerCase() == selectedAnimal.toLowerCase());
+
+    final breedsSet = <String>{};
+    for (final pet in candidatePets) {
+      final breed = pet.breed?.trim();
+      if (breed != null &&
+          breed.isNotEmpty &&
+          breed.toLowerCase() != 'unknown' &&
+          breed.toLowerCase() != 'unconfirmed' &&
+          breed.toLowerCase() != 'breed unconfirmed') {
+        breedsSet.add(breed);
+      }
+    }
+
+    final sorted = breedsSet.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return sorted;
+  }
+
+  void _applyFilters() {
+    if (pets == null) {
+      filteredPets = [];
+      return;
+    }
+    final q = searchQuery.trim().toLowerCase();
+    filteredPets = pets!.where((pet) {
+      final matchesSearch = q.isEmpty ||
+          (pet.name?.toLowerCase().contains(q) ?? false) ||
+          (pet.breed?.toLowerCase().contains(q) ?? false);
+      final matchesAnimal = selectedAnimal.trim().isEmpty ||
+          (pet.animal?.toLowerCase() == selectedAnimal.toLowerCase());
+      final matchesBreed = selectedBreed.trim().isEmpty ||
+          (pet.breed?.trim().toLowerCase() == selectedBreed.trim().toLowerCase());
+      final matchesFree = !freeOnly || pet.isFreeAdoption;
+      return matchesSearch && matchesAnimal && matchesBreed && matchesFree;
+    }).toList();
+  }
+
+  void toggleFreeOnly() {
+    freeOnly = !freeOnly;
+    _applyFilters();
+    notifyListeners();
+  }
+
+  void filterByBreed(String breed) {
+    final clean = breed.trim();
+    if (clean.isEmpty ||
+        clean.toLowerCase() == 'all breeds' ||
+        clean.toLowerCase() == 'all' ||
+        clean.toLowerCase() == selectedBreed.toLowerCase()) {
+      selectedBreed = "";
+    } else {
+      selectedBreed = clean;
+    }
+    _applyFilters();
+    notifyListeners();
+  }
 
   // Add this method to toggle search mode
   void toggleSearch() {
@@ -60,7 +127,7 @@ class HomeViewModel extends BaseViewModel {
     if (!isSearching) {
       // Clear search when closing
       searchQuery = "";
-      searchPets("");
+      _applyFilters();
     }
     notifyListeners();
   }
@@ -68,24 +135,7 @@ class HomeViewModel extends BaseViewModel {
   // Add this method to handle search
   void searchPets(String query) {
     searchQuery = query;
-
-    if (query.trim().isEmpty) {
-      // If search is empty, apply current animal filter or show all
-      if (selectedAnimal.isEmpty) {
-        unfilterAnimals();
-      } else {
-        filteredSelection(selectedAnimal);
-      }
-    } else {
-      // Search across all pets, combining with animal filter if active
-      filteredPets = pets?.where((pet) {
-        final matchesSearch =
-            pet.name?.toLowerCase().contains(query.toLowerCase()) ?? false;
-        final matchesAnimal = selectedAnimal.isEmpty ||
-            (pet.animal?.toLowerCase() == selectedAnimal.toLowerCase());
-        return matchesSearch && matchesAnimal;
-      }).toList();
-    }
+    _applyFilters();
     notifyListeners();
   }
 
@@ -100,6 +150,9 @@ class HomeViewModel extends BaseViewModel {
     try {
       loading(true);
       selectedAnimal = "";
+      selectedBreed = "";
+      freeOnly = false;
+      boolValue = false;
       petSelection.clear();
       final currentUserId = _globalService.getuser()?.userId;
 
@@ -113,7 +166,7 @@ class HomeViewModel extends BaseViewModel {
               .map((json) =>
                   PetResponse.fromJson(json as Map<String, dynamic>))
               .toList();
-          filteredPets = List.from(pets!);
+          _applyFilters();
           for (var d in pets!) {
             final animal = d.animal;
             if (animal != null && !petSelection.contains(animal)) {
@@ -143,7 +196,7 @@ class HomeViewModel extends BaseViewModel {
                   pet.isAvailable &&
                   (currentUserId == null || pet.donorId != currentUserId))
               .toList();
-          filteredPets = List.from(pets!);
+          _applyFilters();
 
           for (var d in pets!) {
             final animal = d.animal;
@@ -169,37 +222,36 @@ class HomeViewModel extends BaseViewModel {
   }
 
   void unfilterAnimals() {
-    filteredPets = List.from(pets ?? []);
+    selectedAnimal = "";
+    selectedBreed = "";
+    freeOnly = false;
+    _applyFilters();
+    notifyListeners();
   }
 
   void viewAll(bool value) {
     boolValue = value;
     if (value) {
       selectedAnimal = "";
-      unfilterAnimals();
+      selectedBreed = "";
+      freeOnly = false;
+      _applyFilters();
     }
     notifyListeners();
   }
 
-  String selectedAnimal = "";
-
   void filteredSelection(String name) {
     if (name.toLowerCase() == selectedAnimal.toLowerCase()) {
       selectedAnimal = "";
-      unfilterAnimals();
+      selectedBreed = "";
+      _applyFilters();
       notifyListeners();
       return;
     }
     boolValue = false;
     selectedAnimal = name;
-    if (name.trim().isEmpty) {
-      unfilterAnimals();
-    } else {
-      filteredPets = pets
-          ?.where((u) =>
-              u.animal?.toLowerCase().contains(name.toLowerCase()) ?? false)
-          .toList();
-    }
+    selectedBreed = "";
+    _applyFilters();
     notifyListeners();
   }
 

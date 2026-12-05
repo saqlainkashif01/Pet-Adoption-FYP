@@ -73,7 +73,7 @@ class PetCareFields extends StatelessWidget {
                 const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
-                    'Help Our AI Find the Best Forever Home',
+                    'Match With the Right Home',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -85,7 +85,7 @@ class PetCareFields extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              "Sharing honest, accurate details about this pet's behavior and care needs powers our compatibility engine—matching them with adopters whose lifestyle truly fits and preventing stressful returns. Leave any field as 'Unknown' if you're unsure.",
+              "Share accurate behavior and care details to match this pet with a compatible lifestyle. Leave any field as 'Unknown' if unsure.",
               style: TextStyle(
                 fontSize: 12,
                 height: 1.35,

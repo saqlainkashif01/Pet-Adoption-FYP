@@ -175,7 +175,8 @@ class DetailViewModel extends BaseViewModel {
 
   Future<void> gotoMessage() async {
     final currentUserId = _globalService.getuser()?.userId;
-    if (pet?.donorId != null && pet?.donorId == currentUserId) {
+    if ((pet?.donorId != null && pet?.donorId == currentUserId) ||
+        (pet?.ownerId != null && pet?.ownerId == currentUserId)) {
       _dialogService
           .showBeautifulToast('You cannot start a chat on your own listing.');
       return;

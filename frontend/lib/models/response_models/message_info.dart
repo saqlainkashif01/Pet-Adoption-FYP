@@ -12,6 +12,8 @@ class MessageInfo {
   String? donorId;
   String? adopterId;
   String? role;
+  String? petStatus;
+  String? adoptedBy;
   int unreadCount;
 
   MessageInfo({
@@ -28,6 +30,8 @@ class MessageInfo {
     this.donorId,
     this.adopterId,
     this.role,
+    this.petStatus,
+    this.adoptedBy,
     this.unreadCount = 0,
   });
 
@@ -49,6 +53,8 @@ class MessageInfo {
       donorId: json['donor_id']?.toString(),
       adopterId: json['adopter_id']?.toString(),
       role: json['role']?.toString(),
+      petStatus: json['pet_status']?.toString(),
+      adoptedBy: json['adopted_by']?.toString() ?? json['adopter_id']?.toString(),
       unreadCount: int.tryParse(json['unread_count']?.toString() ?? '') ?? 0,
     );
   }
@@ -68,6 +74,8 @@ class MessageInfo {
       if (donorId != null) 'donor_id': donorId,
       if (adopterId != null) 'adopter_id': adopterId,
       if (role != null) 'role': role,
+      if (petStatus != null) 'pet_status': petStatus,
+      if (adoptedBy != null) 'adopted_by': adoptedBy,
       'unread_count': unreadCount,
     };
   }

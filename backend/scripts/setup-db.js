@@ -27,7 +27,7 @@ async function main() {
     const additions = {
       SecureMeetup: { approval:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", rejection_reason:'TEXT NULL' },
       MeetupRequest: { latitude:'DECIMAL(10,7) NULL', longitude:'DECIMAL(10,7) NULL', add_verification:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", status:"VARCHAR(50) NOT NULL DEFAULT 'pending'" },
-      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE', latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL', location_label: 'VARCHAR(255) NULL' },
+      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE', latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL', location_label: 'VARCHAR(255) NULL', adopted_by: 'INT NULL' },
       Message: { pet_id: 'INT NULL', donor_id: 'INT NULL', adopter_id: 'INT NULL', is_read: 'TINYINT(1) NOT NULL DEFAULT 0' },
       favorites: { created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' },
       healthinfo: { details: 'TEXT NULL', vaccination_id: 'INT NULL', disease_id: 'INT NULL', disability_id: 'INT NULL' },
@@ -110,6 +110,7 @@ async function main() {
         await connection.query("ALTER TABLE notifications ADD INDEX idx_user_role (user_id, target_role)");
       } catch (_) {}
     }
+    await require('../api/pet-return/pet-return.setup').setupPetReturnTables(connection);
     console.log('Database setup complete. Existing rows were retained.');
   } finally { await connection.end(); }
 }

@@ -3,13 +3,18 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
-bool get supported =>
-    Platform.isWindows || Platform.isMacOS || Platform.isLinux;
+bool get supported => true;
+
 Future<String?> savePhoto(Uint8List bytes, String filename, String mime) async {
-  if (!supported) throw StateError('Photo downloads are available on desktop.');
-  final directory = await getDownloadsDirectory();
+  Directory? directory;
+  try {
+    directory = await getDownloadsDirectory();
+  } catch (_) {}
+  try {
+    directory ??= await getApplicationDocumentsDirectory();
+  } catch (_) {}
   if (directory == null) {
-    throw StateError('Could not locate your Downloads folder.');
+    throw StateError('Could not locate storage folder on device.');
   }
   await directory.create(recursive: true);
   var file = File(path.join(directory.path, filename));

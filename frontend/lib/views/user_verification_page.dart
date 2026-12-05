@@ -309,23 +309,30 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.lock_rounded, size: 18, color: Color(0xFF5D1F00)),
-                  SizedBox(width: 8),
-                  Text(
-                    'Submitted CNIC Record',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF5D1F00),
+              const Expanded(
+                child: Row(
+                  children: [
+                    Icon(Icons.lock_rounded, size: 18, color: Color(0xFF5D1F00)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Submitted CNIC Record',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF5D1F00),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: const Color(0xFFFFF4E8),
                   borderRadius: BorderRadius.circular(20),
@@ -334,7 +341,7 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
                 child: const Text(
                   'Encrypted & Locked',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 11.5,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF5D1F00),
                   ),
@@ -438,9 +445,11 @@ class _UserVerificationPageState extends State<UserVerificationPage> {
             ),
           ),
         ),
+        const SizedBox(width: 12),
         Expanded(
           child: Text(
             value,
+            textAlign: TextAlign.right,
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w600,

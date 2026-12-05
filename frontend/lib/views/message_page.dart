@@ -1,3 +1,4 @@
+import 'dart:math' show min;
 import 'dart:ui';
 
 import 'package:petadoption/custom_widgets/app_network_image.dart';
@@ -12,6 +13,7 @@ import '../helpers/locator.dart';
 import '../services/navigation_service.dart';
 import '../viewModel/message_view_model.dart'; // adjust path
 import '../custom_widgets/stateful_wrapper.dart';
+import 'message_info.dart';
 
 class MessagePage extends StatefulWidget {
   const MessagePage({super.key});
@@ -46,123 +48,152 @@ class _MessagePageState extends State<MessagePage> {
         }
         if (viewModel.activePetId != null &&
             viewModel.activePetId!.trim().isNotEmpty) {
+          viewModel.fetchActivePet();
           viewModel.fetchActiveAdoptionApplication();
         }
       },
       onDispose: () {
         viewModel.disposeSocket();
       },
-      child: Scaffold(
-        key: scaffoldKey,
-        backgroundColor: pageBackground,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+        ),
+        child: Scaffold(
+          key: scaffoldKey,
+          backgroundColor: pageBackground,
 
-        // 🔥 Drawer added here
-        endDrawer: Drawer(
-          backgroundColor: Colors.transparent,
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Color(0xFF1C0B00).withValues(alpha: 0.9),
-                  Color(0xFF3D1B00).withValues(alpha: 0.95),
-                ],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
+          // 🔥 Drawer added here
+          endDrawer: Drawer(
+            width: min(MediaQuery.of(context).size.width * 0.68, 280),
+            backgroundColor: Colors.transparent,
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Color(0xFF1C0B00).withValues(alpha: 0.9),
+                    Color(0xFF3D1B00).withValues(alpha: 0.95),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
               ),
-            ),
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: BackdropFilter(
-                    filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                    child: Container(
-                      width: double.infinity,
-                      margin: const EdgeInsets.all(12),
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 16, horizontal: 20),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color(0xFF3D1B00).withValues(alpha: 0.6),
-                            Color(0xFFFF7700).withValues(alpha: 0.4),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: Colors.orangeAccent.withValues(alpha: 0.4)),
-                      ),
-                      child: const Center(
-                        child: Text(
-                          'Active Events',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 24,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 1.2,
+              child: SafeArea(
+                child: Column(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                        child: Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 12, horizontal: 16),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                Color(0xFF3D1B00).withValues(alpha: 0.6),
+                                Color(0xFFFF7700).withValues(alpha: 0.4),
+                              ],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color:
+                                    Colors.orangeAccent.withValues(alpha: 0.4)),
+                          ),
+                          child: const Center(
+                            child: Text(
+                              'Active Events',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                Expanded(
-                  child: viewModel.listItems.isNotEmpty
-                      ? ListView.builder(
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          itemCount: viewModel.listItems.length,
-                          itemBuilder: (context, index) => AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            margin: const EdgeInsets.symmetric(vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Color(0xFF4A2C18).withValues(alpha: 0.8),
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.2),
-                                  blurRadius: 6,
-                                  offset: const Offset(2, 4),
+                    Expanded(
+                      child: viewModel.listItems.isNotEmpty
+                          ? ListView.builder(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 12),
+                              itemCount: viewModel.listItems.length,
+                              itemBuilder: (context, index) =>
+                                  AnimatedContainer(
+                                duration: const Duration(milliseconds: 300),
+                                height: 46,
+                                margin: const EdgeInsets.symmetric(vertical: 5),
+                                decoration: BoxDecoration(
+                                  color:
+                                      Color(0xFF4A2C18).withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(12),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color:
+                                          Colors.black.withValues(alpha: 0.2),
+                                      blurRadius: 6,
+                                      offset: const Offset(2, 4),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                            child: ListTile(
-                              title: Text(
-                                viewModel.listItems[index],
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 18,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(12),
+                                    hoverColor:
+                                        Colors.orange.withValues(alpha: 0.1),
+                                    splashColor:
+                                        Colors.orange.withValues(alpha: 0.2),
+                                    onTap: () {
+                                      Navigator.of(context).pop();
+                                      viewModel.onMenuItemTap(
+                                          viewModel.listItems[index], context);
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          viewModel.listItems[index],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const Center(
+                              child: Text(
+                                "No Events Scheduled",
+                                style: TextStyle(
+                                  color: Colors.orangeAccent,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                  vertical: 8, horizontal: 16),
-                              onTap: () {
-                                Navigator.of(context).pop();
-                                viewModel.onMenuItemTap(
-                                    viewModel.listItems[index], context);
-                              },
-                              hoverColor: Colors.orange.withValues(alpha: 0.1),
-                              splashColor: Colors.orange.withValues(alpha: 0.2),
                             ),
-                          ),
-                        )
-                      : const Center(
-                          child: Text(
-                            "No Events Scheduled",
-                            style: TextStyle(
-                              color: Colors.orangeAccent,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
 
         body: SafeArea(
           child: Column(
@@ -190,6 +221,7 @@ class _MessagePageState extends State<MessagePage> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -309,7 +341,33 @@ class _MessagePageState extends State<MessagePage> {
               ],
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Delete Chat',
+            onPressed: () async {
+              final targetUserId =
+                  viewModel.currentInfo?.userId ?? viewModel.receiverId;
+              if (targetUserId == null || targetUserId.trim().isEmpty) return;
+              final confirmed = await showDeleteChatConfirmationDialog(context);
+              if (!confirmed || !context.mounted) return;
+              final deleted = await viewModel.deleteConversation(
+                otherUserId: targetUserId,
+                petId: viewModel.currentInfo?.petId ?? viewModel.activePetId,
+                petName:
+                    viewModel.currentInfo?.petName ?? viewModel.activePet?.name,
+              );
+              if (deleted && context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Chat deleted'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+                Navigator.of(context).pop();
+              }
+            },
+            icon: const Icon(Icons.delete_outline, color: Colors.white),
+          ),
           // Menu button always visible
           IconButton(
             onPressed: () async {
@@ -324,52 +382,155 @@ class _MessagePageState extends State<MessagePage> {
   }
 
   Widget _buildPetActionBar(BuildContext context, MessageViewModel viewModel) {
-    final petName = viewModel.currentInfo?.petName ?? 'Pet';
-    final petImage = viewModel.currentInfo?.petImage;
+    final pet = viewModel.activePet;
+    final petName = pet?.name ?? viewModel.currentInfo?.petName ?? 'Pet';
+    final petImage = pet?.image ?? viewModel.currentInfo?.petImage;
     final app = viewModel.activeAdoptionApplication;
     final isDonor = viewModel.isDonorMode;
+    final currentUserId =
+        (viewModel.user?.userId ?? viewModel.senderId ?? '').trim();
 
-    String actionText = 'Apply for Adoption';
-    IconData actionIcon = Icons.pets;
-    VoidCallback? onAction;
+    final petStatusRaw =
+        (pet?.status ?? viewModel.currentInfo?.petStatus ?? '')
+            .trim()
+            .toLowerCase();
+    final isAdopted = petStatusRaw == 'adopted' ||
+        pet?.isAdopted == true ||
+        pet?.isAdoptedClean == true;
 
-    if (isDonor) {
-      if (app != null) {
-        actionText = 'Review Application';
-        actionIcon = Icons.rate_review;
-        onAction = () => viewModel.reviewApplicationModal(context);
-      } else {
-        actionText = 'Awaiting Application';
-        actionIcon = Icons.hourglass_top;
-        onAction = null;
-      }
-    } else {
-      if (app == null) {
-        actionText = 'Apply for Adoption';
-        actionIcon = Icons.pets;
-        onAction = () => viewModel.applyForAdoptionModal(context);
-      } else {
-        actionText = 'View Application';
-        actionIcon = Icons.assignment_outlined;
-        onAction = () => viewModel.reviewApplicationModal(context);
-      }
-    }
+    final adoptedBy = (pet?.adoptedBy ??
+            pet?.adopterId ??
+            viewModel.currentInfo?.adoptedBy ??
+            viewModel.currentInfo?.adopterId ??
+            '')
+        .trim();
+    final appStatus = (app?['status']?.toString() ?? '').toLowerCase();
+    final appAdopterId = (app?['adopter_id']?.toString() ?? '').trim();
+
+    final bool isAdoptedByYou = isAdopted &&
+        currentUserId.isNotEmpty &&
+        ((adoptedBy.isNotEmpty && adoptedBy == currentUserId) ||
+            (appAdopterId == currentUserId &&
+                (appStatus == 'approved' || appStatus == 'completed')));
 
     Color statusColor = const Color(0xFFFF7700);
     String statusLabel = 'In Discussion';
-    if (app != null) {
-      statusLabel = app['status']?.toString() ?? 'In Discussion';
-      final s = statusLabel.toLowerCase();
-      if (s.contains('approved')) {
+    Widget? actionWidget;
+
+    if (isAdopted) {
+      if (isAdoptedByYou) {
+        statusLabel = 'Adopted by You';
         statusColor = Colors.green.shade700;
-      } else if (s.contains('pending')) {
-        statusColor = const Color(0xFFD97706);
-      } else if (s.contains('rejected')) {
-        statusColor = Colors.red.shade700;
-      } else if (s.contains('completed')) {
-        statusColor = const Color(0xFF5D1F00);
+        // Replace Apply for Adoption with disabled "Adopted" pill
+        actionWidget = Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: Colors.green.shade50,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: Colors.green.shade300,
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
+              const SizedBox(width: 4),
+              Text(
+                'Adopted',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade800,
+                ),
+              ),
+            ],
+          ),
+        );
+      } else {
+        statusLabel = 'Already Adopted';
+        statusColor = const Color(0xFF8D6E63);
+        // Remove Apply for Adoption button completely
+        actionWidget = null;
       }
+    } else {
+      String actionText = 'Apply for Adoption';
+      IconData actionIcon = Icons.pets;
+      VoidCallback? onAction;
+
+      if (isDonor) {
+        if (app != null) {
+          actionText = 'Review Application';
+          actionIcon = Icons.rate_review;
+          onAction = () => viewModel.reviewApplicationModal(context);
+        } else {
+          actionText = 'Awaiting Application';
+          actionIcon = Icons.hourglass_top;
+          onAction = null;
+        }
+      } else {
+        if (app == null) {
+          actionText = 'Apply for Adoption';
+          actionIcon = Icons.pets;
+          onAction = () => viewModel.applyForAdoptionModal(context);
+        } else {
+          actionText = 'View Application';
+          actionIcon = Icons.assignment_outlined;
+          onAction = () => viewModel.reviewApplicationModal(context);
+        }
+      }
+
+      if (app != null) {
+        final rawStatus = app['status']?.toString() ?? 'In Discussion';
+        final isApplicantVerified = app['is_kyc_verified'] == true ||
+            (app['adopter_role'] ?? '').toString().toLowerCase() == 'ngo';
+        final s = rawStatus.toLowerCase();
+        if (s.contains('approved')) {
+          statusLabel = 'Approved';
+          statusColor = Colors.green.shade700;
+        } else if (s.contains('pending')) {
+          statusColor = const Color(0xFFD97706);
+          if (isApplicantVerified) {
+            statusLabel = 'Pending Donor Approval';
+          } else if (s.contains('identity') || s.contains('verification')) {
+            statusLabel = 'Pending Identity Verification';
+          } else {
+            statusLabel = 'Pending Donor Approval';
+          }
+        } else if (s.contains('rejected')) {
+          statusLabel = 'Rejected';
+          statusColor = Colors.red.shade700;
+        } else if (s.contains('completed')) {
+          statusLabel = 'Completed';
+          statusColor = const Color(0xFF5D1F00);
+        } else {
+          statusLabel = rawStatus;
+        }
+      }
+
+      actionWidget = ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: onAction != null
+              ? const Color(0xFF5D1F00)
+              : Colors.grey.shade400,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        onPressed: onAction,
+        icon: Icon(actionIcon, size: 14),
+        label: Text(
+          actionText,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+        ),
+      );
     }
+
+    final showAdoptedBannerNote = isAdopted && !isAdoptedByYou;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -388,99 +549,120 @@ class _MessagePageState extends State<MessagePage> {
           ),
         ],
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: (petImage != null && petImage.isNotEmpty)
-                ? AppNetworkImage(
-                    imageUrl: petImage,
-                    width: 42,
-                    height: 42,
-                    fit: BoxFit.cover,
-                    placeholder: (_, __) => Container(
-                      width: 42,
-                      height: 42,
-                      color: const Color(0xFFD7CCC8),
+          Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: (petImage != null && petImage.isNotEmpty)
+                    ? AppNetworkImage(
+                        imageUrl: petImage,
+                        width: 42,
+                        height: 42,
+                        fit: BoxFit.cover,
+                        placeholder: (_, __) => Container(
+                          width: 42,
+                          height: 42,
+                          color: const Color(0xFFD7CCC8),
+                        ),
+                        errorWidget: (_, __, ___) => Container(
+                          width: 42,
+                          height: 42,
+                          color: const Color(0xFFD7CCC8),
+                          child: const Icon(Icons.pets,
+                              size: 20, color: Color(0xFF5D4037)),
+                        ),
+                      )
+                    : Container(
+                        width: 42,
+                        height: 42,
+                        color: const Color(0xFFD7CCC8),
+                        child: const Icon(Icons.pets,
+                            size: 20, color: Color(0xFF5D4037)),
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      petName,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: Color(0xFF5D1F00),
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    errorWidget: (_, __, ___) => Container(
-                      width: 42,
-                      height: 42,
-                      color: const Color(0xFFD7CCC8),
-                      child: const Icon(Icons.pets,
-                          size: 20, color: Color(0xFF5D4037)),
+                    const SizedBox(height: 2),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: statusColor.withValues(alpha: 0.4),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  )
-                : Container(
-                    width: 42,
-                    height: 42,
-                    color: const Color(0xFFD7CCC8),
-                    child: const Icon(Icons.pets,
-                        size: 20, color: Color(0xFF5D4037)),
-                  ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  petName,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: Color(0xFF5D1F00),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: statusColor.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(
-                      color: statusColor.withValues(alpha: 0.4),
-                      width: 0.8,
-                    ),
-                  ),
-                  child: Text(
-                    statusLabel,
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: statusColor,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              ),
+              if (actionWidget != null) ...[
+                const SizedBox(width: 8),
+                actionWidget,
               ],
-            ),
+            ],
           ),
-          const SizedBox(width: 8),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: onAction != null
-                  ? const Color(0xFF5D1F00)
-                  : Colors.grey.shade400,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              minimumSize: Size.zero,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
+          if (showAdoptedBannerNote)
+            Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3ECE7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: const Color(0xFFD7CCC8),
+                  width: 0.8,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: const [
+                  Icon(Icons.info_outline, size: 14, color: Color(0xFF8D6E63)),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'This pet has already found a forever home and is no longer accepting applications.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF5D4037),
+                        fontWeight: FontWeight.w500,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-            onPressed: onAction,
-            icon: Icon(actionIcon, size: 14),
-            label: Text(
-              actionText,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-            ),
-          ),
         ],
       ),
     );

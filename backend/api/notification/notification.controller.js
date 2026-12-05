@@ -12,12 +12,12 @@ function buildRoleCondition(activeRole) {
       sql: `AND (
         target_role = 'adopter' 
         OR (target_role IS NULL AND (
-          type IN ('match', 'adoption_status')
-          OR (type = 'adoption' AND title NOT LIKE '%New Adoption%')
-          OR (type = 'payment' AND title NOT LIKE '%Receipt%')
-          OR (type = 'kyc' AND title NOT LIKE '%NGO%')
-          OR (type = 'stray' AND title NOT LIKE '%Rescue%')
-          OR type IN ('chat', 'meetup', 'general')
+          LOWER(type) IN ('match', 'adoption_status', 'pet_return', 'return_request')
+          OR (LOWER(type) = 'adoption' AND title NOT LIKE '%New Adoption%')
+          OR (LOWER(type) = 'payment' AND title NOT LIKE '%Receipt%')
+          OR (LOWER(type) = 'kyc' AND title NOT LIKE '%NGO%')
+          OR (LOWER(type) = 'stray' AND title NOT LIKE '%Rescue%')
+          OR LOWER(type) IN ('chat', 'message', 'meetup', 'general', 'notification')
         ))
       )`,
       params: []
@@ -29,10 +29,10 @@ function buildRoleCondition(activeRole) {
       sql: `AND (
         target_role = 'donor'
         OR (target_role IS NULL AND (
-          type IN ('welfare')
-          OR (type = 'adoption' AND (title LIKE '%New Adoption%' OR title LIKE '%Verified Adoption%'))
-          OR (type = 'payment' AND title LIKE '%Receipt%')
-          OR type IN ('chat', 'meetup')
+          LOWER(type) IN ('welfare', 'pet_return', 'return_request')
+          OR (LOWER(type) = 'adoption' AND (title LIKE '%New Adoption%' OR title LIKE '%Verified Adoption%'))
+          OR (LOWER(type) = 'payment' AND title LIKE '%Receipt%')
+          OR LOWER(type) IN ('chat', 'message', 'meetup')
         ))
       )`,
       params: []
@@ -44,8 +44,8 @@ function buildRoleCondition(activeRole) {
       sql: `AND (
         target_role = 'ngo'
         OR (target_role IS NULL AND (
-          type IN ('stray', 'stray_alert')
-          OR (type = 'kyc' AND title LIKE '%NGO%')
+          LOWER(type) IN ('stray', 'stray_alert', 'pet_return', 'return_request')
+          OR (LOWER(type) = 'kyc' AND title LIKE '%NGO%')
         ))
       )`,
       params: []
@@ -57,7 +57,7 @@ function buildRoleCondition(activeRole) {
       sql: `AND (
         target_role = 'admin'
         OR (target_role IS NULL AND (
-          type IN ('admin')
+          LOWER(type) IN ('admin', 'pet_return', 'return_request')
           OR title LIKE '%Alert%'
           OR title LIKE '%Admin%'
         ))
@@ -80,8 +80,16 @@ module.exports = {
       const activeRole = String(req.query.role || req.user?.role || '').trim().toLowerCase();
       const roleCond = buildRoleCondition(activeRole);
 
+      let hasDataCol = false;
+      try {
+        const [cols] = await db.query("SHOW COLUMNS FROM notifications LIKE 'data'");
+        hasDataCol = cols.length > 0;
+      } catch (_) {}
+
+      const selectFields = `id, user_id, target_role, title, message, type, reference_id, ${hasDataCol ? 'data, ' : ''}is_read, created_at`;
+
       const [notifications] = await db.query(
-        `SELECT id, user_id, target_role, title, message, type, reference_id, is_read, created_at
+        `SELECT ${selectFields}
          FROM notifications
          WHERE user_id = ? ${roleCond.sql}
          ORDER BY created_at DESC, id DESC
@@ -97,11 +105,20 @@ module.exports = {
       );
       const unreadCount = Number(countRows[0]?.unread_count || 0);
 
-      // Normalize is_read as boolean
-      const normalized = notifications.map((n) => ({
-        ...n,
-        is_read: Boolean(n.is_read)
-      }));
+      // Normalize is_read as boolean and parse data if present
+      const normalized = notifications.map((n) => {
+        let parsedData = n.data;
+        if (typeof parsedData === 'string') {
+          try {
+            parsedData = JSON.parse(parsedData);
+          } catch (_) {}
+        }
+        return {
+          ...n,
+          data: parsedData || null,
+          is_read: Boolean(n.is_read)
+        };
+      });
 
       return res.status(200).json({
         success: true,

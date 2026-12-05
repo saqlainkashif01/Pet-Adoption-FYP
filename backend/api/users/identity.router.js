@@ -69,21 +69,42 @@ router.put('/:id',async(req,res)=>{
   const isApproved = status === 'Approved';
 
   if (isApproved) {
-    // 1. Transition any 'Pending Identity Verification' applications by that adopter to 'Pending Owner Approval'
+    // 1. Transition any pending verification applications by that adopter to 'pending'
     const [pendingApps] = await db.query(
       `SELECT a.application_id, a.pet_id, a.donor_id, p.name AS pet_name
        FROM adoption_applications a
        JOIN pets p ON p.pet_id = a.pet_id
-       WHERE a.adopter_id = ? AND a.status = 'Pending Identity Verification'`,
+       WHERE a.adopter_id = ? AND (
+         LOWER(a.status) = 'pending_verification'
+         OR LOWER(a.status) = 'pending_identity_verification'
+         OR LOWER(a.status) = 'pending identity verification'
+       )`,
       [rows[0].user_id]
     );
 
     if (pendingApps.length) {
       await db.query(
-        `UPDATE adoption_applications SET status = 'Pending Owner Approval'
-         WHERE adopter_id = ? AND status = 'Pending Identity Verification'`,
+        `UPDATE adoption_applications SET status = 'pending'
+         WHERE adopter_id = ? AND (
+           LOWER(status) = 'pending_verification'
+           OR LOWER(status) = 'pending_identity_verification'
+           OR LOWER(status) = 'pending identity verification'
+         )`,
         [rows[0].user_id]
       );
+
+      // Also sync applications table
+      try {
+        await db.query(
+          `UPDATE applications SET verification_status = 'pending'
+           WHERE user_id = ? AND (
+             LOWER(verification_status) = 'pending_verification'
+             OR LOWER(verification_status) = 'pending_identity_verification'
+             OR LOWER(verification_status) = 'pending identity verification'
+           )`,
+          [rows[0].user_id]
+        );
+      } catch (_) {}
 
       // Notify relevant pet Donors/NGOs
       for (const app of pendingApps) {

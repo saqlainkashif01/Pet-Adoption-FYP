@@ -165,6 +165,20 @@ test('NGO Registration, Admin Verification, and Stray Claim RBAC', async () => {
     assert.equal(verifiedNgoClaimRes.status, 200, 'Verified NGO must be able to claim stray');
     assert.equal(verifiedNgoClaimRes.body.data.status, 'Claimed');
 
+    // 7b. Verified NGO cancels claim via POST -> 200 SUCCESS and status reset to Reported!
+    const cancelPostRes = await request(port, `/api/strays/${strayId}/cancel-claim`, 'POST', {}, ngoToken);
+    assert.equal(cancelPostRes.status, 200, 'Verified NGO must be able to cancel claim via POST');
+    assert.equal(cancelPostRes.body.stray.status, 'Reported', 'Status must reset to Reported');
+    assert.equal(cancelPostRes.body.stray.claimed_by, null, 'claimed_by must be null');
+    assert.equal(cancelPostRes.body.stray.claimed_at, null, 'claimed_at must be null');
+
+    // 7c. Re-claim and cancel via PATCH
+    await request(port, `/api/strays/${strayId}/claim`, 'PATCH', {}, ngoToken);
+    const cancelPatchRes = await request(port, `/api/strays/${strayId}/cancel-claim`, 'PATCH', {}, ngoToken);
+    assert.equal(cancelPatchRes.status, 200, 'Verified NGO must be able to cancel claim via PATCH');
+    assert.equal(cancelPatchRes.body.stray.status, 'Reported', 'Status must reset to Reported');
+    assert.equal(cancelPatchRes.body.stray.claimed_by, null, 'claimed_by must be null');
+
     // 8. Admin rejects NGO
     const rejectRes = await request(
       port,

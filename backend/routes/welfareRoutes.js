@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const db = require('../config/database').promise();
 const logger = require('../config/logger');
 const { success, failure, isAdmin } = require('../api/common/response');
+const { attachAdopterTrustSummaries } = require('../api/common/adopter_trust');
 const { checkToken } = require('../api/auth/token_validation');
 const upload = require('../api/middleware/upload');
 
@@ -668,7 +669,8 @@ router.get('/my-checkups', async (req, res) => {
         c.id DESC
     `, [userId, userEmail, userEmail, userEmail, adminCheck ? 1 : 0]);
 
-    return success(res, rows);
+    const enrichedRows = await attachAdopterTrustSummaries(db, rows, 'adopter_id');
+    return success(res, enrichedRows);
   } catch (err) {
     logger.error('Error in GET /api/welfare/my-checkups:', err);
     return failure(res, 500, 'Could not retrieve welfare checkups');
@@ -805,12 +807,26 @@ router.post('/checkups/:id/submit', maybeUploadImage, async (req, res) => {
 
     const [updatedRows] = await db.query(`
       SELECT c.*,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+               THEN GREATEST(0, DATEDIFF(NOW(), c.due_date))
+               ELSE 0
+             END AS overdue_days,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+                    AND DATEDIFF(NOW(), c.due_date) >= 7
+               THEN 1
+               ELSE 0
+             END AS is_seven_days_overdue,
              p.name AS pet_name,
              p.breed AS pet_breed,
              p.category AS pet_category,
              p.image_url AS baseline_photo_url,
              u.name AS adopter_name,
-             u.email AS adopter_email
+             u.email AS adopter_email,
+             COALESCE(u.trust_status, 'trusted') AS trust_status,
+             COALESCE(u.is_adoption_restricted, 0) AS is_adoption_restricted,
+             u.trust_flag_reason
       FROM adoption_checkups c
       LEFT JOIN pets p ON p.pet_id = c.pet_id
       LEFT JOIN users u ON u.user_id = c.adopter_id
@@ -852,6 +868,17 @@ router.get('/monitor', async (req, res) => {
 
     const [rows] = await db.query(`
       SELECT c.*,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+               THEN GREATEST(0, DATEDIFF(NOW(), c.due_date))
+               ELSE 0
+             END AS overdue_days,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+                    AND DATEDIFF(NOW(), c.due_date) >= 7
+               THEN 1
+               ELSE 0
+             END AS is_seven_days_overdue,
              p.name AS pet_name,
              p.breed AS pet_breed,
              p.category AS pet_category,
@@ -860,11 +887,18 @@ router.get('/monitor', async (req, res) => {
              adopter.name AS adopter_name,
              adopter.email AS adopter_email,
              adopter.phone_number AS adopter_phone,
+             adopter.role AS adopter_role,
+             adopter.verification_status AS adopter_verification_status,
+             uv.verification_status AS adopter_kyc_status,
+             COALESCE(adopter.trust_status, 'trusted') AS trust_status,
+             COALESCE(adopter.is_adoption_restricted, 0) AS is_adoption_restricted,
+             adopter.trust_flag_reason,
              donor.name AS donor_name,
              donor.email AS donor_email
       FROM adoption_checkups c
       LEFT JOIN pets p ON p.pet_id = c.pet_id
       LEFT JOIN users adopter ON adopter.user_id = c.adopter_id
+      LEFT JOIN user_verifications uv ON uv.user_id = c.adopter_id
       LEFT JOIN users donor ON donor.user_id = p.donor_id
       ${whereClause}
       ORDER BY 
@@ -884,7 +918,8 @@ router.get('/monitor', async (req, res) => {
         c.due_date ASC
     `, params);
 
-    return success(res, rows);
+    const enrichedRows = await attachAdopterTrustSummaries(db, rows, 'adopter_id');
+    return success(res, enrichedRows);
   } catch (err) {
     logger.error('Error in GET /api/welfare/monitor:', err);
     return failure(res, 500, 'Could not retrieve welfare monitoring data');
@@ -926,12 +961,26 @@ router.patch('/checkups/:id/review', async (req, res) => {
 
     const [updatedRows] = await db.query(`
       SELECT c.*,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+               THEN GREATEST(0, DATEDIFF(NOW(), c.due_date))
+               ELSE 0
+             END AS overdue_days,
+             CASE
+               WHEN LOWER(c.status) NOT IN ('submitted', 'verified')
+                    AND DATEDIFF(NOW(), c.due_date) >= 7
+               THEN 1
+               ELSE 0
+             END AS is_seven_days_overdue,
              p.name AS pet_name,
              p.breed AS pet_breed,
              p.category AS pet_category,
              p.image_url AS baseline_photo_url,
              u.name AS adopter_name,
-             u.email AS adopter_email
+             u.email AS adopter_email,
+             COALESCE(u.trust_status, 'trusted') AS trust_status,
+             COALESCE(u.is_adoption_restricted, 0) AS is_adoption_restricted,
+             u.trust_flag_reason
       FROM adoption_checkups c
       LEFT JOIN pets p ON p.pet_id = c.pet_id
       LEFT JOIN users u ON u.user_id = c.adopter_id

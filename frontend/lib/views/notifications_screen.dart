@@ -6,6 +6,7 @@ import '../custom_widgets/pet_match_loader.dart';
 import '../helpers/locator.dart';
 import '../models/response_models/notification_item.dart';
 import '../services/navigation_service.dart';
+import '../viewModel/message_view_model.dart';
 import '../viewModel/notification_view_model.dart';
 
 class NotificationsScreen extends StatefulWidget {
@@ -36,21 +37,128 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
 
     final nav = locator<NavigationService>();
+    final activeRole = context.read<NotificationViewModel>().activeRole;
 
-    if (item.isStrayAlert) {
-      nav.pushNamed(Routes.strayRadar, data: null, args: TransitionType.slideRight);
+    if (item.isReturnRequest) {
+      _handleReturnRequestTap(item, nav, activeRole);
     } else if (item.isChat) {
-      nav.pushNamed(Routes.message_info, data: null, args: TransitionType.slideRight);
-    } else if (item.isAdoption) {
-      nav.pushNamed(Routes.myAdoptions, data: null, args: TransitionType.slideRight);
-    } else if (item.isPayment) {
-      nav.pushNamed(Routes.transferPayments, data: null, args: TransitionType.slideRight);
+      _handleChatTap(item, nav);
+    } else if (item.isStrayAlert) {
+      nav.pushNamed(Routes.strayRadar, data: item.referenceId, args: TransitionType.slideRight);
     } else if (item.isWelfare) {
-      nav.pushNamed(Routes.welfareMonitor, data: null, args: TransitionType.slideRight);
+      nav.pushNamed(Routes.welfareMonitor, data: item.referenceId, args: TransitionType.slideRight);
+    } else if (item.isAdoption) {
+      _handleAdoptionTap(item, nav, activeRole);
+    } else if (item.isPayment) {
+      nav.pushNamed(Routes.transferPayments, data: item.referenceId, args: TransitionType.slideRight);
     } else if (item.isKyc) {
       nav.pushNamed(Routes.userverification, data: null, args: TransitionType.slideRight);
     } else if (item.isMatch) {
       nav.pushNamed(Routes.home, data: null, args: TransitionType.slideRight);
+    }
+  }
+
+  Future<void> _handleChatTap(NotificationItem item, NavigationService nav) async {
+    final metadata = item.data;
+    final convId = metadata?['conversation_id']?.toString() ??
+        metadata?['conversationId']?.toString() ??
+        metadata?['chat_id']?.toString() ??
+        metadata?['chatId']?.toString();
+    final senderId = metadata?['sender_id']?.toString() ??
+        metadata?['senderId']?.toString() ??
+        metadata?['user_id']?.toString() ??
+        metadata?['userId']?.toString();
+    final petId = metadata?['pet_id']?.toString() ??
+        metadata?['petId']?.toString();
+
+    // Extract sender name from title if it matches "New Message from <name>"
+    String? extractedSenderName;
+    final title = item.title;
+    final match = RegExp(r'new message from\s+(.+)$', caseSensitive: false).firstMatch(title);
+    if (match != null) {
+      extractedSenderName = match.group(1)?.trim();
+    }
+
+    final messageVm = locator.isRegistered<MessageViewModel>()
+        ? locator<MessageViewModel>()
+        : context.read<MessageViewModel>();
+
+    await messageVm.openChatThread(
+      conversationId: convId,
+      chatId: convId,
+      referenceId: item.referenceId?.toString(),
+      senderId: senderId,
+      petId: petId,
+      senderName: extractedSenderName,
+      metadata: metadata,
+    );
+  }
+
+  void _handleReturnRequestTap(NotificationItem item, NavigationService nav, String activeRole) {
+    final metadata = item.data;
+    final petId = int.tryParse(metadata?['pet_id']?.toString() ?? metadata?['petId']?.toString() ?? '') ??
+        item.referenceId;
+    final returnRequestId = int.tryParse(
+        metadata?['return_request_id']?.toString() ??
+        metadata?['returnRequestId']?.toString() ??
+        metadata?['request_id']?.toString() ??
+        metadata?['requestId']?.toString() ?? '') ??
+        item.referenceId;
+
+    final role = activeRole.toLowerCase();
+    if (role == 'ngo' || role == 'admin') {
+      nav.pushNamed(
+        Routes.petReturnAdmin,
+        data: {
+          'returnRequestId': returnRequestId,
+          'petId': petId,
+        },
+        args: TransitionType.slideRight,
+      );
+    } else if (role == 'adopter') {
+      if (returnRequestId != null) {
+        nav.pushNamed(
+          Routes.returnStatusTracker,
+          data: returnRequestId,
+          args: TransitionType.slideRight,
+        );
+      } else {
+        nav.pushNamed(
+          Routes.myAdoptions,
+          data: null,
+          args: TransitionType.slideRight,
+        );
+      }
+    } else {
+      // Default to donor: Previously Donated Pets & Return Requests
+      nav.pushNamed(
+        Routes.previouslyDonatedPets,
+        data: {
+          'initialTabIndex': 0, // 0 = Return Requests tab
+          'returnRequestId': returnRequestId,
+          'petId': petId,
+        },
+        args: TransitionType.slideRight,
+      );
+    }
+  }
+
+  void _handleAdoptionTap(NotificationItem item, NavigationService nav, String activeRole) {
+    final titleLower = item.title.toLowerCase();
+    final messageLower = item.message.toLowerCase();
+    final isApplicationReview = titleLower.contains('application') ||
+        titleLower.contains('applied') ||
+        titleLower.contains('review') ||
+        messageLower.contains('application') ||
+        messageLower.contains('applied') ||
+        activeRole == 'donor' ||
+        activeRole == 'admin' ||
+        activeRole == 'ngo';
+
+    if (isApplicationReview && (activeRole == 'donor' || activeRole == 'admin' || activeRole == 'ngo')) {
+      nav.pushNamed(Routes.applicationadmin, data: item.referenceId, args: TransitionType.slideRight);
+    } else {
+      nav.pushNamed(Routes.myAdoptions, data: item.referenceId, args: TransitionType.slideRight);
     }
   }
 
@@ -68,6 +176,13 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         color: const Color(0xFFE65100),
         bg: const Color(0xFFFFF3E0),
         label: 'STRAY RESCUE',
+      );
+    } else if (item.isReturnRequest) {
+      return (
+        icon: Icons.assignment_return_rounded,
+        color: const Color(0xFFD97706),
+        bg: const Color(0xFFFEF3C7),
+        label: 'RETURN REQUEST',
       );
     } else if (item.isChat) {
       return (

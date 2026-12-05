@@ -51,12 +51,43 @@ async function savePayment(userId, meetupId, amount, intent) {
     throw error;
   } finally { connection.release(); }
 }
+async function fetchMeetupPetFee(meetupId) {
+  const [rows] = await db.query(
+    'SELECT m.meetup_id, m.pet_id, p.is_free, p.adoption_fee_pkr FROM MeetupRequest m LEFT JOIN pets p ON p.pet_id = m.pet_id WHERE m.meetup_id = ? LIMIT 1',
+    [meetupId]
+  );
+  const row = rows[0] || null;
+  if (!row) return { row: null, isFree: false, feePkr: 0 };
+  const feePkr = Math.max(0, Math.trunc(Number(row.adoption_fee_pkr || 0)));
+  const isFree = Number(row.is_free) === 1 || row.is_free === true || feePkr === 0;
+  return { row, isFree, feePkr };
+}
+async function markPaymentWaived(meetupId) {
+  await db.query(
+    `INSERT INTO meetup_verifications (meetup_id,payment_status,payment_amount) VALUES (?,'waived',0)
+     ON DUPLICATE KEY UPDATE payment_status='waived',payment_amount=0`,
+    [meetupId]
+  );
+  await db.query(
+    "UPDATE MeetupRequest SET payment_status='waived', payment_amount=0 WHERE meetup_id=?",
+    [meetupId]
+  );
+  try {
+    await require('../meetup/adoption.service').checkAndAutoCompleteAdoption(meetupId);
+  } catch (_) {}
+}
 async function createIntentLocked(req, res) {
-  if (!configured()) return failure(res, 503, 'Payments are unavailable until the administrator configures a Stripe test account');
-  const amount = Number(req.body.amount);
   const meetupId = req.body.meetup_id;
-  if (!Number.isSafeInteger(amount) || amount < 20 || amount > 1000000 || !/^\d+$/.test(String(meetupId))) return failure(res, 400, 'Enter a valid payment amount and meetup');
+  if (!/^\d+$/.test(String(meetupId))) return failure(res, 400, 'Enter a valid meetup');
   if (!await ownsMeetup(req.user.id, meetupId)) return failure(res, 403, 'This meetup does not belong to you');
+  const { isFree, feePkr } = await fetchMeetupPetFee(meetupId);
+  if (isFree) {
+    await markPaymentWaived(meetupId);
+    return success(res, { waived: true, is_free: true, amount: 0, payment_status: 'waived' });
+  }
+  if (!configured()) return failure(res, 503, 'Payments are unavailable until the administrator configures a Stripe test account');
+  const amount = feePkr > 0 ? feePkr : Number(req.body.amount);
+  if (!Number.isSafeInteger(amount) || amount < 20 || amount > 1000000) return failure(res, 400, 'Enter a valid payment amount and meetup');
   const [paid] = await db.query('SELECT payment_id FROM payments WHERE user_id=? AND meetup_id=? LIMIT 1', [req.user.id, meetupId]);
   if (paid.length) return failure(res, 409, 'This meetup already has a completed payment');
   try {
@@ -81,7 +112,6 @@ async function createIntentLocked(req, res) {
   } catch (error) { return failure(res, 502, 'The payment provider is unavailable or the account configuration needs attention'); }
 }
 async function createIntent(req,res) {
-  if (!configured()) return failure(res,503,'Payments are unavailable until the administrator configures a Stripe test account');
   if (!/^\d+$/.test(String(req.body.meetup_id))) return failure(res,400,'Enter a valid meetup');
   const connection = await db.getConnection();
   const key = `pet-payment:${req.body.meetup_id}`;
@@ -97,9 +127,16 @@ async function createIntent(req,res) {
   }
 }
 router.post('/', async (req, res) => {
+  const meetupId = req.body.meetup_id;
+  if (!/^\d+$/.test(String(meetupId)) || !await ownsMeetup(req.user.id, meetupId)) return failure(res, 400, 'Invalid payment details');
+  const { isFree, feePkr } = await fetchMeetupPetFee(meetupId);
+  if (isFree) {
+    await markPaymentWaived(meetupId);
+    return success(res, { meetup_id: meetupId, amount: 0, payment_status: 'waived', waived: true, is_free: true }, 200);
+  }
   if (!configured()) return failure(res, 503, 'Payments are not configured');
-  const amount = Number(req.body.amount); const meetupId = req.body.meetup_id;
-  if (!Number.isSafeInteger(amount) || amount < 20 || amount > 1000000 || !/^\d+$/.test(String(meetupId)) || !await ownsMeetup(req.user.id, meetupId)) return failure(res, 400, 'Invalid payment details');
+  const amount = feePkr > 0 ? feePkr : Number(req.body.amount);
+  if (!Number.isSafeInteger(amount) || amount < 20 || amount > 1000000) return failure(res, 400, 'Invalid payment details');
   const [intents] = await db.query('SELECT intent_id FROM payment_intents WHERE user_id=? AND meetup_id=? AND amount=? ORDER BY created_at DESC LIMIT 1', [req.user.id, meetupId, amount]);
   if (!intents.length) return failure(res, 409, 'Create a payment session first');
   try {

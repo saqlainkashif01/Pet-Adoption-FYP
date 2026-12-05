@@ -37,12 +37,6 @@ router.get('/',async(req,res)=>{
 router.post('/',async(req,res)=>{
  if(!['donor', 'ngo'].includes(String(req.user.role).toLowerCase()))return failure(res,403,'Only a donor or shelter can request payment for their own meetup');
  const b=req.body;
- if(!Number.isSafeInteger(b.amount)||b.amount<1||b.amount>1000000)return failure(res,400,'Enter a whole PKR amount between 1 and 1,000,000');
- if(!['bank','jazzcash','easypaisa'].includes(b.method))return failure(res,400,'Select a supported transfer method');
- for(const [key,max] of [['account_title',100],['account_number',80],['bank_name',100]]){
-  if(typeof b[key]!=='string'||!b[key].trim()||b[key].length>max)return failure(res,400,'Enter valid recipient account details');
- }
- if(b.instructions!=null&&(typeof b.instructions!=='string'||b.instructions.length>500))return failure(res,400,'Payment instructions must be at most 500 characters');
  const connection=await db.getConnection();
  try{
   await connection.beginTransaction();
@@ -53,14 +47,38 @@ router.post('/',async(req,res)=>{
    if(!m.is_accepted_by_donor){await connection.rollback();return failure(res,409,'Accept the meetup before requesting payment');}}
   const adopter=b.adopter_id??m?.adopter_id;
   if(m&&String(adopter)!==String(m.adopter_id)){await connection.rollback();return failure(res,400,'Selected adopter does not match this meetup');}
-  const [recipients]=await connection.query(`SELECT u.user_id FROM users u LEFT JOIN adopters a ON a.adopter_id=u.user_id
-   WHERE u.user_id=? AND (LOWER(u.role) IN ('adopter', 'ngo')) AND COALESCE(a.is_active, 1)=1 AND EXISTS
-   (SELECT 1 FROM Message WHERE sender_id=u.user_id AND receiver_id=?)`,[adopter||null,req.user.id]);
-  if(!recipients.length){await connection.rollback();return failure(res,403,'Select an adopter who has messaged you');}
   if(!m&&adopter){
    const [activeMeetup]=await connection.query('SELECT * FROM MeetupRequest WHERE donor_id=? AND adopter_id=? ORDER BY meetup_id DESC LIMIT 1',[req.user.id,adopter]);
    if(activeMeetup.length)m=activeMeetup[0];
   }
+  const petId=m?.pet_id??b.pet_id;
+  if(petId==null||String(petId).trim()===''){await connection.rollback();return failure(res,400,'A valid meetup_id or pet_id is required to create a payment request');}
+  const [petRows]=await connection.query('SELECT pet_id,is_free,adoption_fee_pkr FROM pets WHERE pet_id=? LIMIT 1',[petId]);
+  if(!petRows.length){await connection.rollback();return failure(res,404,'Pet not found');}
+  const pet=petRows[0];
+  const feePkr=Math.max(0,Math.trunc(Number(pet.adoption_fee_pkr||0)));
+  const isFree=Number(pet.is_free)===1||pet.is_free===true||feePkr===0;
+  if(isFree){
+   if(m?.meetup_id!=null){
+    await connection.query(`INSERT INTO meetup_verifications (meetup_id,payment_status,payment_amount) VALUES (?,'waived',0)
+     ON DUPLICATE KEY UPDATE payment_status='waived',payment_amount=0`,[m.meetup_id]);
+    await connection.query("UPDATE MeetupRequest SET payment_status='waived', payment_amount=0 WHERE meetup_id=?",[m.meetup_id]);
+   }
+   await connection.commit();
+   if(m?.meetup_id!=null){try{await checkAndAutoCompleteAdoption(m.meetup_id);}catch(_){}}
+   return success(res,{waived:true,is_free:true,payment_status:'waived',amount:0,meetup_id:m?.meetup_id??null},200);
+  }
+  const amount=feePkr;
+  if(!Number.isSafeInteger(amount)||amount<1||amount>1000000){await connection.rollback();return failure(res,400,'Enter a whole PKR amount between 1 and 1,000,000');}
+  if(!['bank','jazzcash','easypaisa'].includes(b.method)){await connection.rollback();return failure(res,400,'Select a supported transfer method');}
+  for(const [key,max] of [['account_title',100],['account_number',80],['bank_name',100]]){
+   if(typeof b[key]!=='string'||!b[key].trim()||b[key].length>max){await connection.rollback();return failure(res,400,'Enter valid recipient account details');}
+  }
+  if(b.instructions!=null&&(typeof b.instructions!=='string'||b.instructions.length>500)){await connection.rollback();return failure(res,400,'Payment instructions must be at most 500 characters');}
+  const [recipients]=await connection.query(`SELECT u.user_id FROM users u LEFT JOIN adopters a ON a.adopter_id=u.user_id
+   WHERE u.user_id=? AND (LOWER(u.role) IN ('adopter', 'ngo')) AND COALESCE(a.is_active, 1)=1 AND EXISTS
+   (SELECT 1 FROM Message WHERE sender_id=u.user_id AND receiver_id=?)`,[adopter||null,req.user.id]);
+  if(!recipients.length){await connection.rollback();return failure(res,403,'Select an adopter who has messaged you');}
   if(!m){const [open]=await connection.query("SELECT request_id FROM transfer_payment_requests WHERE donor_id=? AND adopter_id=? AND meetup_id IS NULL AND status IN ('Requested','Submitted') LIMIT 1",[req.user.id,adopter]);
    if(open.length){await connection.rollback();return failure(res,409,'An unpaid request for this adopter already exists. Open it from your payment inbox.');}}
   const [paid]=await connection.query('SELECT payment_id FROM payments WHERE meetup_id=?',[m?.meetup_id??null]);
@@ -68,7 +86,7 @@ router.post('/',async(req,res)=>{
   if(paid.length||existing.length){await connection.rollback();return failure(res,409,'This meetup already has a payment or payment request. Refresh the page.');}
   const [result]=await connection.query(`INSERT INTO transfer_payment_requests
    (meetup_id,donor_id,adopter_id,amount,method,account_title,account_number,bank_name,instructions) VALUES (?,?,?,?,?,?,?,?,?)`,
-   [m?.meetup_id??null,req.user.id,adopter,b.amount,b.method,b.account_title.trim(),b.account_number.trim(),b.bank_name.trim(),b.instructions?.trim()||'']);
+   [m?.meetup_id??null,req.user.id,adopter,amount,b.method,b.account_title.trim(),b.account_number.trim(),b.bank_name.trim(),b.instructions?.trim()||'']);
   await connection.commit();
 
   // Notify Adopter of payment request
@@ -78,7 +96,7 @@ router.post('/',async(req,res)=>{
       userId: adopter,
       targetRole: 'adopter',
       title: 'New Payment Request',
-      message: `A payment request of PKR ${b.amount.toLocaleString()} was created for your adoption via ${b.method.toUpperCase()}.`,
+      message: `A payment request of PKR ${amount.toLocaleString()} was created for your adoption via ${b.method.toUpperCase()}.`,
       type: 'payment',
       referenceId: result.insertId
     }).catch(() => {});

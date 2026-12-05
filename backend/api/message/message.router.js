@@ -66,6 +66,27 @@ async function ensureMessageColumns() {
           }
         }
       }
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS hidden_conversations (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          user_id INT NOT NULL,
+          other_user_id INT NOT NULL,
+          pet_key VARCHAR(255) NOT NULL DEFAULT 'direct',
+          is_hidden TINYINT(1) NOT NULL DEFAULT 1,
+          deleted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE KEY uniq_user_conv (user_id, other_user_id, pet_key),
+          INDEX idx_user_deleted (user_id, deleted_at)
+        )
+      `);
+      try {
+        const [hcCols] = await db.query('SHOW COLUMNS FROM hidden_conversations');
+        const hcNames = new Set(hcCols.map((c) => c.Field));
+        if (!hcNames.has('is_hidden')) {
+          await db.query(
+            'ALTER TABLE hidden_conversations ADD COLUMN is_hidden TINYINT(1) NOT NULL DEFAULT 1'
+          );
+        }
+      } catch (_) {}
     })().catch((err) => {
       columnsReadyPromise = null;
       throw err;
@@ -90,7 +111,7 @@ async function resolveMessageContext(req, receiverId) {
   let pet = null;
   if (rawPetId != null && String(rawPetId).trim() !== '') {
     const [pets] = await db.query(
-      'SELECT pet_id, name, user_id, donor_id FROM pets WHERE pet_id=?',
+      'SELECT pet_id, name, user_id, donor_id, adopted_by FROM pets WHERE pet_id=?',
       [rawPetId]
     );
     if (pets.length) {
@@ -100,7 +121,7 @@ async function resolveMessageContext(req, receiverId) {
 
   if (!pet && rawPetName && String(rawPetName).trim() !== '') {
     const [petsByName] = await db.query(
-      `SELECT pet_id, name, user_id, donor_id FROM pets
+      `SELECT pet_id, name, user_id, donor_id, adopted_by FROM pets
        WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
          AND (donor_id IN (?, ?) OR user_id IN (?, ?))
        ORDER BY pet_id DESC LIMIT 1`,
@@ -115,15 +136,19 @@ async function resolveMessageContext(req, receiverId) {
   if (pet) {
     const ownerId = pet.donor_id ?? pet.user_id;
     if (!isAdmin(req) && String(ownerId) === String(senderId)) {
-      // Allow the pet owner to reply only if the recipient has already
-      // inquired about this listing (message or meetup request).
-      const [priorInquiries] = await db.query(
-        `SELECT 1 FROM Message
-         WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))
-           AND (pet_id=? OR pet_id IS NULL)
-         LIMIT 1`,
-        [receiverId, senderId, senderId, receiverId, pet.pet_id]
-      );
+      // Allow the pet owner/NGO to message if the recipient is the adopter,
+      // has inquired, has a meetup, has an adoption application, or has a return request.
+      const isRecordedAdopter =
+        pet.adopted_by != null && String(pet.adopted_by) === String(receiverId);
+      const [priorInquiries] = isRecordedAdopter
+        ? [[{ ok: 1 }]]
+        : await db.query(
+            `SELECT 1 FROM Message
+             WHERE ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))
+               AND (pet_id=? OR pet_id IS NULL)
+             LIMIT 1`,
+            [receiverId, senderId, senderId, receiverId, pet.pet_id]
+          );
       const [priorMeetups] = priorInquiries.length
         ? [[]]
         : await db.query(
@@ -132,7 +157,28 @@ async function resolveMessageContext(req, receiverId) {
              LIMIT 1`,
             [pet.pet_id, senderId, receiverId]
           );
+      let hasAdoptionOrReturn = false;
       if (!priorInquiries.length && !priorMeetups.length) {
+        try {
+          const [apps] = await db.query(
+            `SELECT 1 FROM AdoptionApplication
+             WHERE pet_id=? AND adopter_id=? LIMIT 1`,
+            [pet.pet_id, receiverId]
+          );
+          if (apps.length) hasAdoptionOrReturn = true;
+        } catch (_) {}
+        if (!hasAdoptionOrReturn) {
+          try {
+            const [returns] = await db.query(
+              `SELECT 1 FROM pet_returns
+               WHERE pet_id=? AND current_adopter_id=? LIMIT 1`,
+              [pet.pet_id, receiverId]
+            );
+            if (returns.length) hasAdoptionOrReturn = true;
+          } catch (_) {}
+        }
+      }
+      if (!priorInquiries.length && !priorMeetups.length && !hasAdoptionOrReturn) {
         return { error: 'Cannot start a chat on your own pet listing' };
       }
       return {
@@ -271,6 +317,15 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
     }
   }
 
+  const [hiddenRows] = await db.query(
+    `SELECT other_user_id, pet_key, deleted_at FROM hidden_conversations WHERE user_id = ?`,
+    [targetUserId]
+  );
+  const hiddenMap = new Map();
+  for (const h of hiddenRows) {
+    hiddenMap.set(`${h.other_user_id}:${h.pet_key}`, new Date(h.deleted_at));
+  }
+
   // Group messages into thread buckets by normalized (user_a, user_b, pet)
   const threadBuckets = new Map();
   for (const row of rows) {
@@ -293,6 +348,11 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
         : effectivePetName != null && String(effectivePetName).trim() !== ''
           ? `name:${String(effectivePetName).trim().toLowerCase()}`
           : 'direct';
+
+    const hiddenAt = hiddenMap.get(`${otherId}:${normPet}`);
+    if (hiddenAt && new Date(row.timestamp) <= hiddenAt) {
+      continue;
+    }
 
     const bucketKey = `${pairKey}:${normPet}`;
 
@@ -482,6 +542,15 @@ router.post('/', async (req, res) => {
     ]
   );
 
+  // Unhide the conversation for the sender while preserving deleted_at as cleared_before
+  try {
+    const senderPetKey = context.petId != null ? `pet:${context.petId}` : 'direct';
+    await db.query(
+      'UPDATE hidden_conversations SET is_hidden = 0 WHERE user_id = ? AND other_user_id = ? AND pet_key = ?',
+      [req.user.id, req.body.receiver_id, senderPetKey]
+    );
+  } catch (_) {}
+
   // Dispatch cross-role chat notification safely
   try {
     const { sendNotification } = require('../notification/notification.service');
@@ -499,8 +568,14 @@ router.post('/', async (req, res) => {
       targetRole: targetRole,
       title: `New Message from ${senderName}`,
       message: previewText,
-      type: 'chat',
-      referenceId: context.petId || result.insertId || req.user.id
+      type: 'MESSAGE',
+      referenceId: context.petId || result.insertId || req.user.id,
+      data: {
+        conversation_id: `${req.user.id}_${context.petId || ''}`,
+        sender_id: req.user.id,
+        pet_id: context.petId || null,
+        sender_name: senderName
+      }
     }).catch(() => {});
   } catch (_) {}
 
@@ -558,7 +633,7 @@ router.get('/', async (req, res) => {
       ' ORDER BY timestamp,message_id',
     isAdmin(req) ? [] : [req.user.id, req.user.id]
   );
-  return success(res, rows);
+  return success(res, visibleRows);
 });
 
 router.get('/user/:user_id', async (req, res) => {
@@ -626,6 +701,25 @@ router.get('/between/:sender_id/:receiver_id', async (req, res) => {
     [uA, uB, uB, uA, petId, petId, isMeetupPet ? 1 : 0, uA, uB, uB, uA, petId]
   );
 
+  let visibleRows = rows;
+  if ([a, b].map(String).includes(String(req.user.id))) {
+    const otherUserId = String(req.user.id) === String(a) ? b : a;
+    const normPet =
+      petId != null && String(petId).trim() !== ''
+        ? `pet:${String(petId).trim()}`
+        : 'direct';
+    const [hiddenRows] = await db.query(
+      `SELECT deleted_at FROM hidden_conversations
+       WHERE user_id = ? AND other_user_id = ? AND pet_key = ?
+       LIMIT 1`,
+      [req.user.id, otherUserId, normPet]
+    );
+    if (hiddenRows.length) {
+      const hiddenAt = new Date(hiddenRows[0].deleted_at);
+      visibleRows = rows.filter((r) => new Date(r.timestamp) > hiddenAt);
+    }
+  }
+
   const shouldMarkRead =
     req.query.mark_read !== 'false' &&
     [a, b].map(String).includes(String(req.user.id));
@@ -651,7 +745,7 @@ router.get('/between/:sender_id/:receiver_id', async (req, res) => {
     );
   }
 
-  return success(res, rows);
+  return success(res, visibleRows);
 });
 
 async function ownMessage(req, res) {
@@ -682,6 +776,74 @@ router.patch('/', async (req, res) => {
   return success(res, { ...row, content: req.body.content.trim() });
 });
 
+function parseConversationTarget(req) {
+  let otherUserId =
+    req.body?.other_user_id ??
+    req.body?.otherUserId ??
+    req.query?.other_user_id ??
+    req.query?.otherUserId;
+  let petId =
+    req.body?.pet_id ??
+    req.body?.petId ??
+    req.query?.pet_id ??
+    req.query?.petId ??
+    null;
+  let petName =
+    req.body?.pet_name ??
+    req.body?.petName ??
+    req.query?.pet_name ??
+    req.query?.petName ??
+    null;
+
+  const rawId = req.params?.conversationId;
+  if (rawId && !otherUserId) {
+    if (rawId.includes(':')) {
+      const [u, ...rest] = rawId.split(':');
+      otherUserId = u;
+      const p = rest.join(':');
+      if (p.startsWith('pet:')) petId = p.slice(4);
+      else if (p.startsWith('name:')) petName = p.slice(5);
+    } else if (rawId.includes('_')) {
+      const [u, p] = rawId.split('_');
+      otherUserId = u;
+      if (p && p !== 'direct') petId = p;
+    } else {
+      otherUserId = rawId;
+    }
+  }
+
+  const normPet =
+    petId != null && String(petId).trim() !== ''
+      ? `pet:${String(petId).trim()}`
+      : petName != null && String(petName).trim() !== ''
+        ? `name:${String(petName).trim().toLowerCase()}`
+        : 'direct';
+
+  return { otherUserId, normPet };
+}
+
+async function handleDeleteConversation(req, res) {
+  await ensureMessageColumns();
+  const { otherUserId, normPet } = parseConversationTarget(req);
+  if (!otherUserId || String(otherUserId).trim() === '') {
+    return failure(res, 400, 'other_user_id is required');
+  }
+  await db.query(
+    `INSERT INTO hidden_conversations (user_id, other_user_id, pet_key, is_hidden, deleted_at)
+     VALUES (?, ?, ?, 1, NOW())
+     ON DUPLICATE KEY UPDATE is_hidden = 1, deleted_at = NOW()`,
+    [req.user.id, otherUserId, normPet]
+  );
+  return success(res, {
+    success: true,
+    other_user_id: otherUserId,
+    pet_key: normPet,
+  });
+}
+
+router.delete('/conversations/:conversationId', handleDeleteConversation);
+router.delete('/conversations', handleDeleteConversation);
+
 router.delete('/:message_id', async (req, res) => {
   const row = await ownMessage(req, res);
   if (!row) return;
@@ -689,15 +851,15 @@ router.delete('/:message_id', async (req, res) => {
   return success(res, { message_id: row.message_id });
 });
 
-// STEP 1: Pet-Scoped In-App Chat Initiation (No Premature Application/Meetup)
-router.post('/initiate', async (req, res) => {
+// STEP 1: Pet-Scoped In-App Chat Initiation (Supports both Adopters and Donors/NGOs)
+async function handleInitiateChat(req, res) {
   await ensureMessageColumns();
   const petId = req.body.petId || req.body.pet_id;
   if (!petId) {
     return failure(res, 400, 'petId is required');
   }
   const [pets] = await db.query(
-    'SELECT pet_id, name, user_id, donor_id, image_url, status, is_adopted FROM pets WHERE pet_id=?',
+    'SELECT pet_id, name, user_id, donor_id, adopted_by, image_url, status, is_adopted FROM pets WHERE pet_id=?',
     [petId]
   );
   if (!pets.length) {
@@ -705,11 +867,44 @@ router.post('/initiate', async (req, res) => {
   }
   const pet = pets[0];
   const donorId = pet.owner_id ?? pet.user_id ?? pet.donor_id;
-  const adopterId = req.user.id;
+  const requestedTargetId =
+    req.body.adopterId ||
+    req.body.adopter_id ||
+    req.body.otherUserId ||
+    req.body.other_user_id ||
+    req.body.receiverId ||
+    req.body.receiver_id ||
+    null;
 
-  if (String(donorId) === String(adopterId)) {
-    return failure(res, 400, 'Cannot start a chat on your own pet listing');
+  let adopterId = req.user.id;
+  if (String(donorId) === String(req.user.id)) {
+    adopterId = requestedTargetId || pet.adopted_by || null;
+    if (!adopterId) {
+      try {
+        const [apps] = await db.query(
+          `SELECT adopter_id FROM AdoptionApplication
+           WHERE pet_id = ? ORDER BY application_id DESC LIMIT 1`,
+          [pet.pet_id]
+        );
+        if (apps.length) adopterId = apps[0].adopter_id;
+      } catch (_) {}
+    }
+    if (!adopterId) {
+      try {
+        const [meetups] = await db.query(
+          `SELECT adopter_id FROM MeetupRequest
+           WHERE pet_id = ? AND donor_id = ? ORDER BY meetup_id DESC LIMIT 1`,
+          [pet.pet_id, donorId]
+        );
+        if (meetups.length) adopterId = meetups[0].adopter_id;
+      } catch (_) {}
+    }
+    if (!adopterId || String(adopterId) === String(donorId)) {
+      return failure(res, 400, 'Cannot start a chat on your own pet listing');
+    }
   }
+
+  const otherUserId = String(req.user.id) === String(donorId) ? adopterId : donorId;
 
   // Check if either participant has blocked the other
   const [blockRows] = await db.query(
@@ -720,6 +915,21 @@ router.post('/initiate', async (req, res) => {
     return failure(res, 403, 'Communication between these accounts is restricted.');
   }
 
+  // Re-activate / un-hide for req.user.id while keeping deleted_at as cleared_before boundary
+  const petKey = `pet:${pet.pet_id}`;
+  await db.query(
+    `UPDATE hidden_conversations SET is_hidden = 0
+     WHERE user_id = ? AND other_user_id = ? AND pet_key = ?`,
+    [req.user.id, otherUserId, petKey]
+  );
+
+  const [hiddenRows] = await db.query(
+    `SELECT deleted_at FROM hidden_conversations
+     WHERE user_id = ? AND other_user_id = ? AND pet_key = ? LIMIT 1`,
+    [req.user.id, otherUserId, petKey]
+  );
+  const hiddenAt = hiddenRows.length ? new Date(hiddenRows[0].deleted_at) : null;
+
   // Check if an active conversation / thread already exists for (pet_id, adopter_id, donor_id)
   const [existingMessages] = await db.query(
     `SELECT message_id, content, timestamp FROM Message
@@ -727,13 +937,21 @@ router.post('/initiate', async (req, res) => {
      ORDER BY message_id DESC LIMIT 1`,
     [pet.pet_id, adopterId, donorId, donorId, adopterId]
   );
+  const visibleExisting = hiddenAt
+    ? existingMessages.filter((m) => new Date(m.timestamp) > hiddenAt)
+    : existingMessages;
 
-  // Return public non-sensitive donor info (NEVER expose phone, CNIC, or private address)
+  // Return public non-sensitive info (NEVER expose phone, CNIC, or private address)
   const [donorUsers] = await db.query(
     'SELECT user_id, name, email, profile_image, role FROM users WHERE user_id = ?',
     [donorId]
   );
   const donor = donorUsers[0] || {};
+  const [otherUsers] = await db.query(
+    'SELECT user_id, name, email, profile_image, role FROM users WHERE user_id = ?',
+    [otherUserId]
+  );
+  const otherUser = otherUsers[0] || {};
 
   return success(res, {
     pet_id: pet.pet_id,
@@ -746,16 +964,25 @@ router.post('/initiate', async (req, res) => {
     donorId: donorId,
     adopter_id: adopterId,
     adopterId: adopterId,
+    other_user_id: otherUserId,
+    otherUserId: otherUserId,
+    other_name: otherUser.name || 'User',
+    other_email: otherUser.email || '',
+    other_profile_image: otherUser.profile_image ? fileUrl(req, otherUser.profile_image) : null,
     donor_name: donor.name || 'Pet Owner',
     donorName: donor.name || 'Pet Owner',
     donor_email: donor.email || '',
     donorEmail: donor.email || '',
     donor_profile_image: donor.profile_image ? fileUrl(req, donor.profile_image) : null,
     donorProfileImage: donor.profile_image ? fileUrl(req, donor.profile_image) : null,
-    has_existing: existingMessages.length > 0,
-    last_message: existingMessages[0]?.content || null,
+    has_existing: visibleExisting.length > 0,
+    last_message: visibleExisting[0]?.content || null,
   });
-});
+}
+
+router.post('/initiate', handleInitiateChat);
+router.post('/start', handleInitiateChat);
+router.post('/conversations', handleInitiateChat);
 
 // STEP 2: Scam Prevention - Report & Block User Actions
 router.post('/report', async (req, res) => {
@@ -820,7 +1047,7 @@ router.get('/blocks', async (req, res) => {
     'SELECT blocked_id, created_at FROM user_blocks WHERE blocker_id = ?',
     [req.user.id]
   );
-  return success(res, rows);
+  return success(res, visibleRows);
 });
 
 module.exports = router;

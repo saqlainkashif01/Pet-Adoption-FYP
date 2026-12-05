@@ -1,12 +1,28 @@
 const db = require('../../config/database').promise();
 const logger = require('../../config/logger');
 
+async function ensureColumnExists(tableName, columnName, columnDefinition) {
+  const [rows] = await db.query(
+    `SELECT COUNT(*) AS count
+     FROM INFORMATION_SCHEMA.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE()
+       AND TABLE_NAME = ?
+       AND COLUMN_NAME = ?`,
+    [tableName, columnName]
+  );
+  if (!rows[0] || Number(rows[0].count) === 0) {
+    await db.query(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDefinition}`);
+    logger.info(`Added ${columnName} column to ${tableName} table`);
+  }
+}
+
 async function setupStrayReportsTable() {
   try {
     // 1. Ensure stray_reports table exists
     await db.query(`
       CREATE TABLE IF NOT EXISTS stray_reports (
         id INT AUTO_INCREMENT PRIMARY KEY,
+        reporter_id INT NULL,
         reporter_email VARCHAR(255) NOT NULL,
         species VARCHAR(50) NOT NULL,
         detected_breed VARCHAR(100) NULL,
@@ -18,11 +34,14 @@ async function setupStrayReportsTable() {
         location_label VARCHAR(255),
         report_count INT DEFAULT 1,
         status ENUM('Reported', 'Claimed', 'Rescued', 'ListedForAdoption', 'Dismissed') DEFAULT 'Reported',
+        claimed_by INT NULL,
         claimed_by_email VARCHAR(255) NULL,
         claimed_by_name VARCHAR(150) NULL,
+        claimed_at TIMESTAMP NULL,
         rescue_proof_url TEXT NULL,
         converted_pet_id INT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     `);
 
@@ -54,6 +73,23 @@ async function setupStrayReportsTable() {
       await db.query("ALTER TABLE users ADD COLUMN verification_status VARCHAR(50) DEFAULT 'Not Required'");
       logger.info('Added verification_status column to users table');
     }
+
+    // 2b. Safely add required columns using INFORMATION_SCHEMA checks
+    await ensureColumnExists('users', 'missed_claims_count', 'INT UNSIGNED NOT NULL DEFAULT 0');
+    await ensureColumnExists('stray_reports', 'reporter_id', 'INT NULL AFTER id');
+    await ensureColumnExists('stray_reports', 'claimed_by', 'INT NULL');
+    await ensureColumnExists('stray_reports', 'claimed_by_ngo_id', 'INT NULL');
+    await ensureColumnExists('stray_reports', 'claimed_at', 'DATETIME NULL');
+    await ensureColumnExists('stray_reports', 'rescue_photo_url', 'VARCHAR(500) NULL');
+    await ensureColumnExists('stray_reports', 'updated_at', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP');
+
+    // Backfill reporter_id for any legacy rows matching users.email
+    await db.query(`
+      UPDATE stray_reports sr
+      JOIN users u ON LOWER(sr.reporter_email) = LOWER(u.email)
+      SET sr.reporter_id = u.user_id
+      WHERE sr.reporter_id IS NULL
+    `);
 
     // 3. Seed 3 realistic Lahore demo alerts if stray_reports has 0 rows
     const [rows] = await db.query('SELECT COUNT(*) as count FROM stray_reports');

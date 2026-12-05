@@ -30,6 +30,18 @@ async function setupNotificationsTable() {
       logger.info('Added target_role column to notifications table');
     }
 
+    // Check if data column exists in notifications, if not alter table
+    const [dataCols] = await db.query("SHOW COLUMNS FROM notifications LIKE 'data'");
+    if (dataCols.length === 0) {
+      try {
+        await db.query("ALTER TABLE notifications ADD COLUMN data JSON NULL AFTER target_role");
+        logger.info('Added data (JSON) column to notifications table');
+      } catch (alterErr) {
+        await db.query("ALTER TABLE notifications ADD COLUMN data TEXT NULL AFTER target_role");
+        logger.info('Added data (TEXT) column to notifications table');
+      }
+    }
+
     logger.info('Checked/initialized notifications table');
   } catch (err) {
     logger.error('Failed to setup notifications table:', err);

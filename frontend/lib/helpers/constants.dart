@@ -44,6 +44,10 @@ String get server_url {
 }
 
 // For debugging - print current configuration safely on all platforms including Web
+class ApiConfig {
+  static String get baseUrl => server_url;
+}
+
 void printApiConfig() {
   debugPrint("=====================================");
   debugPrint("🌐 API Configuration:");

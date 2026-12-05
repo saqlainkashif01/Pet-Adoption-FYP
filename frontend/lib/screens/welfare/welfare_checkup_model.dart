@@ -24,6 +24,15 @@ class WelfareCheckup {
   final String? adopterPhone;
   final String? donorName;
   final String? donorEmail;
+  final int overdueDays;
+  final bool isSevenDaysOverdue;
+  final String adopterTrustStatus;
+  final bool adopterIsAdoptionRestricted;
+  final String? trustFlagReason;
+  final String? trustTier;
+  final int completedAdoptionsCount;
+  final int onTimeCheckinsCount;
+  final int maxOverdueDays;
 
   WelfareCheckup({
     required this.id,
@@ -49,7 +58,23 @@ class WelfareCheckup {
     this.adopterPhone,
     this.donorName,
     this.donorEmail,
+    this.overdueDays = 0,
+    this.isSevenDaysOverdue = false,
+    this.adopterTrustStatus = 'trusted',
+    this.adopterIsAdoptionRestricted = false,
+    this.trustFlagReason,
+    this.trustTier,
+    this.completedAdoptionsCount = 0,
+    this.onTimeCheckinsCount = 0,
+    this.maxOverdueDays = 0,
   });
+
+  static bool _parseBool(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    final str = value?.toString().trim().toLowerCase();
+    return str == 'true' || str == '1';
+  }
 
   factory WelfareCheckup.fromJson(Map<String, dynamic> json) {
     DateTime parsedDueDate = DateTime.now();
@@ -91,6 +116,15 @@ class WelfareCheckup {
       adopterPhone: json['adopter_phone']?.toString(),
       donorName: json['donor_name']?.toString(),
       donorEmail: json['donor_email']?.toString(),
+      overdueDays: int.tryParse(json['overdue_days']?.toString() ?? '0') ?? 0,
+      isSevenDaysOverdue: _parseBool(json['is_seven_days_overdue']),
+      adopterTrustStatus: json['trust_status']?.toString() ?? 'trusted',
+      adopterIsAdoptionRestricted: _parseBool(json['is_adoption_restricted']),
+      trustFlagReason: json['trust_flag_reason']?.toString(),
+      trustTier: json['trust_tier']?.toString(),
+      completedAdoptionsCount: int.tryParse(json['completed_adoptions_count']?.toString() ?? '0') ?? 0,
+      onTimeCheckinsCount: int.tryParse(json['on_time_checkins_count']?.toString() ?? '0') ?? 0,
+      maxOverdueDays: int.tryParse(json['max_overdue_days']?.toString() ?? '0') ?? 0,
     );
   }
 
@@ -98,6 +132,18 @@ class WelfareCheckup {
   bool get isVerified => status.toLowerCase() == 'verified';
   bool get isFlagged => status.toLowerCase() == 'flagged';
   bool get isPending => status.toLowerCase() == 'pending';
+  bool get isIncomplete => !isSubmitted && !isVerified;
+  bool get isAdopterLessTrusted =>
+      adopterIsAdoptionRestricted ||
+      adopterTrustStatus.trim().toLowerCase() == 'less_trusted' ||
+      trustTier == 'less_trusted_7d' ||
+      trustTier == 'restricted_30d';
+  int get effectiveOverdueDays =>
+      overdueDays > 0 ? overdueDays : (isIncomplete ? daysOverdue : 0);
+  bool get isSevenPlusDaysOverdue =>
+      isIncomplete && (isSevenDaysOverdue || effectiveOverdueDays >= 7);
+  bool get isThirtyPlusDaysOverdue =>
+      isIncomplete && effectiveOverdueDays >= 30;
 
   bool get isOverdue {
     if (isSubmitted || isVerified) {

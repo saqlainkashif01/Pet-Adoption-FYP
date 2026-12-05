@@ -1,15 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/admin_ui.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/models/response_models/secure_meetup.dart';
 import 'package:petadoption/viewModel/admin_view_models/secureMeetup_admin_view_model.dart';
 import 'package:provider/provider.dart';
 
-class SecureAdminView extends StatelessWidget {
-  SecureAdminView({super.key});
+class SecureAdminView extends StatefulWidget {
+  const SecureAdminView({super.key});
 
+  @override
+  State<SecureAdminView> createState() => _SecureAdminViewState();
+}
+
+class _SecureAdminViewState extends State<SecureAdminView> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController searchController = TextEditingController();
+  String _selectedStatus = 'All';
 
   final Color darkBrown = const Color(0xFF3E2723);
   final Color mediumBrown = const Color(0xFF5D4037);
@@ -18,83 +25,77 @@ class SecureAdminView extends StatelessWidget {
   final Color whiteTone = Colors.white;
 
   @override
+  void dispose() {
+    searchController.dispose();
+    super.dispose();
+  }
+
+  List<SecureMeetup>? _applyStatusFilter(List<SecureMeetup>? items) {
+    if (items == null) return null;
+    if (_selectedStatus == 'All') return items;
+    return items.where((s) {
+      final a = (s.approval ?? '').trim().toLowerCase();
+      if (_selectedStatus == 'Pending') return a == 'pending';
+      if (_selectedStatus == 'Approved') {
+        return a == 'valid' || a == 'approved';
+      }
+      if (_selectedStatus == 'Rejected') {
+        return a == 'invalid' || a == 'rejected';
+      }
+      return true;
+    }).toList();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final viewModel = context.watch<SecureMeetupAdminViewModel>();
+    final displayed = _applyStatusFilter(viewModel.filteredSecure);
 
     return StatefulWrapper(
       onInit: () => viewModel.getSecureMeetups(),
       onDispose: () {},
       child: Scaffold(
         key: scaffoldKey,
-        backgroundColor: lightBrown.withValues(alpha: 0.3),
-        body: SafeArea(
-          child: Column(
-            children: [
-              // Search Bar
-              Container(
-                margin: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: whiteTone,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black12,
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      icon: Icon(Icons.arrow_back, color: darkBrown),
-                      onPressed: () => viewModel.gotoPrevious(),
-                    ),
-                    Expanded(
-                      child: TextField(
-                        controller: searchController,
-                        onChanged: viewModel.filterSecureMeetup,
-                        decoration: InputDecoration(
-                          hintText: "Search by Name...",
-                          border: InputBorder.none,
-                          prefixIcon: Icon(Icons.search, color: mediumBrown),
-                          suffixIcon: searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(Icons.clear, color: greyTone),
-                                  onPressed: () {
-                                    searchController.clear();
-                                    viewModel.resetFilter();
-                                  },
-                                )
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+        backgroundColor: AdminTheme.bgCream,
+        body: Column(
+          children: [
+            AdminHeader(
+              title: 'Secure Meetups',
+              onBack: () => viewModel.gotoPrevious(),
+              onRefresh: () => viewModel.getSecureMeetups(),
+            ),
+            AdminSearchBar(
+              controller: searchController,
+              onChanged: viewModel.filterSecureMeetup,
+              onClear: viewModel.resetFilter,
+              hintText: 'Search by Name...',
+            ),
+            AdminFilterChips(
+              options: const ['All', 'Pending', 'Approved', 'Rejected'],
+              selected: _selectedStatus,
+              onSelected: (val) => setState(() => _selectedStatus = val),
+            ),
 
-              // List Section
-              Expanded(
-                child: viewModel.filteredSecure == null
-                    ? Center(
-                        child: Text(
-                          "No meetups loaded.",
-                          style: TextStyle(
-                              color: mediumBrown, fontWeight: FontWeight.w600),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: viewModel.filteredSecure!.length,
-                        itemBuilder: (context, index) {
-                          final secure = viewModel.filteredSecure![index];
-                          return _buildUserCard(context, secure, viewModel);
-                        },
+            // List Section
+            Expanded(
+              child: displayed == null
+                  ? Center(
+                      child: Text(
+                        "No meetups loaded.",
+                        style: TextStyle(
+                            color: mediumBrown, fontWeight: FontWeight.w600),
                       ),
-              ),
-            ],
-          ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      itemCount: displayed.length,
+                      itemBuilder: (context, index) {
+                        final secure = displayed[index];
+                        return _buildUserCard(context, secure, viewModel);
+                      },
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -104,104 +105,83 @@ class SecureAdminView extends StatelessWidget {
       SecureMeetupAdminViewModel viewModel) {
     Color color = viewModel.getColor(secure.approval ?? "");
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [whiteTone, lightBrown.withValues(alpha: 0.4)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.brown.shade100,
-            blurRadius: 8,
-            offset: const Offset(0, 4),
+    return AdminCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Address
+          Text(
+            secure.currentAddress ?? "Unknown Address",
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.bold,
+              color: AdminTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+
+          // Time
+          Row(
+            children: [
+              Icon(Icons.access_time, size: 17, color: Colors.grey.shade600),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  formatMeetupDateTime(secure.time, fallback: "--:--"),
+                  style: TextStyle(color: mediumBrown, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+
+          // Phone
+          Row(
+            children: [
+              Icon(Icons.phone, size: 17, color: Colors.grey.shade600),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  secure.phoneNumber ?? "No phone number",
+                  style: TextStyle(color: mediumBrown, fontSize: 13),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 12),
+
+          // Status & Actions
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: AdminStatusBadge(
+                  label: secure.approval ?? "Unknown",
+                  foregroundColor: color,
+                  backgroundColor: color.withValues(alpha: 0.12),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Row(
+                children: [
+                  AdminSquareIconButton.edit(
+                    tooltip: 'Edit',
+                    onTap: () => viewModel.gotoEditSecure(secure),
+                  ),
+                  const SizedBox(width: 8),
+                  AdminSquareIconButton.delete(
+                    tooltip: 'Delete',
+                    onTap: () => viewModel
+                        .deleteSecureMeetup(secure.secureMeetupId ?? ""),
+                  ),
+                ],
+              ),
+            ],
           ),
         ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Address
-            Text(
-              secure.currentAddress ?? "Unknown Address",
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: darkBrown,
-              ),
-            ),
-            const SizedBox(height: 8),
-
-            // Time
-            Row(
-              children: [
-                Icon(Icons.access_time, size: 18, color: greyTone),
-                const SizedBox(width: 6),
-                Text(formatMeetupDateTime(secure.time, fallback: "--:--"),
-                    style: TextStyle(color: mediumBrown)),
-              ],
-            ),
-            const SizedBox(height: 4),
-
-            // Phone
-            Row(
-              children: [
-                Icon(Icons.phone, size: 18, color: greyTone),
-                const SizedBox(width: 6),
-                Text(
-                  secure.phoneNumber ?? "No phone number",
-                  style: TextStyle(color: mediumBrown),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 12),
-
-            // Status & Actions
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Chip(
-                  label: Text(
-                    secure.approval ?? "Unknown",
-                    style: TextStyle(color: color, fontWeight: FontWeight.bold),
-                  ),
-                  backgroundColor: color.withValues(alpha: 0.15),
-                  shape: StadiumBorder(side: BorderSide(color: color)),
-                ),
-                Row(
-                  children: [
-                    ElevatedButton.icon(
-                      icon: Icon(Icons.edit, size: 16),
-                      label: const Text("Edit"),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: mediumBrown,
-                        foregroundColor: whiteTone,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 8),
-                      ),
-                      onPressed: () => viewModel.gotoEditSecure(secure),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: Icon(Icons.delete, color: Colors.red.shade400),
-                      onPressed: () => viewModel
-                          .deleteSecureMeetup(secure.secureMeetupId ?? ""),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -1,10 +1,17 @@
+// ignore_for_file: unused_import, unused_field
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:petadoption/helpers/locator.dart';
+import 'package:petadoption/models/pet_return_model.dart';
 import 'package:petadoption/screens/adoptions/adoption_service.dart';
 import 'package:petadoption/screens/adoptions/my_adoption_model.dart';
 import 'package:petadoption/screens/adoptions/my_adoptions_screen.dart';
+import 'package:petadoption/screens/pet_return/request_return_screen.dart';
+import 'package:petadoption/screens/pet_return/return_status_tracker_screen.dart';
 import 'package:petadoption/screens/welfare/post_adoption_checkup_screen.dart';
+import 'package:petadoption/services/pet_return_service.dart';
 
 class MyAdoptedPetsView extends StatefulWidget {
   final VoidCallback? onExplore;
@@ -20,8 +27,10 @@ class MyAdoptedPetsView extends StatefulWidget {
 
 class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
   final AdoptionService _adoptionService = AdoptionService();
+  final PetReturnService _returnService = locator<PetReturnService>();
   bool _isLoading = true;
   List<MyAdoptionItem> _adoptedPets = [];
+  Map<int, PetReturnRequest> _activeReturnRequests = {};
 
   // Theme Palette
   static const Color espresso = Color(0xFF3D1B00);
@@ -41,10 +50,24 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
 
   Future<void> _loadAdoptedPets() async {
     setState(() => _isLoading = true);
-    final all = await _adoptionService.fetchMyAdoptions();
+    final allFuture = _adoptionService.fetchMyAdoptions();
+    final returnsFuture = _returnService.fetchMyRequests();
+
+    final results = await Future.wait([allFuture, returnsFuture]);
+    final all = results[0] as List<MyAdoptionItem>;
+    final returns = results[1] as List<PetReturnRequest>;
+
+    final activeMap = <int, PetReturnRequest>{};
+    for (final r in returns) {
+      if (r.isActive) {
+        activeMap[r.petId] = r;
+      }
+    }
+
     if (mounted) {
       setState(() {
         _adoptedPets = all.where((item) => item.isCompleted).toList();
+        _activeReturnRequests = activeMap;
         _isLoading = false;
       });
     }
@@ -84,12 +107,12 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
         // Gradient Header
         Container(
           width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 20),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
           decoration: BoxDecoration(
             gradient: appBarGradient,
             borderRadius: const BorderRadius.only(
-              bottomLeft: Radius.circular(30),
-              bottomRight: Radius.circular(30),
+              bottomLeft: Radius.circular(24),
+              bottomRight: Radius.circular(24),
             ),
           ),
           child: const Center(
@@ -99,14 +122,14 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                 Icon(
                   Icons.pets,
                   color: Colors.white,
-                  size: 28,
+                  size: 22,
                 ),
                 SizedBox(width: 8),
                 Text(
                   'My Adopted Pets',
                   style: TextStyle(
                     color: Colors.white,
-                    fontSize: 22,
+                    fontSize: 19,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -131,8 +154,7 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                       ? _buildEmptyState()
                       : ListView.builder(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 12),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                           itemCount: _adoptedPets.length,
                           itemBuilder: (context, index) {
                             final pet = _adoptedPets[index];
@@ -177,7 +199,7 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Explore available pets and complete an adoption to welcome your companion home.',
+              'Pets you adopt will appear here once your adoption is completed.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
@@ -218,6 +240,8 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
   }
 
   Widget _buildAdoptedPetCard(MyAdoptionItem item) {
+    final activeRequest = _activeReturnRequests[item.petId];
+
     return Card(
       margin: const EdgeInsets.symmetric(vertical: 8),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
@@ -269,21 +293,23 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
+                        Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF3E2723),
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        // Clean Status Badges
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Expanded(
-                              child: Text(
-                                item.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF3E2723),
-                                ),
-                              ),
-                            ),
-                            // Clean Status Badge
                             Container(
                               padding: const EdgeInsets.symmetric(
                                   horizontal: 8, vertical: 3),
@@ -310,6 +336,30 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                                 ],
                               ),
                             ),
+                            if (activeRequest != null)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: activeRequest.statusColor
+                                      .withOpacity(0.12),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: activeRequest.statusColor
+                                        .withOpacity(0.6),
+                                  ),
+                                ),
+                                child: Text(
+                                  activeRequest.isReturnToDonor
+                                      ? 'Return: ${activeRequest.status}'
+                                      : 'Rehoming: ${activeRequest.status}',
+                                  style: TextStyle(
+                                    color: activeRequest.statusColor,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -414,13 +464,15 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
               const Divider(height: 1),
               const SizedBox(height: 6),
 
-              // Bottom Actions: Welfare check-in + Info
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              // Bottom Actions: Return/Rehoming + Welfare check-in + Summary
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () => _showAdoptionSummary(item),
-                    icon: const Icon(Icons.info_outline, size: 16),
+                    icon: const Icon(Icons.info_outline, size: 15),
                     label: const Text('Summary'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFF532406),
@@ -429,13 +481,17 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
+                          horizontal: 12, vertical: 10),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton.icon(
                     onPressed: _openCheckupScreen,
-                    icon: const Icon(Icons.health_and_safety_outlined, size: 16),
+                    icon:
+                        const Icon(Icons.health_and_safety_outlined, size: 15),
                     label: const Text('Welfare Check-In'),
                     style: FilledButton.styleFrom(
                       backgroundColor: item.postAdoptionCheckinPending
@@ -446,9 +502,83 @@ class _MyAdoptedPetsViewState extends State<MyAdoptedPetsView> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 6),
+                          horizontal: 12, vertical: 10),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ),
+                  if (activeRequest != null) ...[
+                    FilledButton.icon(
+                      onPressed: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => ReturnStatusTrackerScreen(
+                              initialRequest: activeRequest,
+                            ),
+                          ),
+                        );
+                        _loadAdoptedPets();
+                      },
+                      icon: const Icon(Icons.timeline, size: 15),
+                      label: const Text('Track Return / Rehoming'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: activeRequest.statusColor,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ] else ...[
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        await Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => RequestReturnScreen(
+                              petId: item.petId,
+                              originalAdoptionId:
+                                  item.adoptionId ?? item.meetupId,
+                              petName: item.name,
+                              species: item.species,
+                              breed: item.breed,
+                              age: item.age,
+                              gender: item.gender,
+                              petImage: item.imageUrl,
+                              description: item.description,
+                              locationLabel: item.locationLabel,
+                            ),
+                          ),
+                        );
+                        _loadAdoptedPets();
+                      },
+                      icon: const Icon(Icons.assignment_return_outlined,
+                          size: 15),
+                      label: const Text('Request Return / Rehoming'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: darkBrown,
+                        side: const BorderSide(color: darkBrown),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],

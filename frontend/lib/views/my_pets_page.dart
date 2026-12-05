@@ -5,7 +5,9 @@ import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
+import 'package:petadoption/models/response_models/stray_report.dart';
 import 'package:petadoption/services/global_service.dart';
+import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/viewModel/my_pets_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -120,37 +122,83 @@ class _MyPetsPageState extends State<MyPetsPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  ElevatedButton.icon(
-                    onPressed: viewModel.openAddPet,
-                    icon: const Icon(Icons.add, size: 20),
-                    label: const Text(
-                      'Add Pet',
-                      style: TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF532406),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                  if (!isNgoUser) ...[
+                    const SizedBox(width: 10),
+                    ElevatedButton.icon(
+                      onPressed: viewModel.openAddPet,
+                      icon: const Icon(Icons.add, size: 20),
+                      label: const Text(
+                        'Add Pet',
+                        style: TextStyle(fontWeight: FontWeight.bold),
                       ),
-                      elevation: 3,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF532406),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        elevation: 3,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
 
-            // Status filter chips for NGO (All Pets, Listed Pets, Adopted Pets)
-            if (isNgoUser) _buildStatusFilterChips(viewModel),
+            if (!isNgoUser)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                child: InkWell(
+                  onTap: () {
+                    locator<NavigationService>().pushNamed(
+                      Routes.previouslyDonatedPets,
+                      data: null,
+                      args: TransitionType.slideRight,
+                    );
+                  },
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFF9B04).withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: const Color(0xFFFF9B04).withOpacity(0.4)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.assignment_return_outlined,
+                            color: Color(0xFF532406), size: 18),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Previously Donated Pets & Return Requests',
+                            style: TextStyle(
+                              color: Color(0xFF532406),
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Icon(Icons.arrow_forward_ios_rounded,
+                            size: 13, color: Color(0xFF532406)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+
+            // Status filter chips (All Pets, Live Pets, Adopted Pets for Donor; All Pets, Listed Pets, Rescued Pets, Adopted Pets for NGO)
+            _buildStatusFilterChips(viewModel, isNgoUser: isNgoUser),
 
             // Body list or empty / loading state
             Expanded(
               child: RefreshIndicator(
                 onRefresh: viewModel.fetchMyPets,
-                child: _buildBody(viewModel),
+                child: _buildBody(viewModel, isNgoUser: isNgoUser),
               ),
             ),
           ],
@@ -159,10 +207,22 @@ class _MyPetsPageState extends State<MyPetsPage> {
     );
   }
 
-  Widget _buildStatusFilterChips(MyPetsViewModel viewModel) {
-    const filters = ['All Pets', 'Listed Pets', 'Adopted Pets'];
+  Widget _buildStatusFilterChips(MyPetsViewModel viewModel,
+      {required bool isNgoUser}) {
+    final filters = isNgoUser
+        ? const ['All Pets', 'Listed Pets', 'Rescued Pets', 'Adopted Pets']
+        : const ['All Pets', 'Live Pets', 'Adopted Pets'];
 
-    return Padding(
+    if (!filters.contains(viewModel.statusFilter)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !filters.contains(viewModel.statusFilter)) {
+          viewModel.setStatusFilter('All Pets');
+        }
+      });
+    }
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
       child: Row(
         children: filters.map((filter) {
@@ -203,7 +263,7 @@ class _MyPetsPageState extends State<MyPetsPage> {
     );
   }
 
-  Widget _buildBody(MyPetsViewModel viewModel) {
+  Widget _buildBody(MyPetsViewModel viewModel, {required bool isNgoUser}) {
     if (viewModel.busy) {
       return const Center(
         child: CupertinoActivityIndicator(
@@ -213,8 +273,110 @@ class _MyPetsPageState extends State<MyPetsPage> {
       );
     }
 
+    if (viewModel.statusFilter == 'Rescued Pets') {
+      final strays = viewModel.filteredRescuedStrays;
+      if (strays == null || strays.isEmpty) {
+        final hasSearchQuery = viewModel.searchQuery.trim().isNotEmpty;
+        final String emptyTitle = hasSearchQuery
+            ? 'No rescued pets match your search.'
+            : 'No rescued pets yet';
+        final String emptySubtitle = hasSearchQuery
+            ? 'Try searching with a different species or breed.'
+            : 'Strays rescued by your shelter from the Rescue Radar will appear here.';
+
+        return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            SizedBox(height: MediaQuery.of(context).size.height * 0.12),
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: const Color(0xfff6c85f).withValues(alpha: 0.2),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.shield_outlined,
+                        size: 64,
+                        color: Color(0xFF532406),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Text(
+                      emptyTitle,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF3E2723),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      emptySubtitle,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: Colors.black54,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
+      return ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        itemCount: strays.length,
+        itemBuilder: (context, index) {
+          final report = strays[index];
+          return _buildRescuedPetCard(report, viewModel);
+        },
+      );
+    }
+
     final pets = viewModel.filteredPets;
     if (pets == null || pets.isEmpty) {
+      final hasSearchQuery = viewModel.searchQuery.trim().isNotEmpty;
+      final String emptyTitle;
+      final String emptySubtitle;
+
+      if (hasSearchQuery) {
+        emptyTitle = 'No listed pets match your search.';
+        emptySubtitle = 'Try searching with a different name or breed.';
+      } else if (viewModel.statusFilter == 'Adopted Pets') {
+        emptyTitle = 'No adopted pets yet';
+        emptySubtitle = isNgoUser
+            ? 'Pets adopted from your shelter will appear here.'
+            : 'Pets adopted from your listings will appear here.';
+      } else if (viewModel.statusFilter == 'Live Pets') {
+        emptyTitle = 'No live pets yet';
+        emptySubtitle = 'Pets you list for adoption will appear here.';
+      } else if (viewModel.statusFilter == 'Listed Pets') {
+        emptyTitle = 'No listed pets found';
+        emptySubtitle =
+            'List a pet for adoption to help them find a loving and caring home.';
+      } else {
+        emptyTitle = 'No pets listed yet';
+        emptySubtitle =
+            'List a pet for adoption to help them find a loving and caring home.';
+      }
+
+      final showAddPetButton = !hasSearchQuery &&
+          (viewModel.statusFilter == 'All Pets' ||
+              viewModel.statusFilter == 'Listed Pets' ||
+              viewModel.statusFilter == 'Live Pets');
+
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: [
@@ -226,7 +388,7 @@ class _MyPetsPageState extends State<MyPetsPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(20),
+                    padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
                       color: const Color(0xfff6c85f).withValues(alpha: 0.2),
                       shape: BoxShape.circle,
@@ -239,11 +401,8 @@ class _MyPetsPageState extends State<MyPetsPage> {
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    viewModel.searchQuery.isNotEmpty
-                        ? 'No listed pets match your search.'
-                        : (viewModel.statusFilter != 'All Pets'
-                            ? 'No ${viewModel.statusFilter.toLowerCase()} found'
-                            : 'No pets listed yet'),
+                    emptyTitle,
+                    textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.bold,
@@ -252,39 +411,38 @@ class _MyPetsPageState extends State<MyPetsPage> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    viewModel.searchQuery.isNotEmpty
-                        ? 'Try searching with a different name or breed.'
-                        : (viewModel.statusFilter != 'All Pets'
-                            ? 'Try selecting a different status filter above.'
-                            : 'List a pet for adoption to help them find a loving and caring home.'),
+                    emptySubtitle,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 14,
                       color: Colors.black54,
+                      height: 1.4,
                     ),
                   ),
-                  const SizedBox(height: 22),
-                  ElevatedButton.icon(
-                    onPressed: viewModel.openAddPet,
-                    icon: const Icon(Icons.add, size: 22),
-                    label: const Text(
-                      'Add Pet',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
+                  if (showAddPetButton) ...[
+                    const SizedBox(height: 22),
+                    ElevatedButton.icon(
+                      onPressed: viewModel.openAddPet,
+                      icon: const Icon(Icons.add, size: 22),
+                      label: const Text(
+                        'Add Pet',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF532406),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 28, vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        elevation: 4,
                       ),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF532406),
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 28, vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 4,
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -559,6 +717,212 @@ class _MyPetsPageState extends State<MyPetsPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRescuedPetCard(StrayReport report, MyPetsViewModel viewModel) {
+    final photoUrl = report.rescueProofUrl ?? report.photoUrl;
+    final String badgeText;
+    final Color badgeColor;
+
+    if (report.isListedForAdoption) {
+      badgeText = 'Listed for Adoption';
+      badgeColor = Colors.purple;
+    } else if (report.isRescued) {
+      badgeText = 'Rescued';
+      badgeColor = Colors.green;
+    } else if (report.isClaimed) {
+      badgeText = 'Claimed for Rescue';
+      badgeColor = Colors.blue;
+    } else {
+      badgeText = report.status;
+      badgeColor = Colors.orange;
+    }
+
+    final canListForAdoption = !report.isListedForAdoption;
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      elevation: 2.5,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => viewModel.openRescuedStrayDetail(report),
+        child: Padding(
+          padding: const EdgeInsets.all(14.0),
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Photo
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: photoUrl != null && photoUrl.trim().isNotEmpty
+                      ? AppNetworkImage(
+                          imageUrl: photoUrl,
+                          width: 85,
+                          height: 85,
+                          fit: BoxFit.cover,
+                          placeholder: (_, __) => Container(
+                            width: 85,
+                            height: 85,
+                            color: Colors.grey.shade200,
+                            child: const Icon(Icons.pets, color: Colors.grey),
+                          ),
+                          errorWidget: (_, __, ___) => Image.asset(
+                            'assets/images/nopet.png',
+                            width: 85,
+                            height: 85,
+                            fit: BoxFit.cover,
+                          ),
+                        )
+                      : Image.asset(
+                          'assets/images/nopet.png',
+                          width: 85,
+                          height: 85,
+                          fit: BoxFit.cover,
+                        ),
+                ),
+                const SizedBox(width: 14),
+
+                // Details
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${report.species} ${report.detectedBreed != null ? '• ${report.detectedBreed}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF3E2723),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Status badge
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: badgeColor.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          badgeText,
+                          style: TextStyle(
+                            color: badgeColor,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+
+                      // Location
+                      if (report.locationLabel != null &&
+                          report.locationLabel!.trim().isNotEmpty) ...[
+                        Row(
+                          children: [
+                            const Icon(Icons.location_on,
+                                size: 13, color: Color(0xFFFF7700)),
+                            const SizedBox(width: 3),
+                            Expanded(
+                              child: Text(
+                                report.locationLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.black54,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+
+            // Rescue notes / description
+            if (report.description != null &&
+                report.description!.trim().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                report.description!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: Colors.black87,
+                  height: 1.3,
+                ),
+              ),
+            ],
+
+            // Action button row: "List for Adoption"
+            if (canListForAdoption) ...[
+              const SizedBox(height: 12),
+              const Divider(height: 1),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: () =>
+                        viewModel.openListForAdoptionForm(report),
+                    icon: const Icon(Icons.pets, size: 16, color: Colors.white),
+                    label: const Text(
+                      'List for Adoption',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF5D2E14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 10),
+                      elevation: 2,
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              const SizedBox(height: 10),
+              const Row(
+                children: [
+                  Icon(Icons.check_circle, size: 14, color: Colors.purple),
+                  SizedBox(width: 4),
+                  Text(
+                    'In Adoption Pipeline',
+                    style: TextStyle(
+                      color: Colors.purple,
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
         ),
       ),
     );

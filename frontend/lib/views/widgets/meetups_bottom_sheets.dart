@@ -6,6 +6,7 @@ import 'package:petadoption/models/response_models/meetup.dart';
 import 'package:petadoption/models/response_models/secure_meetup.dart';
 import 'package:petadoption/services/dialog_service.dart';
 import 'package:petadoption/services/global_service.dart';
+import 'package:petadoption/viewModel/message_view_model.dart';
 import 'package:petadoption/viewModel/profile_view_model.dart';
 
 void showMeetupsModalSheet(BuildContext context, ProfileViewModel viewModel) {
@@ -355,6 +356,37 @@ Widget _buildMeetupCard(
                   _buildPaymentStatus(viewModel, meet),
                   const SizedBox(height: 10),
                   _buildVerificationStatus(context, viewModel, meet),
+                  if ((viewModel.userRole.toLowerCase() == 'donor' ||
+                          viewModel.userRole.toLowerCase() == 'ngo' ||
+                          meet.donorId ==
+                              locator<GlobalService>().getuser()?.userId) &&
+                      meet.adopterId != null &&
+                      meet.adopterId!.trim().isNotEmpty &&
+                      meet.petId != null &&
+                      meet.petId!.trim().isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          locator<MessageViewModel>().initiateAndOpenChat(
+                        petId: meet.petId!,
+                        adopterId: meet.adopterId!,
+                        adopterEmail: meet.adopterEmail,
+                        petName: meet.petName,
+                      ),
+                      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                      label: const Text(
+                        'Message Adopter',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF3E2723),
+                        side: const BorderSide(color: Color(0xFF3E2723)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (meet.isCompleted) ...[
                     const SizedBox(height: 12),
                     Container(
@@ -938,10 +970,11 @@ Widget _buildApplicationStatus(ProfileViewModel viewModel, Meetup meetup) {
 }
 
 bool _isPaymentVerified(Meetup meet) {
+  if (meet.isFreeAdoption) return true;
   final status =
       (meet.verificationmeetup?.paymentStatus ?? meet.paymentStatus ?? "")
           .toLowerCase();
-  return status == 'verified' || status == 'paid';
+  return status == 'verified' || status == 'paid' || status == 'waived';
 }
 
 Widget _buildVerificationStatus(
@@ -1002,6 +1035,14 @@ Widget _buildVerificationStatus(
 }
 
 Widget _buildPaymentStatus(ProfileViewModel viewModel, Meetup meetup) {
+  if (meetup.isFreeAdoption) {
+    return _buildStatusChip(
+      label: "Free Adoption • No Payment Required",
+      color: Colors.green,
+      icon: Icons.check_circle,
+    );
+  }
+
   if (_isPaymentVerified(meetup)) {
     return _buildStatusChip(
       onTap: () {

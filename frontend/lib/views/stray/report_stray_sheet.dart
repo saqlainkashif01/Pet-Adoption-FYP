@@ -1,11 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 
 import '../../custom_widgets/app_back_button.dart';
+import '../../custom_widgets/pet_location_picker_field.dart';
 import '../../custom_widgets/pet_match_loader.dart';
 import '../../helpers/current_location.dart';
 import '../../helpers/locator.dart';
@@ -28,7 +28,6 @@ class _ReportStraySheetState extends State<ReportStraySheet> {
   final _locationLabelController = TextEditingController();
 
   late LatLng _selectedPoint;
-  final MapController _mapController = MapController();
 
   XFile? _selectedImage;
   Uint8List? _selectedImageBytes;
@@ -69,7 +68,6 @@ class _ReportStraySheetState extends State<ReportStraySheet> {
   void dispose() {
     _descriptionController.dispose();
     _locationLabelController.dispose();
-    _mapController.dispose();
     super.dispose();
   }
 
@@ -153,27 +151,6 @@ class _ReportStraySheetState extends State<ReportStraySheet> {
       if (mounted) {
         setState(() => _isAnalyzing = false);
         locator<IDialogService>().showCustomPetDialog('Failed to pick photo: $e');
-      }
-    }
-  }
-
-  Future<void> _useCurrentLocation() async {
-    try {
-      final pos = await CurrentLocation().getCurrentPosition();
-      if (mounted) {
-        final point = LatLng(pos.latitude, pos.longitude);
-        setState(() {
-          _selectedPoint = point;
-        });
-        _mapController.move(point, 15);
-        final addr = await CurrentLocation().reverseGeocode(pos.latitude, pos.longitude);
-        if (mounted && addr.isNotEmpty) {
-          setState(() => _locationLabelController.text = addr);
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        locator<IDialogService>().showCustomPetDialog('Could not get current location: $e');
       }
     }
   }
@@ -263,24 +240,17 @@ class _ReportStraySheetState extends State<ReportStraySheet> {
                     _buildSeveritySection(),
                     const SizedBox(height: 16),
 
-                    // Tap-to-pin Map Section
-                    _buildMapSection(),
-                    const SizedBox(height: 16),
-
-                    // Landmark
-                    TextFormField(
-                      controller: _locationLabelController,
-                      decoration: InputDecoration(
-                        labelText: 'Landmark / Area Name',
-                        hintText: 'e.g., Near Emporium Mall, Johar Town',
-                        prefixIcon: const Icon(Icons.place, color: espresso),
-                        filled: true,
-                        fillColor: cream,
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Please enter a landmark or area' : null,
+                    // Pet Location Picker (Map, Autocomplete Search, GPS, Quick Areas)
+                    PetLocationPickerField(
+                      initialLatitude: _selectedPoint.latitude,
+                      initialLongitude: _selectedPoint.longitude,
+                      initialLabel: _locationLabelController.text.isNotEmpty ? _locationLabelController.text : null,
+                      onLocationChanged: (lat, lng, label) {
+                        _selectedPoint = LatLng(lat, lng);
+                        _locationLabelController.text = label;
+                      },
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 16),
 
                     // Description
                     TextFormField(
@@ -472,84 +442,6 @@ class _ReportStraySheetState extends State<ReportStraySheet> {
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildMapSection() {
-    return Container(
-      decoration: BoxDecoration(
-        color: cream,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.brown.shade200),
-      ),
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Pin Location (Tap map to adjust)',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: espresso),
-              ),
-              TextButton.icon(
-                style: TextButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                onPressed: _useCurrentLocation,
-                icon: const Icon(Icons.my_location, size: 16, color: amber),
-                label: const Text('My GPS', style: TextStyle(fontSize: 12, color: espresso, fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(
-              height: 180,
-              child: FlutterMap(
-                mapController: _mapController,
-                options: MapOptions(
-                  initialCenter: _selectedPoint,
-                  initialZoom: 13,
-                  onTap: (_, point) {
-                    setState(() => _selectedPoint = point);
-                    CurrentLocation().reverseGeocode(point.latitude, point.longitude).then((addr) {
-                      if (mounted && addr.isNotEmpty) {
-                        setState(() => _locationLabelController.text = addr);
-                      }
-                    });
-                  },
-                ),
-                children: [
-                  TileLayer(
-                    urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                    userAgentPackageName: 'com.petadoption.app',
-                  ),
-                  MarkerLayer(
-                    markers: [
-                      Marker(
-                        point: _selectedPoint,
-                        width: 44,
-                        height: 44,
-                        child: const Icon(Icons.location_pin, color: Colors.red, size: 44),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Coordinates: ${_selectedPoint.latitude.toStringAsFixed(4)}, ${_selectedPoint.longitude.toStringAsFixed(4)}',
-            style: const TextStyle(fontSize: 11, color: Colors.black54),
-          ),
-        ],
       ),
     );
   }

@@ -3,6 +3,7 @@ import 'package:petadoption/helpers/identity_verification_helper.dart';
 import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/services/global_service.dart';
 import '../custom_widgets/pet_care_fields.dart';
+import '../custom_widgets/adoption_fee_section.dart';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -41,6 +42,8 @@ class _PetPageState extends State<PetPage> {
   late TextEditingController ageController;
   late TextEditingController genderController;
   late TextEditingController descriptionController;
+  late TextEditingController _feeController;
+  bool? _isFree;
   double? _selectedLatitude;
   double? _selectedLongitude;
   String? _selectedLocationLabel;
@@ -54,6 +57,7 @@ class _PetPageState extends State<PetPage> {
     ageController = TextEditingController();
     genderController = TextEditingController();
     descriptionController = TextEditingController();
+    _feeController = TextEditingController();
 
     nameController.addListener(_onDraftTextChanged);
     ageController.addListener(_onDraftTextChanged);
@@ -108,6 +112,8 @@ class _PetPageState extends State<PetPage> {
     nameController.clear();
     ageController.clear();
     descriptionController.clear();
+    _feeController.clear();
+    setState(() => _isFree = null);
     _isApplyingDraft = false;
     formKeypet.currentState?.reset();
     _resetSpeciesAndBreedValidation(viewModel);
@@ -141,6 +147,7 @@ class _PetPageState extends State<PetPage> {
     ageController.dispose();
     genderController.dispose();
     descriptionController.dispose();
+    _feeController.dispose();
     super.dispose();
   }
 
@@ -192,7 +199,9 @@ class _PetPageState extends State<PetPage> {
         children: [
           Image.asset('assets/images/bg.png', fit: BoxFit.cover),
           SafeArea(
+            top: false,
             child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 28),
               child: Padding(
                 padding: const EdgeInsets.all(10.0),
                 child: Column(
@@ -836,6 +845,20 @@ class _PetPageState extends State<PetPage> {
             icon: Icons.description,
           ),
           const SizedBox(height: 8),
+          AdoptionFeeSection(
+            isFree: _isFree,
+            enabled: !viewModel.isSubmitting,
+            feeController: _feeController,
+            onModeChanged: (free) {
+              setState(() {
+                _isFree = free;
+                if (free) {
+                  _feeController.clear();
+                }
+              });
+            },
+          ),
+          const SizedBox(height: 8),
           PetLocationPickerField(
             initialLatitude: _selectedLatitude,
             initialLongitude: _selectedLongitude,
@@ -875,6 +898,12 @@ class _PetPageState extends State<PetPage> {
     }
     if (!(formKeypet.currentState?.validate() ?? false)) return;
 
+    final feeError = validateAdoptionFeeSelection(_isFree, _feeController.text);
+    if (feeError != null) {
+      await showSubmissionErrorDialog(context, feeError);
+      return;
+    }
+
     final parsedAge = int.tryParse(ageController.text.trim());
     if (parsedAge == null || parsedAge < 0) {
       await showSubmissionErrorDialog(
@@ -884,6 +913,9 @@ class _PetPageState extends State<PetPage> {
       return;
     }
 
+    final isFree = _isFree == true;
+    final parsedFee = isFree ? 0 : (int.tryParse(_feeController.text.trim()) ?? 0);
+
     final result = await viewModel.addPet(
       nameController.text.trim(),
       parsedAge,
@@ -891,6 +923,8 @@ class _PetPageState extends State<PetPage> {
       latitude: _selectedLatitude,
       longitude: _selectedLongitude,
       locationLabel: _selectedLocationLabel,
+      isFree: isFree,
+      adoptionFeePkr: parsedFee,
     );
 
     if (!mounted) return;

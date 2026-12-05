@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import '../../custom_widgets/app_back_button.dart';
 import '../../custom_widgets/app_network_image.dart';
 import '../../custom_widgets/pet_match_loader.dart';
+import '../../helpers/locator.dart';
+import '../../models/pet_return_model.dart';
+import '../../services/pet_return_service.dart';
+import '../pet_return/request_return_screen.dart';
+import '../pet_return/return_status_tracker_screen.dart';
 import '../welfare/post_adoption_checkup_screen.dart';
 import 'adoption_service.dart';
 import 'my_adoption_model.dart';
@@ -15,8 +20,10 @@ class MyAdoptionsScreen extends StatefulWidget {
 
 class _MyAdoptionsScreenState extends State<MyAdoptionsScreen> {
   final AdoptionService _adoptionService = AdoptionService();
+  final PetReturnService _returnService = locator<PetReturnService>();
   bool _isLoading = true;
   List<MyAdoptionItem> _adoptions = [];
+  Map<int, PetReturnRequest> _activeReturnRequests = {};
 
   // Theme Palette
   static const Color espresso = Color(0xFF3D1B00);
@@ -33,10 +40,22 @@ class _MyAdoptionsScreenState extends State<MyAdoptionsScreen> {
 
   Future<void> _loadAdoptions() async {
     setState(() => _isLoading = true);
-    final list = await _adoptionService.fetchMyAdoptions();
+    final adoptionsFuture = _adoptionService.fetchMyAdoptions();
+    final returnsFuture = _returnService.fetchMyRequests();
+
+    final results = await Future.wait([adoptionsFuture, returnsFuture]);
+    final list = results[0] as List<MyAdoptionItem>;
+    final returns = results[1] as List<PetReturnRequest>;
+
+    final activeMap = <int, PetReturnRequest>{};
+    for (final r in returns) {
+      if (r.isActive) activeMap[r.petId] = r;
+    }
+
     if (mounted) {
       setState(() {
         _adoptions = list;
+        _activeReturnRequests = activeMap;
         _isLoading = false;
       });
     }
@@ -345,36 +364,107 @@ class _MyAdoptionsScreenState extends State<MyAdoptionsScreen> {
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 10),
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _openCheckupScreen,
-                          icon: const Icon(Icons.health_and_safety_outlined,
-                              size: 18, color: Colors.white),
+                      ElevatedButton.icon(
+                        onPressed: _openCheckupScreen,
+                        icon: const Icon(Icons.health_and_safety_outlined,
+                            size: 16, color: Colors.white),
+                        label: const Text(
+                          'Welfare Check-In',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: item.postAdoptionCheckinPending
+                              ? warmAmber
+                              : darkBrown,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          elevation: 0,
+                        ),
+                      ),
+                      if (_activeReturnRequests.containsKey(item.petId)) ...[
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ReturnStatusTrackerScreen(
+                                  initialRequest:
+                                      _activeReturnRequests[item.petId],
+                                ),
+                              ),
+                            );
+                            _loadAdoptions();
+                          },
+                          icon: const Icon(Icons.timeline, size: 16),
                           label: const Text(
-                            'Complete Welfare Check-In',
+                            'Track Return / Rehoming',
                             style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                            ),
+                                fontSize: 12, fontWeight: FontWeight.bold),
                           ),
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: item.postAdoptionCheckinPending
-                                ? warmAmber
-                                : darkBrown,
+                            backgroundColor:
+                                _activeReturnRequests[item.petId]!.statusColor,
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
+                                horizontal: 12, vertical: 8),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(10),
                             ),
-                            elevation: 0,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                      ] else ...[
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => RequestReturnScreen(
+                                  petId: item.petId,
+                                  originalAdoptionId:
+                                      item.adoptionId ?? item.meetupId,
+                                  petName: item.name,
+                                  species: item.species,
+                                  breed: item.breed,
+                                  age: item.age,
+                                  gender: item.gender,
+                                  petImage: item.imageUrl,
+                                  description: item.description,
+                                  locationLabel: item.locationLabel,
+                                ),
+                              ),
+                            );
+                            _loadAdoptions();
+                          },
+                          icon: const Icon(Icons.assignment_return_outlined,
+                              size: 16),
+                          label: const Text(
+                            'Request Return / Rehoming',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: darkBrown,
+                            side: const BorderSide(color: darkBrown),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 8),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                        ),
+                      ],
                       IconButton(
                         onPressed: () => _showAdoptionSummary(item),
                         icon: const Icon(Icons.info_outline, color: darkBrown),
@@ -392,6 +482,28 @@ class _MyAdoptionsScreenState extends State<MyAdoptionsScreen> {
   }
 
   Widget _buildStatusPill(MyAdoptionItem item) {
+    if (item.isCompleted && _activeReturnRequests.containsKey(item.petId)) {
+      final req = _activeReturnRequests[item.petId]!;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: req.statusColor.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: req.statusColor.withOpacity(0.6)),
+        ),
+        child: Text(
+          req.isReturnToDonor
+              ? 'Return: ${req.status}'
+              : 'Rehoming: ${req.status}',
+          style: TextStyle(
+            color: req.statusColor,
+            fontWeight: FontWeight.bold,
+            fontSize: 10,
+          ),
+        ),
+      );
+    }
+
     Color bgColor;
     Color textColor;
     Color borderColor;

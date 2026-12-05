@@ -116,4 +116,30 @@ class WelfareService {
     }
     return null;
   }
+
+  /// Allows Admin to mark an adopter as 'less_trusted' or restore 'trusted'
+  Future<Map<String, dynamic>?> updateAdopterTrustStatus({
+    required int userId,
+    required String trustStatus,
+    String? reason,
+  }) async {
+    try {
+      final res = await _http.patchData(
+        'api/admin/users/$userId/trust-status',
+        {
+          'trust_status': trustStatus,
+          if (reason != null && reason.isNotEmpty) 'reason': reason,
+        },
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final body = json.decode(res.body);
+        if (body['success'] == true && body['data'] is Map) {
+          return Map<String, dynamic>.from(body['data']);
+        }
+      }
+    } catch (e) {
+      debugPrint('Error updating adopter trust status: $e');
+    }
+    return null;
+  }
 }

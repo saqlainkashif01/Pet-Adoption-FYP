@@ -431,7 +431,11 @@ class PetAdminViewModel extends BaseViewModel {
         pets = (petRes.data as List)
             .map((json) => PetResponse.fromJson(json as Map<String, dynamic>))
             .toList();
-        filteredPets = List.from(pets!);
+        if (approvalFilter != null || liveStatusFilter != null) {
+          applyFilters();
+        } else {
+          filteredPets = List.from(pets!);
+        }
       } else {
         if (showLoader) loading(false);
         await _dialogService.showApiError(petRes.data);
@@ -503,15 +507,26 @@ class PetAdminViewModel extends BaseViewModel {
     await getPets();
   }
 
-  Future<void> deletePet(String petId) async {
+  Future<void> deletePet(String petId, {bool skipConfirmation = false}) async {
+    final trimmedId = petId.trim();
+    if (trimmedId.isEmpty) {
+      await _dialogService.showAlertDialog(
+        Message(description: "Invalid pet ID."),
+      );
+      return;
+    }
     try {
-      loading(true, loadingText: "Deleting Pet");
-      bool res = await _dialogService.showAlertDialog(
-          Message(description: "Do you Really want to delete Pet ?"));
-      if (res) {
-        var resDelete = await _apiService.deletePet(SinglePet(petId: petId));
+      bool confirm = skipConfirmation;
+      if (!confirm) {
+        confirm = await _dialogService.showAlertDialog(
+            Message(description: "Do you Really want to delete Pet ?"));
+      }
+      if (confirm) {
+        loading(true, loadingText: "Deleting Pet");
+        var resDelete = await _apiService.deletePet(SinglePet(petId: trimmedId));
         if (resDelete.errorCode == "PA0004") {
           _dialogService.showSuccess(text: "Deleted Pet SuccessFully");
+          await getPets(showLoader: false);
         } else {
           await _dialogService.showApiError(resDelete.data);
         }
@@ -536,6 +551,9 @@ class PetAdminViewModel extends BaseViewModel {
     double? latitude,
     double? longitude,
     String? locationLabel,
+    bool? isFree,
+    int? adoptionFeePkr,
+    String? feeReason,
   }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
@@ -588,6 +606,13 @@ class PetAdminViewModel extends BaseViewModel {
         latitude: latitude ?? pet!.latitude,
         longitude: longitude ?? pet!.longitude,
         locationLabel: locationLabel ?? pet!.locationLabel,
+        isFree: isFree ?? pet!.isFree,
+        adoptionFeePkr: (isFree ?? pet!.isFree)
+            ? 0
+            : (adoptionFeePkr ?? pet!.adoptionFeePkr),
+        feeReason: (isFree ?? pet!.isFree)
+            ? null
+            : (feeReason ?? pet!.feeReason),
       ));
 
       if (updatePetrRes.errorCode == "PA0004") {

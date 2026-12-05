@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
+import '../../custom_widgets/adoption_fee_section.dart';
 import '../../custom_widgets/breed_recognition_panel.dart';
 import '../../custom_widgets/pet_care_summary.dart';
 import '../../custom_widgets/pet_location_map_card.dart';
 import '../../custom_widgets/xai_compatibility_card.dart';
+import '../../custom_widgets/zoomable_pet_image_viewer.dart';
+import '../../custom_widgets/download_pet_image_button.dart';
 import '../../helpers/locator.dart';
 import '../../services/global_service.dart';
 import '../../services/navigation_service.dart';
@@ -20,6 +24,49 @@ class DetailModal extends StatelessWidget {
   final PetResponse pet;
   DetailModal({super.key, required this.pet});
   final scaffoldKey = GlobalKey<ScaffoldState>();
+
+  static List<String> _extractPetImages(PetResponse pet) {
+    final List<String> list = [];
+    void addClean(dynamic val) {
+      if (val == null) return;
+      if (val is List) {
+        for (final item in val) {
+          addClean(item);
+        }
+        return;
+      }
+      final str = val.toString().trim();
+      if (str.isEmpty) return;
+      if (str.startsWith('[') && str.endsWith(']')) {
+        try {
+          final decoded = jsonDecode(str);
+          if (decoded is List) {
+            for (final item in decoded) {
+              addClean(item);
+            }
+            return;
+          }
+        } catch (_) {}
+      }
+      if (str.contains(',')) {
+        for (final part in str.split(',')) {
+          addClean(part);
+        }
+        return;
+      }
+      if (!list.contains(str)) {
+        list.add(str);
+      }
+    }
+
+    addClean(pet.image);
+    addClean(pet.careProfile['photos']);
+    addClean(pet.careProfile['images']);
+    addClean(pet.careProfile['additional_images']);
+    addClean(pet.recognition['photo_url']);
+
+    return list;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,26 +97,110 @@ class DetailModal extends StatelessWidget {
                       height: screenHeight,
                       child: Stack(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(screenWidth * 0.04),
-                              topRight: Radius.circular(screenWidth * 0.04),
-                            ),
-                            child: AppNetworkImage(
-                              imageUrl: activePet.image ?? '',
-                              height: screenHeight * 0.35,
-                              width: screenWidth,
-                              fit: BoxFit.cover,
-                              placeholder: (context, url) => const Center(
-                                child: CupertinoActivityIndicator(
-                                  radius: 14,
-                                  color: Color(0xFF522501),
+                          Builder(builder: (context) {
+                            final petImages = _extractPetImages(activePet);
+                            final hasImage = petImages.isNotEmpty ||
+                                (activePet.image != null &&
+                                    activePet.image!.trim().isNotEmpty);
+                            final imagesList = petImages.isNotEmpty
+                                ? petImages
+                                : (activePet.image != null &&
+                                        activePet.image!.trim().isNotEmpty
+                                    ? [activePet.image!.trim()]
+                                    : <String>[]);
+
+                            return GestureDetector(
+                              onTap: hasImage
+                                  ? () {
+                                      ZoomablePetImageViewer.show(
+                                        context,
+                                        imageUrls: imagesList,
+                                        petName: activePet.name,
+                                      );
+                                    }
+                                  : null,
+                              child: MouseRegion(
+                                cursor: hasImage
+                                    ? SystemMouseCursors.click
+                                    : SystemMouseCursors.basic,
+                                child: Stack(
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.only(
+                                        topLeft:
+                                            Radius.circular(screenWidth * 0.04),
+                                        topRight:
+                                            Radius.circular(screenWidth * 0.04),
+                                      ),
+                                      child: AppNetworkImage(
+                                        imageUrl: activePet.image ?? '',
+                                        height: screenHeight * 0.35,
+                                        width: screenWidth,
+                                        fit: BoxFit.cover,
+                                        placeholder: (context, url) =>
+                                            const Center(
+                                          child: CupertinoActivityIndicator(
+                                            radius: 14,
+                                            color: Color(0xFF522501),
+                                          ),
+                                        ),
+                                        errorWidget: (context, url, error) =>
+                                            AppWidget.imageLoad(),
+                                      ),
+                                    ),
+                                    if (hasImage)
+                                      Positioned(
+                                        bottom: (screenHeight * 0.035) + 6,
+                                        right: screenWidth * 0.04,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 5),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xAA2B1810),
+                                            borderRadius:
+                                                BorderRadius.circular(16),
+                                            border: Border.all(
+                                              color: Colors.white
+                                                  .withValues(alpha: 0.25),
+                                              width: 1,
+                                            ),
+                                            boxShadow: const [
+                                              BoxShadow(
+                                                color: Colors.black26,
+                                                blurRadius: 6,
+                                                offset: Offset(0, 2),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                Icons.zoom_in,
+                                                color: Colors.white,
+                                                size: 16,
+                                              ),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                imagesList.length > 1
+                                                    ? "${imagesList.length} photos • Tap to zoom"
+                                                    : "Tap to zoom",
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  letterSpacing: 0.2,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                              errorWidget: (context, url, error) =>
-                                  AppWidget.imageLoad(),
-                            ),
-                          ),
+                            );
+                          }),
                           Positioned(
                             top: screenHeight * 0.02,
                             left: screenWidth * 0.04,
@@ -85,6 +216,7 @@ class DetailModal extends StatelessWidget {
                               return Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   GestureDetector(
                                     onTap: () => Navigator.pop(context),
@@ -92,10 +224,15 @@ class DetailModal extends StatelessWidget {
                                         color: Colors.black,
                                         size: screenWidth * 0.07),
                                   ),
-                                  if (isSelfListing)
-                                    const YourListingBadge()
-                                  else
-                                    InkWell(
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      if (isSelfListing)
+                                        const YourListingBadge()
+                                      else if (activePet.petId != null &&
+                                          activePet.petId!.trim().isNotEmpty)
+                                        InkWell(
                                       onTap: () async {
                                         if (isDonor && !isSelfListing) {
                                           await showSwitchToAdopterPrompt(
@@ -113,8 +250,18 @@ class DetailModal extends StatelessWidget {
                                           color: viewModel.isFavourite
                                               ? Colors.red
                                               : Colors.white,
-                                          size: screenWidth * 0.07),
+                                              size: screenWidth * 0.07),
                                     ),
+                                      const SizedBox(height: 10),
+                                      DownloadPetImageButton(
+                                        imageUrl: activePet.image,
+                                        petName: activePet.name,
+                                        size: screenWidth * 0.055,
+                                        backgroundColor: const Color(0x992B1810),
+                                        iconColor: const Color(0xFFFFF5EB),
+                                      ),
+                                    ],
+                                  ),
                                 ],
                               );
                             }),
@@ -249,6 +396,30 @@ class DetailModal extends StatelessWidget {
               shelterName: pet.shelterName,
             ),
           ],
+          SizedBox(height: screenHeight * 0.01),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AdoptionFeeBadge(
+                isFree: pet.isFreeAdoption,
+                adoptionFeePkr: pet.adoptionFeePkr,
+                fullLabel: true,
+              ),
+              if (!pet.isFreeAdoption &&
+                  pet.feeReason != null &&
+                  pet.feeReason!.trim().isNotEmpty)
+                Text(
+                  'Covers: ${pet.feeReason!.trim()}',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF5C3419),
+                  ),
+                ),
+            ],
+          ),
           SizedBox(height: screenHeight * 0.005),
           Row(
             children: [
@@ -288,6 +459,102 @@ class DetailModal extends StatelessWidget {
             ],
           ),
           SizedBox(height: screenHeight * 0.02),
+
+          // Thumbnail gallery if multiple photos exist
+          Builder(builder: (context) {
+            final galleryImages = _extractPetImages(pet);
+            if (galleryImages.length <= 1) return const SizedBox.shrink();
+            return Padding(
+              padding: EdgeInsets.only(bottom: screenHeight * 0.02),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.photo_library_outlined,
+                          size: 16, color: Color(0xFF522501)),
+                      const SizedBox(width: 6),
+                      Text(
+                        "Pet Photos (${galleryImages.length})",
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF522501),
+                        ),
+                      ),
+                      const Spacer(),
+                      const Text(
+                        "Tap to zoom",
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Color(0xFFF7992C),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    height: 64,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: galleryImages.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (context, index) {
+                        return GestureDetector(
+                          onTap: () {
+                            ZoomablePetImageViewer.show(
+                              context,
+                              imageUrls: galleryImages,
+                              initialIndex: index,
+                              petName: pet.name,
+                            );
+                          },
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Container(
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: const Color(0xFFF7992C),
+                                  width: 1.5,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Colors.black12,
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: AppNetworkImage(
+                                  imageUrl: galleryImages[index],
+                                  fit: BoxFit.cover,
+                                  placeholder: (context, url) => const Center(
+                                    child: CupertinoActivityIndicator(
+                                      radius: 8,
+                                      color: Color(0xFF522501),
+                                    ),
+                                  ),
+                                  errorWidget: (context, url, error) =>
+                                      const Icon(Icons.pets,
+                                          size: 20, color: Color(0xFF522501)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
 
           // Info Tags Row
           Row(
@@ -416,25 +683,29 @@ class DetailModal extends StatelessWidget {
                       ),
                     ),
                     SizedBox(width: screenWidth * 0.04),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          pet.ownerName ?? viewModel.user?.name ?? 'Pet owner',
-                          style: TextStyle(
-                            color: const Color(0xFF522501),
-                            fontSize: screenHeight * 0.022,
-                            fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            pet.ownerName ?? viewModel.user?.name ?? 'Pet owner',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: const Color(0xFF522501),
+                              fontSize: screenHeight * 0.022,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
-                        Text(
-                          "Owner",
-                          style: TextStyle(
-                            color: Colors.black87,
-                            fontSize: screenHeight * 0.02,
+                          Text(
+                            pet.isShelterListing == true ? "Shelter" : "Owner",
+                            style: TextStyle(
+                              color: Colors.black87,
+                              fontSize: screenHeight * 0.02,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -451,7 +722,8 @@ class DetailModal extends StatelessWidget {
                   final currentUserId =
                       locator<GlobalService>().getuser()?.userId;
                   final isSelfListing =
-                      pet.donorId != null && pet.donorId == currentUserId;
+                      (pet.donorId != null && pet.donorId == currentUserId) ||
+                      (pet.ownerId != null && pet.ownerId == currentUserId);
                   final roleLower = (locator<GlobalService>().activeRole.isNotEmpty
                           ? locator<GlobalService>().activeRole
                           : (locator<GlobalService>().getuser()?.role ?? viewModel.userRole))
@@ -468,44 +740,79 @@ class DetailModal extends StatelessWidget {
                                   .trim()
                                   .isNotEmpty));
                   final isDonor = !isAdmin && !isNgo && roleLower == 'donor';
+                  final isAdopter = !isAdmin && !isNgo && (roleLower == 'adopter' || (!isDonor && !isAdmin));
                   final isAdopted = pet.isAdoptedClean ||
                       (pet.status ?? '').toLowerCase() == 'adopted' ||
                       pet.isAdopted == true;
+                  final winningAdopterId =
+                      (pet.adoptedBy ?? pet.adopterId)?.toString().trim();
+                  final bool isAdoptedByYou = isAdopted &&
+                      currentUserId != null &&
+                      currentUserId.trim().isNotEmpty &&
+                      winningAdopterId != null &&
+                      winningAdopterId.isNotEmpty &&
+                      winningAdopterId == currentUserId.trim();
 
+                  // 1. If pet.status == 'adopted': Show the disabled Already Adopted (or Adopted by You) status bar
+                  if (isAdopted) {
+                    final statusText =
+                        isAdoptedByYou ? "Adopted by You" : "Already Adopted";
+                    final statusBgColor = isAdoptedByYou
+                        ? Colors.green.shade50
+                        : const Color(0xFFEFEBE9);
+                    final statusBorderColor = isAdoptedByYou
+                        ? Colors.green.shade400
+                        : const Color(0xFFA1887F);
+                    final statusTextColor = isAdoptedByYou
+                        ? Colors.green.shade800
+                        : const Color(0xFF4E342E);
+                    final statusIconColor = isAdoptedByYou
+                        ? Colors.green.shade700
+                        : const Color(0xFF5D4037);
+                    final statusIcon =
+                        isAdoptedByYou ? Icons.check_circle : Icons.pets;
+
+                    return SizedBox(
+                      width: double.infinity,
+                      child: Container(
+                        padding: EdgeInsets.symmetric(
+                          vertical: screenHeight * 0.02,
+                          horizontal: screenWidth * 0.09,
+                        ),
+                        decoration: BoxDecoration(
+                          color: statusBgColor,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: statusBorderColor,
+                            width: 1.5,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(statusIcon,
+                                color: statusIconColor, size: 24),
+                            const SizedBox(width: 8),
+                            Text(
+                              statusText,
+                              style: TextStyle(
+                                color: statusTextColor,
+                                fontSize: screenHeight * 0.022,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  // 2. Else if pet.ownerId == currentUserId: Show Manage Listing / Edit Pet
                   if (isSelfListing) {
                     return Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         const YourListingBadge(),
-                        if (isAdopted) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: Colors.purple.shade50,
-                              borderRadius: BorderRadius.circular(12),
-                              border:
-                                  Border.all(color: Colors.purple.shade300),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.check_circle,
-                                    size: 14, color: Colors.purple),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Adopted',
-                                  style: TextStyle(
-                                    color: Colors.purple,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
                         const SizedBox(width: 12),
                         ElevatedButton.icon(
                           onPressed: () async {
@@ -517,7 +824,7 @@ class DetailModal extends StatelessWidget {
                           icon: const Icon(Icons.edit,
                               size: 18, color: Colors.white),
                           label: const Text(
-                            'Edit Listing',
+                            'Edit Pet',
                             style: TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
@@ -538,84 +845,158 @@ class DetailModal extends StatelessWidget {
                     );
                   }
 
-                  if (isAdopted) {
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            vertical: screenHeight * 0.02,
-                            horizontal: screenWidth * 0.09,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.purple.shade50,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: Colors.purple.shade400,
-                              width: 1.5,
+                  // 3. Fallback for unconverted stray/rescued records without a listed petId
+                  if (pet.petId == null || pet.petId!.trim().isEmpty) {
+                    return Container(
+                      width: double.infinity,
+                      padding: EdgeInsets.symmetric(
+                        vertical: screenHeight * 0.018,
+                        horizontal: screenWidth * 0.05,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF5EB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: const Color(0xFFF7992C),
+                          width: 1.2,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.radar,
+                              color: Color(0xFF522501), size: 20),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'Stray Report • ${pet.status ?? 'Reported'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: const Color(0xFF522501),
+                                fontSize: screenHeight * 0.019,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.check_circle,
-                                  color: Colors.purple, size: 24),
-                              const SizedBox(width: 8),
-                              Text(
-                                "Adopted",
-                                style: TextStyle(
-                                  color: Colors.purple.shade700,
-                                  fontSize: screenHeight * 0.022,
-                                  fontWeight: FontWeight.bold,
-                                ),
+                        ],
+                      ),
+                    );
+                  }
+
+                  // 4. Else if role == 'adopter' OR role == 'ngo': Always render the full-width Adopt Now bottom button so shelters can contact the donor and initiate shelter intake/adoption
+                  if (isAdopter || isNgo) {
+                    final currentUser = locator<GlobalService>().getuser();
+                    final isAdoptionRestricted =
+                        currentUser?.isLessTrusted == true;
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isAdoptionRestricted) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEE2E2),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: const Color(0xFFB91C1C).withValues(alpha: 0.4),
                               ),
-                            ],
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Row(
+                                  children: [
+                                    Icon(Icons.gpp_bad_rounded,
+                                        color: Color(0xFFB91C1C), size: 18),
+                                    SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        'Adoption Requests Locked',
+                                        style: TextStyle(
+                                          color: Color(0xFFB91C1C),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'New adoptions are locked because your account is marked Less Trusted due to a post-adoption check-in overdue by 7+ days.',
+                                  style: TextStyle(
+                                    color: Color(0xFF7F1D1D),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () {
+                                      locator<NavigationService>().pushNamed(
+                                        Routes.postAdoptionCheckups,
+                                        data: null,
+                                        args: TransitionType.fade,
+                                      );
+                                    },
+                                    icon: const Icon(Icons.fact_check_outlined,
+                                        size: 16),
+                                    label: const Text('Go to Welfare Checkups'),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF5D1F00),
+                                      side: const BorderSide(
+                                          color: Color(0xFF5D1F00)),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: isAdoptionRestricted
+                                ? null
+                                : () async {
+                                    viewModel.gotoMessage();
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFF7992C),
+                              disabledBackgroundColor: Colors.grey.shade400,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: EdgeInsets.symmetric(
+                                vertical: screenHeight * 0.022,
+                                horizontal: screenWidth * 0.09,
+                              ),
+                            ),
+                            child: Text(
+                              isAdoptionRestricted
+                                  ? "Adoption Restricted"
+                                  : "Adopt Now",
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: screenHeight * 0.02,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
                         ),
                       ],
                     );
                   }
 
-                  // Hide Adopt Now button when user is NGO or Admin
-                  if (isNgo || isAdmin) {
-                    return const SizedBox.shrink();
-                  }
-
-                  return Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ElevatedButton(
-                        onPressed: () async {
-                          if (isDonor && !isSelfListing) {
-                            await showSwitchToAdopterPrompt(context);
-                            return;
-                          }
-                          viewModel.gotoMessage();
-                        },
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFF7992C),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: EdgeInsets.symmetric(
-                            vertical: screenHeight * 0.03,
-                            horizontal: screenWidth * 0.09,
-                          ),
-                        ),
-                        child: Text(
-                          isDonor
-                              ? "Contact Owner"
-                              : "Adopt Now",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: screenHeight * 0.02,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
+                  // 4. Else (admin or donor viewing another user's pet): Hide Adopt Now
+                  return const SizedBox.shrink();
                 }),
               ],
             ),

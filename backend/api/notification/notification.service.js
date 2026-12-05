@@ -13,9 +13,10 @@ const { sendFcmPush } = require('./fcm.helper');
  * @param {string} options.message - Notification message body
  * @param {string} [options.type='general'] - Category ('chat', 'adoption', 'payment', 'meetup', 'stray', 'match', 'kyc', 'welfare')
  * @param {number|string|null} [options.referenceId=null] - Linked entity ID
+ * @param {Object|string|null} [options.data=null] - Optional notification metadata map
  * @returns {Promise<{success: boolean, notificationId?: number, error?: string}>}
  */
-async function sendNotification({ userId, targetRole = null, title, message, type = 'general', referenceId = null }) {
+async function sendNotification({ userId, targetRole = null, title, message, type = 'general', referenceId = null, data = null }) {
   if (!userId || isNaN(Number(userId))) {
     logger.warn('[Notification] Invalid userId provided to sendNotification:', userId);
     return { success: false, reason: 'Invalid userId' };
@@ -27,27 +28,48 @@ async function sendNotification({ userId, targetRole = null, title, message, typ
   const cleanMessage = String(message || '').trim();
   const cleanType = String(type || 'general').trim().slice(0, 50);
   const cleanRefId = (referenceId != null && !isNaN(Number(referenceId))) ? Number(referenceId) : null;
+  const serializedData = (data != null && typeof data === 'object') ? JSON.stringify(data) : (typeof data === 'string' ? data : null);
 
   try {
-    const [result] = await db.query(
-      'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, is_read) VALUES (?, ?, ?, ?, ?, ?, 0)',
-      [cleanUserId, cleanTargetRole, cleanTitle, cleanMessage, cleanType, cleanRefId]
-    );
+    let hasDataColumn = false;
+    try {
+      const [cols] = await db.query("SHOW COLUMNS FROM notifications LIKE 'data'");
+      hasDataColumn = cols.length > 0;
+    } catch (_) {}
+
+    let result;
+    if (hasDataColumn) {
+      [result] = await db.query(
+        'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, data, is_read) VALUES (?, ?, ?, ?, ?, ?, ?, 0)',
+        [cleanUserId, cleanTargetRole, cleanTitle, cleanMessage, cleanType, cleanRefId, serializedData]
+      );
+    } else {
+      [result] = await db.query(
+        'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, is_read) VALUES (?, ?, ?, ?, ?, ?, 0)',
+        [cleanUserId, cleanTargetRole, cleanTitle, cleanMessage, cleanType, cleanRefId]
+      );
+    }
 
     // Attempt push notification safely without waiting if preferred, or await safely
     try {
       const [uRows] = await db.query('SELECT device_id FROM users WHERE user_id = ?', [cleanUserId]);
       const pushToken = uRows[0]?.device_id;
       if (pushToken) {
+        const fcmData = {
+          type: cleanType,
+          reference_id: String(cleanRefId || ''),
+          target_role: cleanTargetRole || ''
+        };
+        if (data && typeof data === 'object') {
+          for (const [k, v] of Object.entries(data)) {
+            if (v != null) fcmData[k] = String(v);
+          }
+        }
         sendFcmPush({
           token: pushToken,
           title: cleanTitle,
           body: cleanMessage,
-          data: {
-            type: cleanType,
-            reference_id: String(cleanRefId || ''),
-            target_role: cleanTargetRole || ''
-          }
+          data: fcmData
         }).catch((pushErr) => {
           logger.warn(`[Notification] FCM push send failed safely for user ${cleanUserId}:`, pushErr.message);
         });
@@ -68,7 +90,7 @@ async function sendNotification({ userId, targetRole = null, title, message, typ
  * Sends a notification to all users with role = 'admin'.
  * NEVER throws or crashes callers.
  */
-async function notifyAdmins({ title, message, type = 'general', referenceId = null }) {
+async function notifyAdmins({ title, message, type = 'general', referenceId = null, data = null }) {
   try {
     const [admins] = await db.query(
       "SELECT user_id, device_id FROM users WHERE LOWER(role) = 'admin'"
@@ -83,30 +105,59 @@ async function notifyAdmins({ title, message, type = 'general', referenceId = nu
     const cleanMessage = String(message || '').trim();
     const cleanType = String(type || 'general').trim().slice(0, 50);
     const cleanRefId = (referenceId != null && !isNaN(Number(referenceId))) ? Number(referenceId) : null;
+    const serializedData = (data != null && typeof data === 'object') ? JSON.stringify(data) : (typeof data === 'string' ? data : null);
 
-    const values = admins.map((admin) => [
-      admin.user_id,
-      'admin',
-      cleanTitle,
-      cleanMessage,
-      cleanType,
-      cleanRefId,
-      0
-    ]);
+    let hasDataColumn = false;
+    try {
+      const [cols] = await db.query("SHOW COLUMNS FROM notifications LIKE 'data'");
+      hasDataColumn = cols.length > 0;
+    } catch (_) {}
 
-    await db.query(
-      'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, is_read) VALUES ?',
-      [values]
-    );
+    if (hasDataColumn) {
+      const values = admins.map((admin) => [
+        admin.user_id,
+        'admin',
+        cleanTitle,
+        cleanMessage,
+        cleanType,
+        cleanRefId,
+        serializedData,
+        0
+      ]);
+      await db.query(
+        'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, data, is_read) VALUES ?',
+        [values]
+      );
+    } else {
+      const values = admins.map((admin) => [
+        admin.user_id,
+        'admin',
+        cleanTitle,
+        cleanMessage,
+        cleanType,
+        cleanRefId,
+        0
+      ]);
+      await db.query(
+        'INSERT INTO notifications (user_id, target_role, title, message, type, reference_id, is_read) VALUES ?',
+        [values]
+      );
+    }
 
     // Dispatch FCM for each admin with a token
     for (const admin of admins) {
       if (admin.device_id) {
+        const fcmData = { type: cleanType, reference_id: String(cleanRefId || ''), target_role: 'admin' };
+        if (data && typeof data === 'object') {
+          for (const [k, v] of Object.entries(data)) {
+            if (v != null) fcmData[k] = String(v);
+          }
+        }
         sendFcmPush({
           token: admin.device_id,
           title: cleanTitle,
           body: cleanMessage,
-          data: { type: cleanType, reference_id: String(cleanRefId || ''), target_role: 'admin' }
+          data: fcmData
         }).catch(() => {});
       }
     }

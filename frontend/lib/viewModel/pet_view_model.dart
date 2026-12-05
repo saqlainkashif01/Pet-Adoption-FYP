@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../helpers/constants.dart';
+import '../models/response_models/stray_report.dart';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -338,6 +341,49 @@ class PetViewModel extends BaseViewModel {
 
   void resetDraft() {
     clearDraft();
+  }
+
+  Future<void> prefillFromRescuedStray(StrayReport report) async {
+    await clearDraft();
+    draftName = 'Rescued ${report.detectedBreed ?? report.species}';
+    draftAge = '1';
+    final notes = (report.description != null && report.description!.trim().isNotEmpty)
+        ? report.description!.trim()
+        : (report.locationLabel != null ? 'Rescued near ${report.locationLabel}.' : 'Rescued stray saved by shelter.');
+    draftDescription = 'Rescued stray. Backstory: $notes';
+    selectedAnimalTypeName = report.species;
+    animaltypeController.text = report.species;
+    if (report.detectedBreed != null && report.detectedBreed!.trim().isNotEmpty) {
+      selectedBreedName = report.detectedBreed!.trim();
+    }
+    final photo = report.rescueProofUrl ?? report.photoUrl;
+    if (photo != null && photo.trim().isNotEmpty) {
+      path = photo.trim();
+      _downloadPhotoBytesForPrefill(photo.trim());
+    }
+    _draftOwnerUserId = _currentUserId;
+    await _saveDraftToPrefs();
+    draftRevision++;
+    notifyListeners();
+  }
+
+  Future<void> _downloadPhotoBytesForPrefill(String photoUrl) async {
+    try {
+      String resolvedUrl = photoUrl.trim();
+      if (!resolvedUrl.startsWith('http://') && !resolvedUrl.startsWith('https://')) {
+        final base = ApiConfig.baseUrl.replaceAll(RegExp(r'/+$'), '');
+        final cleanPath = resolvedUrl.replaceFirst(RegExp(r'^/+'), '');
+        resolvedUrl = '$base/$cleanPath';
+      }
+      final uri = Uri.tryParse(resolvedUrl);
+      if (uri != null) {
+        final res = await http.get(uri);
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          selectedPhotoBytes = res.bodyBytes;
+          notifyListeners();
+        }
+      }
+    } catch (_) {}
   }
 
   void setCareProfile(Map<String, dynamic> value) {
@@ -974,6 +1020,9 @@ class PetViewModel extends BaseViewModel {
     double? latitude,
     double? longitude,
     String? locationLabel,
+    bool isFree = true,
+    int adoptionFeePkr = 0,
+    String? feeReason,
   }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
@@ -1039,6 +1088,9 @@ class PetViewModel extends BaseViewModel {
         latitude: latitude,
         longitude: longitude,
         locationLabel: locationLabel,
+        isFree: isFree,
+        adoptionFeePkr: isFree ? 0 : adoptionFeePkr,
+        feeReason: isFree ? null : feeReason,
       ));
 
       if (addpetRes.errorCode == "PA0004") {

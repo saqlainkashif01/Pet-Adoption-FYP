@@ -12,7 +12,8 @@ const db = require('../../config/database').promise();
 async function evaluateMeetupStatus(meetupId, connection = null) {
   const conn = connection || db;
   const [meetups] = await conn.query(
-    'SELECT m.*, p.name AS pet_name, p.status AS pet_status, p.is_adopted AS pet_is_adopted ' +
+    'SELECT m.*, p.name AS pet_name, p.status AS pet_status, p.is_adopted AS pet_is_adopted, ' +
+    'p.is_free AS pet_is_free, p.adoption_fee_pkr AS pet_adoption_fee_pkr ' +
     'FROM MeetupRequest m LEFT JOIN pets p ON p.pet_id = m.pet_id WHERE m.meetup_id = ?',
     [meetupId]
   );
@@ -71,11 +72,13 @@ async function evaluateMeetupStatus(meetupId, connection = null) {
     'SELECT * FROM transfer_payment_requests WHERE (meetup_id = ? OR (donor_id = ? AND adopter_id = ?)) ORDER BY request_id DESC LIMIT 1',
     [meetupId, m.donor_id, m.adopter_id]
   );
+  const isFreePet = Number(m.pet_is_free) === 1 || m.pet_is_free === true || Number(m.pet_adoption_fee_pkr) === 0;
   const pStatus = (m.payment_status || mv.payment_status || transfers[0]?.status || '').toLowerCase();
   const pAmount = Number(m.payment_amount ?? mv.payment_amount ?? transfers[0]?.amount ?? 0);
-  const paymentApproved = pAmount === 0 ||
+  const paymentApproved = isFreePet ||
+    pAmount === 0 ||
     payments.length > 0 ||
-    ['approved', 'verified', 'paid'].includes(pStatus);
+    ['approved', 'verified', 'paid', 'waived'].includes(pStatus);
 
   // 4. Meetup acceptance or Secure Meetup handover proof
   const mutualAccepted = Boolean(m.is_accepted_by_donor) && Boolean(m.is_accepted_by_adopter);
@@ -93,6 +96,7 @@ async function evaluateMeetupStatus(meetupId, connection = null) {
 
   return {
     meetup: m,
+    isFreePet,
     applicationApproved,
     cnicVerified,
     paymentApproved,
@@ -115,11 +119,21 @@ async function checkAndAutoCompleteAdoption(meetupId, connection = null) {
 
   if (evalResult.isAllGreen) {
     const conn = connection || db;
-    await conn.query("UPDATE MeetupRequest SET status = 'completed' WHERE meetup_id = ?", [meetupId]);
+    if (evalResult.isFreePet) {
+      await conn.query("UPDATE MeetupRequest SET status = 'completed', payment_status = 'waived', payment_amount = 0 WHERE meetup_id = ?", [meetupId]);
+      try {
+        await conn.query(
+          "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+          [meetupId]
+        );
+      } catch (_) {}
+    } else {
+      await conn.query("UPDATE MeetupRequest SET status = 'completed' WHERE meetup_id = ?", [meetupId]);
+    }
     if (evalResult.meetup.pet_id) {
       await conn.query(
-        "UPDATE pets SET status = 'Adopted', is_adopted = 1 WHERE pet_id = ?",
-        [evalResult.meetup.pet_id]
+        "UPDATE pets SET status = 'Adopted', is_adopted = 1, adopted_by = ? WHERE pet_id = ?",
+        [evalResult.meetup.adopter_id, evalResult.meetup.pet_id]
       );
       try {
         await conn.query(

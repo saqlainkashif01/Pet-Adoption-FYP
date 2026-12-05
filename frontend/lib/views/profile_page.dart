@@ -2,6 +2,7 @@
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
 import 'package:petadoption/custom_widgets/pet_match_loader.dart';
@@ -79,70 +80,90 @@ class _ProfilePageState extends State<ProfilePage> {
           phoneController.text = user.phoneNumber ?? "";
         }
 
-        return Scaffold(
-          backgroundColor: backgroundColor,
-          body: SafeArea(
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(
-                      gradient: appBarGradient,
-                      borderRadius: const BorderRadius.only(
-                        bottomLeft: Radius.circular(30),
-                        bottomRight: Radius.circular(30),
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: const SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            statusBarIconBrightness: Brightness.dark,
+            statusBarBrightness: Brightness.light,
+          ),
+          child: Scaffold(
+            backgroundColor: backgroundColor,
+            body: SafeArea(
+              bottom: false,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.only(bottom: 96),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      decoration: BoxDecoration(
+                        gradient: appBarGradient,
+                        borderRadius: const BorderRadius.only(
+                          bottomLeft: Radius.circular(30),
+                          bottomRight: Radius.circular(30),
+                        ),
+                      ),
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          if (Navigator.canPop(context))
+                            Positioned(
+                              left: 8,
+                              child: AppBackButton(
+                                color: Colors.white,
+                                onPressed: () => Navigator.pop(context),
+                              ),
+                            ),
+                          Padding(
+                            padding:
+                                const EdgeInsets.symmetric(horizontal: 56.0),
+                            child: Text(
+                              _formatProfileTitle(viewModel.userRole),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Stack(
-                      alignment: Alignment.center,
-                      children: [
-                        if (Navigator.canPop(context))
-                          Positioned(
-                            left: 8,
-                            child: AppBackButton(
-                              color: Colors.white,
-                              onPressed: () => Navigator.pop(context),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 56.0),
-                          child: Text(
-                            '${viewModel.userRole} Profile',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(vertical: 5, horizontal: 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _profileHeaderWidget(),
-                        const SizedBox(height: 24),
-                        _updateInfoWidget(),
-                        const SizedBox(height: 24),
-                        _infoSectionWidget(),
-                        const SizedBox(height: 24),
-                      ],
-                    ),
-                  )
-                ],
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _profileHeaderWidget(),
+                          _updateInfoWidget(),
+                          const SizedBox(height: 16),
+                          _infoSectionWidget(),
+                          const SizedBox(height: 16),
+                        ],
+                      ),
+                    )
+                  ],
+                ),
               ),
             ),
           ),
         );
       },
     );
+  }
+
+  String _formatProfileTitle(String role) {
+    final trimmed = role.trim();
+    if (trimmed.isEmpty) return 'Profile';
+    if (trimmed.toLowerCase() == 'ngo') return 'NGO Profile';
+    return '${trimmed[0].toUpperCase()}${trimmed.substring(1)} Profile';
   }
 
   Widget _profileHeaderWidget() {
@@ -158,97 +179,133 @@ class _ProfilePageState extends State<ProfilePage> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            // Profile image & name
-            Row(
+            Stack(
+              alignment: Alignment.bottomRight,
               children: [
-                Stack(
-                  alignment: Alignment.bottomRight,
-                  children: [
-                    Container(
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.1),
+                        blurRadius: 15,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: CircleAvatar(
+                    radius: 38,
+                    backgroundColor: accentColor.withValues(alpha: 0.1),
+                    backgroundImage: viewModel.path != null
+                        ? localImageProvider(viewModel.path ?? "")
+                        : (user.profileImage != null &&
+                                user.profileImage!.isNotEmpty)
+                            ? NetworkImage(user.profileImage!)
+                                as ImageProvider
+                            : const AssetImage('assets/images/noprofile.png'),
+                  ),
+                ),
+                if (viewModel.editMode)
+                  InkWell(
+                    onTap: () {
+                      if (viewModel.path != null) {
+                        viewModel.removeImagePath();
+                      } else {
+                        viewModel.saveImagePath();
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
+                        color: Colors.white,
                         shape: BoxShape.circle,
+                        border: Border.all(color: Colors.grey.shade300),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.1),
-                            blurRadius: 15,
-                            offset: const Offset(0, 8),
+                            color: Colors.black.withValues(alpha: 0.15),
+                            blurRadius: 6,
                           ),
                         ],
                       ),
-                      child: CircleAvatar(
-                        radius: 38,
-                        backgroundColor: accentColor.withValues(alpha: 0.1),
-                        backgroundImage: viewModel.path != null
-                            ? localImageProvider(viewModel.path ?? "")
-                            : (user.profileImage != null &&
-                                    user.profileImage!.isNotEmpty)
-                                ? NetworkImage(user.profileImage!)
-                                    as ImageProvider
-                                : const AssetImage(
-                                    'assets/images/noprofile.png'),
+                      child: viewModel.path != null
+                          ? Icon(Icons.delete, size: 22, color: primaryColor)
+                          : Icon(Icons.camera_alt,
+                              size: 22, color: primaryColor),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    profile?.name ?? "Name not set",
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                      color: primaryColor,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  if (user.email != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(
+                        "@${(user.email ?? "N/A").split("@")[0]}",
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.grey,
+                          fontSize: 13,
+                          fontStyle: FontStyle.italic,
+                        ),
                       ),
                     ),
-                    if (viewModel.editMode)
-                      InkWell(
-                        onTap: () {
-                          if (viewModel.path != null) {
-                            viewModel.removeImagePath();
-                          } else {
-                            viewModel.saveImagePath();
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.grey.shade300),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.15),
-                                blurRadius: 6,
-                              ),
-                            ],
-                          ),
-                          child: viewModel.path != null
-                              ? Icon(Icons.delete,
-                                  size: 22, color: primaryColor)
-                              : Icon(Icons.camera_alt,
-                                  size: 22, color: primaryColor),
-                        ),
-                      ),
-                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 34,
+              child: OutlinedButton.icon(
+                onPressed: () => viewModel.seteditMode(!viewModel.editMode),
+                icon: Icon(
+                  viewModel.editMode ? Icons.edit_off_rounded : Icons.edit,
+                  size: 14,
+                  color: viewModel.editMode
+                      ? Colors.white
+                      : Colors.brown.shade800,
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        profile?.name ?? "Name not set",
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
-                          color: primaryColor,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                      if (user.email != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            "@${(user.email ?? "N/A").split("@")[0]}",
-                            style: const TextStyle(
-                              color: Colors.grey,
-                              fontSize: 13,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          ),
-                        ),
-                    ],
+                label: Text(
+                  viewModel.editMode ? "Cancel" : "Edit",
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: viewModel.editMode
+                        ? Colors.white
+                        : Colors.brown.shade800,
                   ),
                 ),
-              ],
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: viewModel.editMode
+                      ? Colors.brown.shade600
+                      : Colors.white,
+                  side: BorderSide(
+                    color: viewModel.editMode
+                        ? Colors.brown.shade600
+                        : Colors.brown.shade300,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+              ),
             ),
           ],
         );
@@ -259,53 +316,17 @@ class _ProfilePageState extends State<ProfilePage> {
   Widget _updateInfoWidget() {
     return Consumer<ProfileViewModel>(
       builder: (_, viewModel, __) {
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            ChoiceChip(
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    "Edit",
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 12,
-                      letterSpacing: 0.8,
-                      color: viewModel.editMode
-                          ? Colors.white
-                          : Colors.brown.shade800,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    viewModel.editMode ? Icons.edit_off_rounded : Icons.edit,
-                    size: 12,
-                    color: viewModel.editMode
-                        ? Colors.white
-                        : Colors.brown.shade800,
-                  ),
-                ],
-              ),
-              selected: viewModel.editMode,
-              selectedColor: Colors.brown.shade600,
-              backgroundColor: const Color.fromARGB(255, 255, 255, 255),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20)),
-              elevation: viewModel.editMode ? 5 : 0,
-              pressElevation: 8,
-              onSelected: (selected) {
-                viewModel.seteditMode(selected);
-              },
-              labelPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
-            ),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 300),
-              transitionBuilder: (child, animation) =>
-                  ScaleTransition(scale: animation, child: child),
-              child: viewModel.editMode
-                  ? InkWell(
+        return AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: viewModel.editMode
+              ? Padding(
+                  key: const ValueKey('update_button_wrap'),
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: InkWell(
                       key: const ValueKey('update_button'),
                       onTap: () async {
                         await viewModel.updateUser(
@@ -315,20 +336,19 @@ class _ProfilePageState extends State<ProfilePage> {
                         );
                         viewModel.seteditMode(false);
                       },
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(14),
                       child: Container(
-                        margin: const EdgeInsets.only(left: 12),
                         padding: const EdgeInsets.symmetric(
-                            vertical: 10, horizontal: 28),
+                            vertical: 9, horizontal: 24),
                         decoration: BoxDecoration(
                           color: Colors.brown.shade700,
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(14),
                           boxShadow: [
                             BoxShadow(
                               color:
-                                  Colors.brown.shade900.withValues(alpha: 0.5),
-                              blurRadius: 12,
-                              offset: const Offset(0, 5),
+                                  Colors.brown.shade900.withValues(alpha: 0.35),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
                             ),
                           ],
                         ),
@@ -336,16 +356,16 @@ class _ProfilePageState extends State<ProfilePage> {
                           "Update",
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 14,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: 0.5,
+                            letterSpacing: 0.4,
                           ),
                         ),
                       ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
         );
       },
     );
@@ -373,11 +393,11 @@ class _ProfilePageState extends State<ProfilePage> {
         adopterMode ? "Switch to Donor Mode" : "Switch to Adopter Mode";
 
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xFFFDF9F2),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: const Color(0xFF8C5828).withValues(alpha: 0.25),
           width: 1.2,
@@ -414,8 +434,10 @@ class _ProfilePageState extends State<ProfilePage> {
               Expanded(
                 child: Text(
                   modeTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF5C3419),
                     letterSpacing: 0.2,
@@ -519,6 +541,7 @@ class _ProfilePageState extends State<ProfilePage> {
             (user.orgName != null && user.orgName!.trim().isNotEmpty);
 
         return Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (viewModel.canSwitchMode) _modeSwitchCard(viewModel),
@@ -639,10 +662,10 @@ class _ProfilePageState extends State<ProfilePage> {
     Color? statusColor,
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: const [
           BoxShadow(
             color: Colors.black12,
@@ -654,55 +677,64 @@ class _ProfilePageState extends State<ProfilePage> {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           splashColor: accentColor.withValues(alpha: 0.1),
           highlightColor: accentColor.withValues(alpha: 0.05),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             child: Row(
               children: [
-                Icon(icon, color: accentColor),
-                const SizedBox(width: 8),
+                Icon(icon, color: accentColor, size: 22),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: primaryColor,
-                      fontSize: 15,
-                      letterSpacing: 0.2,
+                      fontSize: 14.5,
+                      letterSpacing: 0.15,
                     ),
                   ),
                 ),
                 if (status != null) ...[
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color:
-                          (statusColor ?? accentColor).withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color:
-                            (statusColor ?? accentColor).withValues(alpha: 0.3),
-                        width: 1,
+                  const SizedBox(width: 6),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 130),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: (statusColor ?? accentColor)
+                            .withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: (statusColor ?? accentColor)
+                              .withValues(alpha: 0.3),
+                          width: 1,
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      status,
-                      style: TextStyle(
-                        color: statusColor ?? accentColor,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 12,
+                      child: Text(
+                        status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: statusColor ?? accentColor,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 11.5,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
                 ],
                 Icon(
                   Icons.chevron_right,
                   color: accentColor.withValues(alpha: 0.7),
+                  size: 20,
                 ),
               ],
             ),
@@ -718,10 +750,10 @@ class _ProfilePageState extends State<ProfilePage> {
     IconData? icon, // optional icon parameter
   }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         boxShadow: [
           BoxShadow(
             color: Colors.black12,
@@ -732,7 +764,7 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         child: Theme(
           data: Theme.of(context).copyWith(
             dividerColor: Colors.transparent,
@@ -742,24 +774,27 @@ class _ProfilePageState extends State<ProfilePage> {
           ),
           child: ExpansionTile(
             tilePadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
             childrenPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             iconColor: accentColor,
             collapsedIconColor: accentColor.withValues(alpha: 0.7),
             title: Row(
               children: [
                 if (icon != null) ...[
-                  Icon(icon, color: accentColor),
-                  const SizedBox(width: 8),
+                  Icon(icon, color: accentColor, size: 22),
+                  const SizedBox(width: 10),
                 ],
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: primaryColor,
-                    fontSize: 15,
-                    letterSpacing: 0.2,
+                Expanded(
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: primaryColor,
+                      fontSize: 14.5,
+                      letterSpacing: 0.15,
+                    ),
                   ),
                 ),
               ],

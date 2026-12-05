@@ -46,7 +46,35 @@ function parseMultipartFields(req, res, next) {
     if (lower === 'true' || lower === '1') req.body.is_live = true;
     else if (lower === 'false' || lower === '0') req.body.is_live = false;
   }
+  if (req.body && typeof req.body.is_free === 'string') {
+    const lower = req.body.is_free.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') req.body.is_free = true;
+    else if (lower === 'false' || lower === '0') req.body.is_free = false;
+  }
   return next();
+}
+
+function resolveAdoptionFee(rawIsFree, rawFee, rawReason) {
+  const isFree = rawIsFree === undefined || rawIsFree === null
+    ? true
+    : (rawIsFree === true ||
+       rawIsFree === 1 ||
+       String(rawIsFree).trim().toLowerCase() === 'true' ||
+       String(rawIsFree).trim() === '1');
+
+  if (isFree) {
+    return { is_free: 1, adoption_fee_pkr: 0, fee_reason: null };
+  }
+
+  const feeStr = rawFee == null ? '' : String(rawFee).trim();
+  const parsedFee = feeStr !== '' ? Number(feeStr) : NaN;
+  if (!Number.isInteger(parsedFee) || parsedFee <= 0) {
+    return { error: 'Please enter a valid adoption care fee in PKR.' };
+  }
+
+  const trimmedReason = rawReason != null ? String(rawReason).trim() : '';
+  const feeReason = trimmedReason ? trimmedReason.slice(0, 120) : null;
+  return { is_free: 0, adoption_fee_pkr: parsedFee, fee_reason: feeReason };
 }
 const owns = (req, pet) => isAdmin(req) || String(pet.user_id || pet.donor_id) === String(req.user.id);
 const canListOrManage = (req) => isAdmin(req) || ['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase());
@@ -62,7 +90,7 @@ async function list(req, res, field, value) {
       // Donor viewing their own listings sees all their pets including Adopted
     } else {
       conditions.push(
-        "((p.is_approved='Approved' AND p.is_live=1 AND LOWER(COALESCE(p.status, 'available')) NOT IN ('adopted') AND COALESCE(p.is_adopted, 0) = 0) OR p.user_id=?)"
+        "((p.is_approved='Approved' AND p.is_live=1 AND LOWER(COALESCE(p.status, 'available')) NOT IN ('adopted') AND COALESCE(p.is_adopted, 0) = 0 AND COALESCE(p.has_active_return, 0) = 0) OR p.user_id=?)"
       );
       values.push(req.user.id);
     }
@@ -211,11 +239,14 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   const lng = (body.longitude !== undefined && body.longitude !== null && body.longitude !== '' && !isNaN(Number(body.longitude))) ? Number(body.longitude) : null;
   const locLabel = (body.location_label !== undefined && body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
 
+  const feeResult = resolveAdoptionFee(body.is_free, body.adoption_fee_pkr, body.fee_reason);
+  if (feeResult.error) return failure(res, 400, feeResult.error);
+
   const [result] = await db.query(`INSERT INTO pets
-    (donor_id,user_id,name,type_id,breed_id,breed,age,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
+    (donor_id,user_id,name,type_id,breed_id,breed,age,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label,is_free,adoption_fee_pkr,fee_reason)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
     body.age, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live,
-    lat, lng, locLabel]);
+    lat, lng, locLabel, feeResult.is_free, feeResult.adoption_fee_pkr, feeResult.fee_reason]);
   await db.query('UPDATE pets SET care_profile=?,recognition=? WHERE pet_id=?', [JSON.stringify(body.care_profile || {}), recognition ? JSON.stringify(recognition) : null, result.insertId]);
   try {
     const { extract1280FeatureVector } = require('../../routes/welfareRoutes');
@@ -238,7 +269,7 @@ async function update(req, res) {
   const pet = await pets.find(id);
   if (!pet) return failure(res, 404, 'Pet not found');
   if (!canEdit(req, pet)) return failure(res, 403, 'Only donors and listing owners can update their own listings');
-  const allowed = ['name','age','gender','description','breed_id','breed','type_id','category','image_url','status','is_live','care_profile','recognition','latitude','longitude','location_label'];
+  const allowed = ['name','age','gender','description','breed_id','breed','type_id','category','image_url','status','is_live','care_profile','recognition','latitude','longitude','location_label','is_free','adoption_fee_pkr','fee_reason'];
   if (isAdmin(req)) allowed.push('is_approved', 'rejection_reason');
   const rawBody = req.body || {};
   const body = { ...rawBody };
@@ -285,7 +316,7 @@ async function update(req, res) {
     if (error) return failure(res,400,error.details[0].message);
     body.care_profile = JSON.stringify(value);
   }
-  if (body.status != null && !['available','adopted','pending'].includes(body.status)) return failure(res,400,'Invalid pet status');
+  if (body.status != null && !['available', 'adopted', 'pending'].includes(String(body.status).trim().toLowerCase())) return failure(res, 400, 'Invalid pet status');
   if (body.type_id == null && body.animal_id != null) body.type_id = body.animal_id;
   if (body.type_id == null && body.animal_type != null) {
     const rawAnimalType = String(body.animal_type).trim();
@@ -338,6 +369,16 @@ async function update(req, res) {
   if (body.location_label !== undefined) {
     body.location_label = (body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
   }
+  if (rawBody.is_free !== undefined || rawBody.adoption_fee_pkr !== undefined || rawBody.fee_reason !== undefined) {
+    const effectiveIsFree = body.is_free !== undefined ? body.is_free : Boolean(pet.is_free);
+    const effectiveFee = body.adoption_fee_pkr !== undefined ? body.adoption_fee_pkr : pet.adoption_fee_pkr;
+    const effectiveReason = body.fee_reason !== undefined ? body.fee_reason : pet.fee_reason;
+    const feeResult = resolveAdoptionFee(effectiveIsFree, effectiveFee, effectiveReason);
+    if (feeResult.error) return failure(res, 400, feeResult.error);
+    body.is_free = feeResult.is_free;
+    body.adoption_fee_pkr = feeResult.adoption_fee_pkr;
+    body.fee_reason = feeResult.fee_reason;
+  }
   const entries = allowed.filter(key => body[key] !== undefined).map(key => [key, body[key]]);
   if (!entries.length) return failure(res, 400, 'No listing changes supplied');
   if (!isAdmin(req) && entries.some(([key]) => !['status','is_live'].includes(key))) {
@@ -363,14 +404,100 @@ router.post('/upload-image/:id', requireVerifiedDonor, async (req, res, next) =>
   return success(res, pets.present(req, await pets.find(req.params.id)));
 });
 router.delete('/:id', async (req, res) => {
-  const pet = await pets.find(req.params.id);
+  const targetId = req.params.id;
+  if (!targetId || targetId === 'null' || targetId === 'undefined') {
+    return failure(res, 400, 'Valid pet ID is required');
+  }
+
+  // Look up pet by pet_id
+  let pet = await pets.find(targetId);
+  if (!pet) {
+    const [fallback] = await db.query('SELECT * FROM pets WHERE pet_id = ? LIMIT 1', [targetId]);
+    if (fallback.length) pet = fallback[0];
+  }
   if (!pet) return failure(res, 404, 'Pet not found');
-  if (!canEdit(req, pet)) return failure(res, 403, 'Only listing owners can delete their own listings');
-  const [meetups] = await db.query('SELECT meetup_id FROM MeetupRequest WHERE pet_id=? LIMIT 1', [req.params.id]);
-  if (meetups.length) return failure(res, 409, 'This pet has meetup records; unpublish the listing instead');
-  await db.query('DELETE FROM favorites WHERE pet_id=?', [req.params.id]);
-  await db.query('DELETE FROM healthinfo WHERE pet_id=?', [req.params.id]);
-  await db.query('DELETE FROM pets WHERE pet_id=?', [req.params.id]);
-  return success(res, { pet_id: req.params.id });
+
+  const resolvedPetId = pet.pet_id;
+
+  // Donor / NGO ownership check intact for non-admin users
+  if (!isAdmin(req)) {
+    if (!canEdit(req, pet)) {
+      return failure(res, 403, 'Only listing owners can delete their own listings');
+    }
+    const [meetups] = await db.query('SELECT meetup_id FROM MeetupRequest WHERE pet_id=? LIMIT 1', [resolvedPetId]);
+    if (meetups.length) {
+      return failure(res, 409, 'This pet has meetup records; unpublish the listing instead');
+    }
+  }
+
+  // Clean cascading deletion
+  const connection = await db.getConnection();
+  try {
+    await connection.beginTransaction();
+
+    // 1. Unlink stray reports converted to this pet
+    try {
+      await connection.query('UPDATE stray_reports SET converted_pet_id = NULL WHERE converted_pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 2. Unlink messages
+    try {
+      await connection.query('UPDATE Message SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+    try {
+      await connection.query('UPDATE messages SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 3. Meetup verifications & Meetup requests
+    try {
+      await connection.query('DELETE FROM meetup_verifications WHERE meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)', [resolvedPetId]);
+    } catch (_) {}
+    try {
+      await connection.query('DELETE FROM MeetupRequest WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 4. Adoption applications
+    try {
+      await connection.query('DELETE FROM adoption_applications WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+    try {
+      await connection.query('DELETE FROM applications WHERE meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)', [resolvedPetId]);
+    } catch (_) {}
+
+    // 5. Pet return requests
+    try {
+      await connection.query('DELETE FROM pet_return_requests WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 6. Welfare checkins
+    try {
+      await connection.query('DELETE FROM welfare_checkins WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 7. Favorites
+    try {
+      await connection.query('DELETE FROM favorites WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+    try {
+      await connection.query('DELETE FROM favourites WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 8. Healthinfo
+    try {
+      await connection.query('DELETE FROM healthinfo WHERE pet_id = ?', [resolvedPetId]);
+    } catch (_) {}
+
+    // 9. Delete pet record
+    await connection.query('DELETE FROM pets WHERE pet_id = ?', [resolvedPetId]);
+
+    await connection.commit();
+    return success(res, { pet_id: resolvedPetId, message: 'Pet deleted successfully' });
+  } catch (err) {
+    await connection.rollback();
+    console.error('Failed to delete pet:', err);
+    return failure(res, 500, 'Failed to delete pet: ' + (err.message || err));
+  } finally {
+    connection.release();
+  }
 });
 module.exports = router;

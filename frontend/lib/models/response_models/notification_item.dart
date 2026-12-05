@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class NotificationItem {
   final int id;
   final int userId;
@@ -6,6 +8,7 @@ class NotificationItem {
   final String message;
   final String type;
   final int? referenceId;
+  final Map<String, dynamic>? data;
   bool isRead;
   final DateTime? createdAt;
 
@@ -17,6 +20,7 @@ class NotificationItem {
     required this.message,
     this.type = 'stray_alert',
     this.referenceId,
+    this.data,
     this.isRead = false,
     this.createdAt,
   });
@@ -51,6 +55,27 @@ class NotificationItem {
       }
     }
 
+    Map<String, dynamic>? metadata;
+    if (json['data'] != null) {
+      if (json['data'] is Map<String, dynamic>) {
+        metadata = json['data'] as Map<String, dynamic>;
+      } else if (json['data'] is Map) {
+        metadata = Map<String, dynamic>.from(json['data'] as Map);
+      } else if (json['data'] is String) {
+        try {
+          final decoded = jsonDecode(json['data'] as String);
+          if (decoded is Map) {
+            metadata = Map<String, dynamic>.from(decoded);
+          }
+        } catch (_) {}
+      }
+    }
+    if (metadata == null && json['metadata'] != null) {
+      if (json['metadata'] is Map) {
+        metadata = Map<String, dynamic>.from(json['metadata'] as Map);
+      }
+    }
+
     return NotificationItem(
       id: notifId,
       userId: uId,
@@ -59,6 +84,7 @@ class NotificationItem {
       message: json['message']?.toString() ?? '',
       type: json['type']?.toString() ?? 'stray_alert',
       referenceId: refId,
+      data: metadata,
       isRead: read,
       createdAt: parsedDate,
     );
@@ -73,6 +99,7 @@ class NotificationItem {
       'message': message,
       'type': type,
       'reference_id': referenceId,
+      if (data != null) 'data': data,
       'is_read': isRead,
       'created_at': createdAt?.toIso8601String(),
     };
@@ -81,9 +108,40 @@ class NotificationItem {
   bool get isStrayAlert =>
       type.toLowerCase() == 'stray_alert' || type.toLowerCase() == 'stray';
 
-  bool get isChat => type.toLowerCase() == 'chat';
+  bool get isReturnRequest {
+    final t = type.toLowerCase();
+    if (t == 'return_request' || t == 'pet_return' || t == 'rehoming' || t == 'pet_rehoming') {
+      return true;
+    }
+    final titleLower = title.toLowerCase();
+    final messageLower = message.toLowerCase();
+    return titleLower.contains('return request') ||
+        titleLower.contains('pet return') ||
+        titleLower.contains('return') ||
+        titleLower.contains('rehom') ||
+        messageLower.contains('return request') ||
+        messageLower.contains('pet return') ||
+        messageLower.contains('return') ||
+        messageLower.contains('rehom');
+  }
 
-  bool get isAdoption => type.toLowerCase() == 'adoption';
+  bool get isChat {
+    final t = type.toLowerCase();
+    if (t == 'chat' || t == 'message') return true;
+    final titleLower = title.toLowerCase();
+    final messageLower = message.toLowerCase();
+    return titleLower.contains('new message') ||
+        titleLower.startsWith('message') ||
+        messageLower.contains('new message');
+  }
+
+  bool get isAdoption {
+    final t = type.toLowerCase();
+    if (t == 'adoption' || t == 'adoption_status') return true;
+    final titleLower = title.toLowerCase();
+    final messageLower = message.toLowerCase();
+    return titleLower.contains('adoption') || messageLower.contains('adoption');
+  }
 
   bool get isPayment => type.toLowerCase() == 'payment';
 
@@ -93,7 +151,13 @@ class NotificationItem {
 
   bool get isKyc => type.toLowerCase() == 'kyc';
 
-  bool get isWelfare => type.toLowerCase() == 'welfare';
+  bool get isWelfare {
+    final t = type.toLowerCase();
+    if (t == 'welfare' || t == 'welfare_checkin') return true;
+    final titleLower = title.toLowerCase();
+    final messageLower = message.toLowerCase();
+    return titleLower.contains('welfare') || messageLower.contains('welfare');
+  }
 
   bool get isCritical =>
       title.toLowerCase().contains('critical') ||

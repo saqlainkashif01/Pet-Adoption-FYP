@@ -1,4 +1,5 @@
 const pool = require("../../config/database");
+const { attachAdopterTrustSummaries } = require("../common/adopter_trust");
 
 module.exports = {
   // 1. Create User (Signup)
@@ -82,14 +83,25 @@ module.exports = {
   // 4. Get User by ID (Profile)
   getUserById: (id, callBack) => {
     pool.query(
-      `SELECT user_id, name, email, phone_number, role, profile_image, device_id, is_rescuer, organization_name, org_name, registration_number, verification_doc_url, verification_status, created_at FROM users WHERE user_id = ?`,
+      `SELECT u.user_id, u.name, u.email, u.phone_number, u.role, u.profile_image, u.device_id, u.is_rescuer, u.organization_name, u.org_name, u.registration_number, u.verification_doc_url, u.verification_status, uv.verification_status AS kyc_status, u.trust_status, u.is_adoption_restricted, u.trust_flag_reason, u.created_at
+       FROM users u
+       LEFT JOIN user_verifications uv ON uv.user_id = u.user_id
+       WHERE u.user_id = ?`,
       [id],
-      (error, results) => {
+      async (error, results) => {
         if (error) {
           console.error("SQL Error in getUserById:", error.sqlMessage);
           return callBack(error);
         }
-        return callBack(null, results[0]);
+        if (!results || !results.length) {
+          return callBack(null, undefined);
+        }
+        try {
+          const enriched = await attachAdopterTrustSummaries(pool.promise(), [results[0]], 'user_id');
+          return callBack(null, enriched[0]);
+        } catch (err) {
+          return callBack(null, results[0]);
+        }
       }
     );
   },
@@ -97,14 +109,21 @@ module.exports = {
   // 5. Get All Users
   getUsers: (callBack) => {
     pool.query(
-      `SELECT user_id, name, email, phone_number, role, profile_image, is_rescuer, organization_name, created_at FROM users`,
+      `SELECT u.user_id, u.name, u.email, u.phone_number, u.role, u.profile_image, u.is_rescuer, u.organization_name, COALESCE(u.verification_status, uv.verification_status) AS verification_status, uv.verification_status AS kyc_status, u.trust_status, u.is_adoption_restricted, u.trust_flag_reason, u.created_at
+       FROM users u
+       LEFT JOIN user_verifications uv ON uv.user_id = u.user_id`,
       [],
-      (error, results) => {
+      async (error, results) => {
         if (error) {
           console.error("SQL Error in getUsers:", error.sqlMessage);
           return callBack(error);
         }
-        return callBack(null, results);
+        try {
+          const enriched = await attachAdopterTrustSummaries(pool.promise(), results, 'user_id');
+          return callBack(null, enriched);
+        } catch (err) {
+          return callBack(null, results);
+        }
       }
     );
   },
