@@ -1,9 +1,11 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
+import 'package:petadoption/custom_widgets/delete_pet_dialog.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/models/response_models/stray_report.dart';
 import 'package:petadoption/services/global_service.dart';
@@ -616,7 +618,7 @@ class _MyPetsPageState extends State<MyPetsPage> {
 
                         // Details (Breed, Age, Gender)
                         Text(
-                          '${pet.breed ?? pet.animal ?? "Unknown"} • ${pet.age != null ? "${pet.age} yrs" : "Age N/A"} • ${pet.gender ?? ""}',
+                          '${pet.breed ?? pet.animal ?? "Unknown"} • ${PetAgeFormatter.format(pet, fallback: "Age N/A")} • ${pet.gender ?? ""}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
@@ -680,40 +682,96 @@ class _MyPetsPageState extends State<MyPetsPage> {
               const Divider(height: 1),
               const SizedBox(height: 6),
 
-              // Bottom Actions: Manage/Edit & View
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => viewModel.openPetDetail(pet),
-                    icon: const Icon(Icons.visibility, size: 16),
-                    label: const Text('View Detail'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: const Color(0xFF532406),
-                      side: const BorderSide(color: Color(0xFF532406)),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+              // Bottom Actions: Complete Care Profile (if incomplete), View Detail & Manage/Edit
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (!isAdopted && pet.hasIncompleteCareProfile)
+                      ActionChip(
+                        onPressed: () => viewModel.openEditPet(
+                          pet,
+                          expandCareProfile: true,
+                        ),
+                        avatar: const Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 15,
+                          color: Color(0xFFE67E00),
+                        ),
+                        label: const Text(
+                          'Complete Care Profile',
+                          style: TextStyle(
+                            color: Color(0xFF3D1B00),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        backgroundColor: const Color(0xFFFAF6F0),
+                        side: BorderSide(
+                          color: const Color(0xFFE67E00).withValues(alpha: 0.6),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
                       ),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton.icon(
-                    onPressed: () => viewModel.openEditPet(pet),
-                    icon: const Icon(Icons.edit, size: 16),
-                    label: const Text('Manage / Edit'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFF532406),
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    OutlinedButton.icon(
+                      onPressed: () => viewModel.openPetDetail(pet),
+                      icon: const Icon(Icons.visibility, size: 16),
+                      label: const Text('View Detail'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF532406),
+                        side: const BorderSide(color: Color(0xFF532406)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
                       ),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 6),
                     ),
-                  ),
-                ],
+                    FilledButton.icon(
+                      onPressed: () => viewModel.openEditPet(pet),
+                      icon: const Icon(Icons.edit, size: 16),
+                      label: const Text('Manage / Edit'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF3D1B00),
+                        foregroundColor: const Color(0xFFFAF6F0),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 6),
+                      ),
+                    ),
+                    if (!isAdopted &&
+                        (pet.status ?? '').trim().toLowerCase() != 'adopted' &&
+                        (pet.donorId == null ||
+                            pet.donorId ==
+                                locator<GlobalService>().getuser()?.userId))
+                      FilledButton.icon(
+                        onPressed: () =>
+                            confirmAndDeletePetListing(context, pet),
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFFAF6F0),
+                        ),
+                        label: const Text(
+                          'Delete',
+                          style: TextStyle(color: Color(0xFFFAF6F0)),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF3D1B00),
+                          foregroundColor: const Color(0xFFFAF6F0),
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 6),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),

@@ -72,13 +72,13 @@ async function evaluateMeetupStatus(meetupId, connection = null) {
     'SELECT * FROM transfer_payment_requests WHERE (meetup_id = ? OR (donor_id = ? AND adopter_id = ?)) ORDER BY request_id DESC LIMIT 1',
     [meetupId, m.donor_id, m.adopter_id]
   );
-  const isFreePet = Number(m.pet_is_free) === 1 || m.pet_is_free === true || Number(m.pet_adoption_fee_pkr) === 0;
+  const isFreePet = Number(m.pet_is_free) === 1 || m.pet_is_free === true || Number(m.pet_adoption_fee_pkr || 0) <= 0;
   const pStatus = (m.payment_status || mv.payment_status || transfers[0]?.status || '').toLowerCase();
   const pAmount = Number(m.payment_amount ?? mv.payment_amount ?? transfers[0]?.amount ?? 0);
   const paymentApproved = isFreePet ||
     pAmount === 0 ||
     payments.length > 0 ||
-    ['approved', 'verified', 'paid', 'waived'].includes(pStatus);
+    ['approved', 'verified', 'paid', 'waived', 'not_required'].includes(pStatus);
 
   // 4. Meetup acceptance or Secure Meetup handover proof
   const mutualAccepted = Boolean(m.is_accepted_by_donor) && Boolean(m.is_accepted_by_adopter);

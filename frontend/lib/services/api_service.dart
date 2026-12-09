@@ -325,8 +325,14 @@ class APIService implements IAPIService {
   }
 
   @override
-  Future<ApiStatus> deletePet(SinglePet pet) async => _processResponse(
-      await _httpService.deleteData('api/pet/${pet.petId}', null));
+  Future<ApiStatus> deletePet(SinglePet pet) async {
+    try {
+      return await _processResponse(
+          await _httpService.deleteData('api/pets/${pet.petId}', null));
+    } catch (e, s) {
+      return _handleError(e, s);
+    }
+  }
 
   // <============================ Message Requests =======================>
 
@@ -685,6 +691,24 @@ class APIService implements IAPIService {
   Future<ApiStatus> completeMeetup(String meetupId) async => _processResponse(
       await _httpService.postData('api/meetups/$meetupId/complete', {}));
 
+  @override
+  Future<ApiStatus> respondToMeetup(
+    String meetupId, {
+    required String action,
+    String? proposedTime,
+    String? rescheduleNote,
+  }) async {
+    final payload = <String, dynamic>{
+      'action': action,
+      if (proposedTime != null && proposedTime.isNotEmpty)
+        'proposed_time': proposedTime,
+      if (rescheduleNote != null && rescheduleNote.trim().isNotEmpty)
+        'reschedule_note': rescheduleNote.trim(),
+    };
+    return _processResponse(
+        await _httpService.patchData('api/meetups/$meetupId/respond', payload));
+  }
+
   // <============================ Meetup Verifications =======================>
 
   @override
@@ -917,6 +941,13 @@ class APIService implements IAPIService {
       ));
 
   @override
+  Future<ApiStatus> withdrawAdoptionApplication(String applicationId) async =>
+      _processResponse(await _httpService.postData(
+        'api/adoptions/application/$applicationId/withdraw',
+        {},
+      ));
+
+  @override
   Future<ApiStatus> updateUserTrustStatus(
     String userId, {
     required String trustStatus,
@@ -979,6 +1010,12 @@ abstract class IAPIService {
   Future<ApiStatus> addMeetup(Meetup meetup);
   Future<ApiStatus> deleteMeetup(Meetup meetup);
   Future<ApiStatus> completeMeetup(String meetupId);
+  Future<ApiStatus> respondToMeetup(
+    String meetupId, {
+    required String action,
+    String? proposedTime,
+    String? rescheduleNote,
+  });
   Future<ApiStatus> updateMeetup(Meetup meetup);
   Future<ApiStatus> getMeetups();
   Future<ApiStatus> getMeetupsById(Meetup meetup);
@@ -1102,6 +1139,7 @@ abstract class IAPIService {
     required String status,
     String? reason,
   });
+  Future<ApiStatus> withdrawAdoptionApplication(String applicationId);
   Future<ApiStatus> updateUserTrustStatus(
     String userId, {
     required String trustStatus,

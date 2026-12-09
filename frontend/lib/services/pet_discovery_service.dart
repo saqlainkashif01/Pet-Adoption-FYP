@@ -46,6 +46,9 @@ class PetDiscoveryService {
   static const double birdConfidenceThreshold = 0.50;
   static const double birdAutoFillConfidenceThreshold = 0.70;
   static const double specificBreedConfidenceThreshold = 0.50;
+  static const double lowBreedConfidenceThreshold = 0.40;
+  static const double highBreedConfidenceThreshold = 0.70;
+  static const double splitBreedMarginThreshold = 0.15;
 
   /// Full 37-class CNN vocabulary in model output order (25 dog + 12 cat).
   static const List<CnnClassLabel> cnnClasses = [

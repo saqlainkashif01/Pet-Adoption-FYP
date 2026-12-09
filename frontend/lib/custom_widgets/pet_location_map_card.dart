@@ -170,8 +170,8 @@ class _PetLocationMapCardState extends State<PetLocationMapCard> {
                           markers: [
                             Marker(
                               point: LatLng(widget.latitude!, widget.longitude!),
-                              width: 44,
-                              height: 44,
+                              width: 56,
+                              height: 56,
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

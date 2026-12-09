@@ -6,13 +6,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:petadoption/models/request_models/message_model.dart';
+import 'package:petadoption/views/widgets/meetups_bottom_sheets.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../custom_widgets/custom_button.dart';
 import '../helpers/locator.dart';
 import '../services/navigation_service.dart';
 import '../viewModel/message_view_model.dart'; // adjust path
-import '../custom_widgets/stateful_wrapper.dart';
 import 'message_info.dart';
 
 class MessagePage extends StatefulWidget {
@@ -23,13 +23,64 @@ class MessagePage extends StatefulWidget {
 
 class _MessagePageState extends State<MessagePage> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
-  final TextEditingController _messageController = TextEditingController();
-  final _focusNode = FocusNode();
+  late final MessageViewModel _viewModel;
+  late final TextEditingController _messageController;
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewModel = context.read<MessageViewModel>();
+    _messageController = TextEditingController();
+    _focusNode = FocusNode(
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent &&
+            event.logicalKey == LogicalKeyboardKey.enter &&
+            !HardwareKeyboard.instance.isShiftPressed) {
+          _sendCurrentMessage();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
+    if (_viewModel.senderId != null && _viewModel.receiverId != null) {
+      _viewModel.initSocket(_viewModel.senderId!, _viewModel.receiverId!);
+    }
+    if (_viewModel.activePetId != null &&
+        _viewModel.activePetId!.trim().isNotEmpty) {
+      _viewModel.fetchActivePet();
+      _viewModel.fetchActiveAdoptionApplication();
+    }
+  }
+
   @override
   void dispose() {
+    _viewModel.disposeSocket();
     _messageController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _sendCurrentMessage() async {
+    if (_viewModel.sendingMessage) return;
+    final content = _messageController.text.trim();
+    if (content.isEmpty ||
+        _viewModel.senderId == null ||
+        _viewModel.receiverId == null) {
+      return;
+    }
+    final msg = MessageModel(
+      senderId: _viewModel.senderId!,
+      receiverId: _viewModel.receiverId!,
+      content: content,
+      timestamp: DateTime.now(),
+      petId: _viewModel.activePetId,
+    );
+    if (await _viewModel.sendMessage(msg)) {
+      if (_messageController.text.trim() == content) {
+        _messageController.clear();
+      }
+    }
   }
 
   final Color lightBrown = const Color(0xFFD7CCC8);
@@ -39,189 +90,190 @@ class _MessagePageState extends State<MessagePage> {
 
   @override
   Widget build(BuildContext context) {
-    final viewModel = context.watch<MessageViewModel>();
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: Scaffold(
+        key: scaffoldKey,
+        resizeToAvoidBottomInset: true,
+        backgroundColor: pageBackground,
 
-    return StatefulWrapper(
-      onInit: () {
-        if (viewModel.senderId != null && viewModel.receiverId != null) {
-          viewModel.initSocket(viewModel.senderId!, viewModel.receiverId!);
-        }
-        if (viewModel.activePetId != null &&
-            viewModel.activePetId!.trim().isNotEmpty) {
-          viewModel.fetchActivePet();
-          viewModel.fetchActiveAdoptionApplication();
-        }
-      },
-      onDispose: () {
-        viewModel.disposeSocket();
-      },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          statusBarBrightness: Brightness.light,
-        ),
-        child: Scaffold(
-          key: scaffoldKey,
-          backgroundColor: pageBackground,
-
-          // 🔥 Drawer added here
-          endDrawer: Drawer(
-            width: min(MediaQuery.of(context).size.width * 0.68, 280),
-            backgroundColor: Colors.transparent,
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Color(0xFF1C0B00).withValues(alpha: 0.9),
-                    Color(0xFF3D1B00).withValues(alpha: 0.95),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
+        // 🔥 Drawer added here
+        endDrawer: Drawer(
+          width: min(MediaQuery.of(context).size.width * 0.68, 280),
+          backgroundColor: Colors.transparent,
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  Color(0xFF1C0B00).withValues(alpha: 0.9),
+                  Color(0xFF3D1B00).withValues(alpha: 0.95),
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              child: SafeArea(
-                child: Column(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                        child: Container(
-                          width: double.infinity,
-                          margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                          padding: const EdgeInsets.symmetric(
-                              vertical: 12, horizontal: 16),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                Color(0xFF3D1B00).withValues(alpha: 0.6),
-                                Color(0xFFFF7700).withValues(alpha: 0.4),
-                              ],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                                color:
-                                    Colors.orangeAccent.withValues(alpha: 0.4)),
+            ),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                      child: Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                        padding: const EdgeInsets.symmetric(
+                            vertical: 12, horizontal: 16),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              Color(0xFF3D1B00).withValues(alpha: 0.6),
+                              Color(0xFFFF7700).withValues(alpha: 0.4),
+                            ],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
                           ),
-                          child: const Center(
-                            child: Text(
-                              'Active Events',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 0.6,
-                              ),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                              color: Colors.orangeAccent.withValues(alpha: 0.4)),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            'Active Events',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
                             ),
                           ),
                         ),
                       ),
                     ),
-                    Expanded(
-                      child: viewModel.listItems.isNotEmpty
-                          ? ListView.builder(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              itemCount: viewModel.listItems.length,
-                              itemBuilder: (context, index) =>
-                                  AnimatedContainer(
-                                duration: const Duration(milliseconds: 300),
-                                height: 46,
-                                margin: const EdgeInsets.symmetric(vertical: 5),
-                                decoration: BoxDecoration(
-                                  color:
-                                      Color(0xFF4A2C18).withValues(alpha: 0.8),
-                                  borderRadius: BorderRadius.circular(12),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color:
-                                          Colors.black.withValues(alpha: 0.2),
-                                      blurRadius: 6,
-                                      offset: const Offset(2, 4),
+                  ),
+                  Expanded(
+                    child: Consumer<MessageViewModel>(
+                      builder: (context, viewModel, _) =>
+                          viewModel.listItems.isNotEmpty
+                              ? ListView.builder(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  itemCount: viewModel.listItems.length,
+                                  itemBuilder: (context, index) =>
+                                      AnimatedContainer(
+                                    duration:
+                                        const Duration(milliseconds: 300),
+                                    height: 46,
+                                    margin:
+                                        const EdgeInsets.symmetric(vertical: 5),
+                                    decoration: BoxDecoration(
+                                      color: Color(0xFF4A2C18)
+                                          .withValues(alpha: 0.8),
+                                      borderRadius: BorderRadius.circular(12),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black
+                                              .withValues(alpha: 0.2),
+                                          blurRadius: 6,
+                                          offset: const Offset(2, 4),
+                                        ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                                child: Material(
-                                  color: Colors.transparent,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    hoverColor:
-                                        Colors.orange.withValues(alpha: 0.1),
-                                    splashColor:
-                                        Colors.orange.withValues(alpha: 0.2),
-                                    onTap: () {
-                                      Navigator.of(context).pop();
-                                      viewModel.onMenuItemTap(
-                                          viewModel.listItems[index], context);
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14),
-                                      child: Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: Text(
-                                          viewModel.listItems[index],
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontSize: 14,
-                                            fontWeight: FontWeight.w500,
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(12),
+                                        hoverColor: Colors.orange
+                                            .withValues(alpha: 0.1),
+                                        splashColor: Colors.orange
+                                            .withValues(alpha: 0.2),
+                                        onTap: () {
+                                          Navigator.of(context).pop();
+                                          viewModel.onMenuItemTap(
+                                              viewModel.listItems[index],
+                                              context);
+                                        },
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14),
+                                          child: Align(
+                                            alignment: Alignment.centerLeft,
+                                            child: Text(
+                                              viewModel.listItems[index],
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white70,
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
+                                )
+                              : const Center(
+                                  child: Text(
+                                    "No Events Scheduled",
+                                    style: TextStyle(
+                                      color: Colors.orangeAccent,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            )
-                          : const Center(
-                              child: Text(
-                                "No Events Scheduled",
-                                style: TextStyle(
-                                  color: Colors.orangeAccent,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
+        ),
 
         body: SafeArea(
           child: Column(
             children: [
-              _buildHeader(context, viewModel),
-              if (viewModel.activePetId != null &&
-                  viewModel.activePetId!.trim().isNotEmpty)
-                _buildPetActionBar(context, viewModel),
+              Consumer<MessageViewModel>(
+                builder: (context, viewModel, _) =>
+                    _buildHeader(context, viewModel),
+              ),
+              Consumer<MessageViewModel>(
+                builder: (context, viewModel, _) {
+                  if (viewModel.activePetId != null &&
+                      viewModel.activePetId!.trim().isNotEmpty) {
+                    return _buildPetActionBar(context, viewModel);
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
               const SizedBox(height: 10),
               Expanded(
-                child: ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: viewModel.messages?.length ?? 0,
-                  itemBuilder: (context, index) {
-                    final message =
-                        viewModel.messages!.reversed.toList()[index];
-                    final isSender = message.senderId == viewModel.user!.userId;
-                    return _buildMessageBubble(message, isSender);
-                  },
+                child: Consumer<MessageViewModel>(
+                  builder: (context, viewModel, _) => ListView.builder(
+                    reverse: true,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    itemCount: viewModel.messages?.length ?? 0,
+                    itemBuilder: (context, index) {
+                      final message =
+                          viewModel.messages!.reversed.toList()[index];
+                      final isSender =
+                          message.senderId == viewModel.user!.userId;
+                      return _buildMessageBubble(message, isSender);
+                    },
+                  ),
                 ),
               ),
-              _buildInputBar(context, viewModel),
+              _buildInputBar(context),
             ],
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -386,7 +438,6 @@ class _MessagePageState extends State<MessagePage> {
     final petName = pet?.name ?? viewModel.currentInfo?.petName ?? 'Pet';
     final petImage = pet?.image ?? viewModel.currentInfo?.petImage;
     final app = viewModel.activeAdoptionApplication;
-    final isDonor = viewModel.isDonorMode;
     final currentUserId =
         (viewModel.user?.userId ?? viewModel.senderId ?? '').trim();
 
@@ -406,6 +457,33 @@ class _MessagePageState extends State<MessagePage> {
         .trim();
     final appStatus = (app?['status']?.toString() ?? '').toLowerCase();
     final appAdopterId = (app?['adopter_id']?.toString() ?? '').trim();
+    final appDonorId = (app?['donor_id']?.toString() ?? '').trim();
+    final petOwnerId =
+        (pet?.donorId ?? viewModel.currentInfo?.donorId ?? '').trim();
+
+    final isSentByMe =
+        app != null && currentUserId.isNotEmpty && appAdopterId == currentUserId;
+    final isReceivedForMyPet = app != null &&
+        !isSentByMe &&
+        currentUserId.isNotEmpty &&
+        (appDonorId == currentUserId || petOwnerId == currentUserId);
+    final isMyPetListing = currentUserId.isNotEmpty &&
+        petOwnerId.isNotEmpty &&
+        petOwnerId == currentUserId;
+    final isAppPending = app != null && appStatus.contains('pending');
+    final isAppApproved = app != null && appStatus.trim() == 'approved';
+    final isApplicantVerified = app != null &&
+        (app['is_kyc_verified'] == true ||
+            (app['adopter_role'] ?? '').toString().toLowerCase() == 'ngo');
+    final canApproveOnCard =
+        isReceivedForMyPet && isAppPending && isApplicantVerified;
+    final activeMeetup = viewModel.meets;
+    final hasMeetupForThisApp = activeMeetup != null &&
+        (activeMeetup.petId?.toString().trim() ?? '') ==
+            (viewModel.activePetId?.trim() ?? '') &&
+        (activeMeetup.adopterId?.toString().trim() ?? '') == appAdopterId &&
+        !['declined', 'cancelled']
+            .contains((activeMeetup.status ?? 'proposed').toLowerCase().trim());
 
     final bool isAdoptedByYou = isAdopted &&
         currentUserId.isNotEmpty &&
@@ -459,32 +537,24 @@ class _MessagePageState extends State<MessagePage> {
       IconData actionIcon = Icons.pets;
       VoidCallback? onAction;
 
-      if (isDonor) {
-        if (app != null) {
-          actionText = 'Review Application';
-          actionIcon = Icons.rate_review;
-          onAction = () => viewModel.reviewApplicationModal(context);
-        } else {
-          actionText = 'Awaiting Application';
-          actionIcon = Icons.hourglass_top;
-          onAction = null;
-        }
+      if (app != null) {
+        actionText = 'View Application';
+        actionIcon = isReceivedForMyPet
+            ? Icons.rate_review
+            : Icons.assignment_outlined;
+        onAction = () => viewModel.reviewApplicationModal(context);
+      } else if (isMyPetListing) {
+        actionText = 'Awaiting Application';
+        actionIcon = Icons.hourglass_top;
+        onAction = null;
       } else {
-        if (app == null) {
-          actionText = 'Apply for Adoption';
-          actionIcon = Icons.pets;
-          onAction = () => viewModel.applyForAdoptionModal(context);
-        } else {
-          actionText = 'View Application';
-          actionIcon = Icons.assignment_outlined;
-          onAction = () => viewModel.reviewApplicationModal(context);
-        }
+        actionText = 'Apply for Adoption';
+        actionIcon = Icons.pets;
+        onAction = () => viewModel.applyForAdoptionModal(context);
       }
 
       if (app != null) {
         final rawStatus = app['status']?.toString() ?? 'In Discussion';
-        final isApplicantVerified = app['is_kyc_verified'] == true ||
-            (app['adopter_role'] ?? '').toString().toLowerCase() == 'ngo';
         final s = rawStatus.toLowerCase();
         if (s.contains('approved')) {
           statusLabel = 'Approved';
@@ -501,6 +571,9 @@ class _MessagePageState extends State<MessagePage> {
         } else if (s.contains('rejected')) {
           statusLabel = 'Rejected';
           statusColor = Colors.red.shade700;
+        } else if (s.contains('withdrawn') || s.contains('cancelled')) {
+          statusLabel = 'Withdrawn';
+          statusColor = const Color(0xFF8D6E63);
         } else if (s.contains('completed')) {
           statusLabel = 'Completed';
           statusColor = const Color(0xFF5D1F00);
@@ -632,6 +705,172 @@ class _MessagePageState extends State<MessagePage> {
               ],
             ],
           ),
+          if (!isAdopted && isReceivedForMyPet && isAppPending) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.red.shade700,
+                      side: BorderSide(color: Colors.red.shade400),
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: () => viewModel.reviewActiveApplication(
+                      context,
+                      status: 'Rejected',
+                    ),
+                    icon: const Icon(Icons.close, size: 14),
+                    label: const Text(
+                      'Reject',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: canApproveOnCard
+                          ? const Color(0xFF2E7D32)
+                          : Colors.grey.shade400,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: canApproveOnCard
+                        ? () => viewModel.reviewActiveApplication(
+                              context,
+                              status: 'Approved',
+                            )
+                        : null,
+                    icon: const Icon(Icons.check, size: 14),
+                    label: const Text(
+                      'Approve',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (!isAdopted && isReceivedForMyPet && isAppApproved) ...[
+            const SizedBox(height: 8),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: hasMeetupForThisApp
+                    ? const Color(0xFF3D1B00)
+                    : const Color(0xFFE67E00),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () {
+                if (hasMeetupForThisApp) {
+                  showScheduleMeetupSheet(
+                    context,
+                    existingMeetup: activeMeetup,
+                    onSuccess: () async {
+                      await viewModel.drawerLogic();
+                    },
+                  );
+                } else {
+                  showScheduleMeetupSheet(
+                    context,
+                    initialApplication: app,
+                    onSuccess: () async {
+                      await viewModel.drawerLogic();
+                    },
+                  );
+                }
+              },
+              icon: Icon(
+                hasMeetupForThisApp
+                    ? Icons.edit_calendar
+                    : Icons.event_available,
+                size: 14,
+              ),
+              label: Text(
+                hasMeetupForThisApp
+                    ? 'View / Reschedule Meetup'
+                    : 'Schedule Meetup',
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ],
+          if (!isAdopted && isSentByMe && isAppApproved) ...[
+            const SizedBox(height: 8),
+            if (!hasMeetupForThisApp)
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAF6F0),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: const Color(0xFFE67E00).withValues(alpha: 0.4),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.hourglass_bottom,
+                        size: 14, color: Color(0xFFE67E00)),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Approved! Waiting for the listing owner to schedule a meetup.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF3D1B00),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE67E00),
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () {
+                  showConfirmMeetupSheet(
+                    context,
+                    meetup: activeMeetup,
+                    onResponded: () async {
+                      await viewModel.drawerLogic();
+                    },
+                  );
+                },
+                icon: const Icon(Icons.event_available, size: 14),
+                label: const Text(
+                  'View & Confirm Meetup',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              ),
+          ],
           if (showAdoptedBannerNote)
             Container(
               margin: const EdgeInsets.only(top: 8),
@@ -866,7 +1105,7 @@ class _MessagePageState extends State<MessagePage> {
     );
   }
 
-  Widget _buildInputBar(BuildContext context, MessageViewModel viewModel) {
+  Widget _buildInputBar(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Container(
@@ -884,72 +1123,28 @@ class _MessagePageState extends State<MessagePage> {
         child: Row(
           children: [
             Expanded(
-              child: RawKeyboardListener(
-                focusNode: _focusNode, // <- listener’s node
-                autofocus: true, // grab focus when the page opens
-                onKey: (RawKeyEvent event) async {
-                  if (event is RawKeyDownEvent) {
-                    final isEnter =
-                        event.logicalKey == LogicalKeyboardKey.enter;
-                    final isShiftPressed = event.isShiftPressed;
-
-                    // Enter without Shift  ➜  send
-                    if (isEnter && !isShiftPressed) {
-                      final content = _messageController.text.trim();
-                      if (content.isNotEmpty) {
-                        final msg = MessageModel(
-                          senderId: viewModel.senderId!,
-                          receiverId: viewModel.receiverId!,
-                          content: content,
-                          timestamp: DateTime.now(),
-                          petId: viewModel.activePetId,
-                        );
-                        if (await viewModel.sendMessage(msg)) {
-                          if (_messageController.text.trim() == content) {
-                            _messageController.clear();
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-
-                // TextField gets its *own* internal FocusNode.
-                child: TextField(
-                  controller: _messageController,
-                  maxLines: null, // allow multi‑line input
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  decoration: const InputDecoration(
-                    hintText: "Type your message...",
-                    border: InputBorder.none,
-                  ),
+              child: TextField(
+                controller: _messageController,
+                focusNode: _focusNode,
+                enabled: true,
+                readOnly: false,
+                maxLines: null, // allow multi‑line input
+                keyboardType: TextInputType.multiline,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  hintText: "Type your message...",
+                  border: InputBorder.none,
                 ),
               ),
             ),
-            IconButton(
-              icon:
-                  const Icon(Icons.send, color: Color.fromARGB(255, 55, 20, 7)),
-              tooltip: 'Send message',
-              onPressed: viewModel.sendingMessage
-                  ? null
-                  : () async {
-                      final content = _messageController.text.trim();
-                      if (content.isNotEmpty) {
-                        final msg = MessageModel(
-                          senderId: viewModel.senderId!,
-                          receiverId: viewModel.receiverId!,
-                          content: content,
-                          timestamp: DateTime.now(),
-                          petId: viewModel.activePetId,
-                        );
-                        if (await viewModel.sendMessage(msg)) {
-                          if (_messageController.text.trim() == content) {
-                            _messageController.clear();
-                          }
-                        }
-                      }
-                    },
+            Selector<MessageViewModel, bool>(
+              selector: (_, vm) => vm.sendingMessage,
+              builder: (context, sendingMessage, _) => IconButton(
+                icon: const Icon(Icons.send,
+                    color: Color.fromARGB(255, 55, 20, 7)),
+                tooltip: 'Send message',
+                onPressed: sendingMessage ? null : _sendCurrentMessage,
+              ),
             ),
           ],
         ),

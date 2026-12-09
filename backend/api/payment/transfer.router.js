@@ -6,7 +6,7 @@ const media=require('../common/media');
 const { checkAndAutoCompleteAdoption } = require('../meetup/adoption.service');
 router.use(require('../auth/token_validation').checkToken);
 router.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
-const select=`SELECT r.*,p.name AS pet_name,d.name AS donor_name,a.name AS adopter_name
+const select=`SELECT r.*,p.name AS pet_name,p.is_free AS pet_is_free,p.adoption_fee_pkr AS pet_adoption_fee_pkr,d.name AS donor_name,a.name AS adopter_name
  FROM transfer_payment_requests r LEFT JOIN MeetupRequest m ON m.meetup_id=r.meetup_id
  LEFT JOIN pets p ON p.pet_id=m.pet_id JOIN users d ON d.user_id=r.donor_id JOIN users a ON a.user_id=r.adopter_id`;
 const member=(req,row)=>isAdmin(req)||[row.donor_id,row.adopter_id].map(String).includes(String(req.user.id));
@@ -66,7 +66,7 @@ router.post('/',async(req,res)=>{
    }
    await connection.commit();
    if(m?.meetup_id!=null){try{await checkAndAutoCompleteAdoption(m.meetup_id);}catch(_){}}
-   return success(res,{waived:true,is_free:true,payment_status:'waived',amount:0,meetup_id:m?.meetup_id??null},200);
+   return failure(res,400,'No payment is required for Free Adoption listings.');
   }
   const amount=feePkr;
   if(!Number.isSafeInteger(amount)||amount<1||amount>1000000){await connection.rollback();return failure(res,400,'Enter a whole PKR amount between 1 and 1,000,000');}
@@ -107,6 +107,8 @@ router.post('/',async(req,res)=>{
 });
 router.post('/:id/receipt',async(req,res,next)=>{
  const row=await rowFor(req,res);if(!row)return;
+ const isFreePet = Number(row.pet_is_free) === 1 || row.pet_is_free === true || Number(row.pet_adoption_fee_pkr || 0) <= 0 || Number(row.amount || 0) <= 0;
+ if(isFreePet)return failure(res,400,'No payment is required for Free Adoption listings.');
  if((!['adopter', 'ngo'].includes(String(req.user.role).toLowerCase()))||String(row.adopter_id)!==String(req.user.id))return failure(res,403,'Only this meetup adopter can submit payment evidence');
  if(!['Requested','Rejected'].includes(row.status))return failure(res,409,'This payment is already submitted or verified');
  next();

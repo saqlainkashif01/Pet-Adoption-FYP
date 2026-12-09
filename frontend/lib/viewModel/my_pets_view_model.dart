@@ -215,14 +215,21 @@ class MyPetsViewModel extends BaseViewModel {
     await fetchMyPets();
   }
 
-  Future<void> openEditPet(PetResponse pet) async {
+  Future<void> openEditPet(PetResponse pet,
+      {bool expandCareProfile = false}) async {
     final result = await _navigationService.pushModalBottom(
       Routes.pet_edit_modal,
-      data: PetEditModal(pet: pet),
+      data: PetEditModal(pet: pet, expandCareProfile: expandCareProfile),
     );
     if (result != true) {
       await refreshDonorPetLists();
     }
+  }
+
+  void removePetById(String petId) {
+    myPets?.removeWhere((p) => p.petId == petId);
+    filteredPets?.removeWhere((p) => p.petId == petId);
+    notifyListeners();
   }
 
   Future<void> openPetDetail(PetResponse pet) async {

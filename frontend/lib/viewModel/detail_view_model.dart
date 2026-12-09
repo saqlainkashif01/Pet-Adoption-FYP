@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/request_models/single_pet.dart';
 import 'package:petadoption/models/response_models/health_info.dart';
@@ -119,6 +120,10 @@ class DetailViewModel extends BaseViewModel {
     notifyListeners();
 
     try {
+      // Ensure shared reference coordinates are resolved once (uses cached GPS
+      // or saved profile coordinates without triggering a separate lookup).
+      await locator<CurrentLocation>().resolveReferenceCoordinates();
+
       // 1. Initial/Primary fetch: GET /api/pet/:id
       final petId = initialPet.petId;
       if (petId != null && petId.trim().isNotEmpty) {

@@ -7,7 +7,8 @@ class PetRequest {
   final bool isLive;
   final String breedId;
   final String? breed;
-  final int age;
+  final double age;
+  final String? ageDisplay;
   final String gender;
   final String description;
   final Map<String, dynamic>? careProfile;
@@ -32,6 +33,7 @@ class PetRequest {
     required this.breedId,
     this.breed,
     required this.age,
+    this.ageDisplay,
     required this.gender,
     required this.description,
     this.petId,
@@ -56,7 +58,8 @@ class PetRequest {
       isLive: json['is_live'],
       breedId: json['breed_id'].toString(),
       breed: json['breed']?.toString(),
-      age: int.tryParse(json['age'].toString()) ?? 0,
+      age: double.tryParse(json['age']?.toString() ?? '') ?? 0,
+      ageDisplay: json['age_display']?.toString(),
       gender: json['gender'],
       description: json['description'],
       petId: json['pet_id']?.toString(),
@@ -90,6 +93,8 @@ class PetRequest {
       'breed_id': breedId,
       if (breed != null) 'breed': breed,
       'age': age,
+      if (ageDisplay != null && ageDisplay!.trim().isNotEmpty)
+        'age_display': ageDisplay!.trim(),
       'gender': gender,
       'description': description,
       if (careProfile != null) 'care_profile': careProfile,

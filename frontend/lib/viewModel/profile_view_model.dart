@@ -343,6 +343,90 @@ class ProfileViewModel extends BaseViewModel {
     notifyListeners();
   }
 
+  List<Map<String, dynamic>> approvedApplicationsForMeetup = [];
+
+  Future<void> loadApprovedApplicationsForMeetup() async {
+    try {
+      final currentUserId = _globalService.getuser()?.userId.toString();
+      if (currentUserId == null || currentUserId.isEmpty) return;
+      final res = await _apiService.getAdoptionApplications();
+      if (res.errorCode == 'PA0004' && res.data is List) {
+        final rawList = (res.data as List)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        const blockingStatuses = {
+          'proposed',
+          'scheduled',
+          'reschedule_requested',
+          'completed',
+        };
+        approvedApplicationsForMeetup = rawList.where((app) {
+          final status = (app['status'] ?? '').toString().trim().toLowerCase();
+          final donorId = (app['donor_id'] ?? '').toString().trim();
+          final petId = (app['pet_id'] ?? '').toString().trim();
+          final adopterId = (app['adopter_id'] ?? '').toString().trim();
+          final petStatus = (app['pet_status'] ?? '').toString().trim().toLowerCase();
+          final isAdopted = app['is_adopted'] == true || app['is_adopted'] == 1;
+          final activeMeetups = int.tryParse(app['active_meetup_count']?.toString() ?? '0') ?? 0;
+          final hasLocalMeetup = (meets ?? const <Meetup>[]).any((m) =>
+              (m.petId?.toString().trim() ?? '') == petId &&
+              (m.adopterId?.toString().trim() ?? '') == adopterId &&
+              blockingStatuses.contains((m.status ?? 'proposed').toLowerCase().trim()));
+          return status == 'approved' &&
+              donorId == currentUserId &&
+              adopterId != currentUserId &&
+              petStatus != 'adopted' &&
+              !isAdopted &&
+              activeMeetups == 0 &&
+              !hasLocalMeetup;
+        }).toList();
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint('loadApprovedApplicationsForMeetup error: $e');
+    }
+  }
+
+  Future<bool> respondToMeetup(
+    String meetupId, {
+    required String action,
+    String? proposedTime,
+    String? rescheduleNote,
+  }) async {
+    try {
+      loading(true, loadingText: 'Updating meetup...');
+      final res = await _apiService.respondToMeetup(
+        meetupId,
+        action: action,
+        proposedTime: proposedTime,
+        rescheduleNote: rescheduleNote,
+      );
+      if (res.errorCode == 'PA0004') {
+        final msg = action == 'accept'
+            ? 'Meetup confirmed!'
+            : action == 'approve_reschedule'
+                ? 'New meetup time approved!'
+                : action == 'reschedule'
+                    ? 'Reschedule request sent to donor.'
+                    : 'Meetup invite declined.';
+        dialogService.showBeautifulToast(msg);
+        await getMeetupByUserId();
+        await loadApprovedApplicationsForMeetup();
+        return true;
+      } else {
+        await dialogService.showApiError(res.data);
+        return false;
+      }
+    } catch (e) {
+      debugPrint('respondToMeetup error: $e');
+      dialogService.showBeautifulToast('Could not update meetup: $e');
+      return false;
+    } finally {
+      loading(false);
+    }
+  }
+
   Future<void> completeMeetup(String meetupId) async {
     try {
       final res = await _apiService.completeMeetup(meetupId);

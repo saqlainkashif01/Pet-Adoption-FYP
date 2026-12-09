@@ -43,8 +43,9 @@ class _StrayRadarScreenState extends State<StrayRadarScreen> {
   static const Color warmCream = Color(0xFFFFF8EE);
 
   bool get _isPrivilegedRole {
-    final role = (locator<GlobalService>().getuser()?.role ?? '').trim().toLowerCase();
-    return role == 'ngo' || role == 'admin';
+    final gs = locator<GlobalService>();
+    final role = gs.activeRole.trim().toLowerCase();
+    return gs.isNgoUser || role == 'ngo' || role == 'admin';
   }
 
   String get _rolePillLabel {
@@ -97,7 +98,7 @@ class _StrayRadarScreenState extends State<StrayRadarScreen> {
           final body = json.decode(res.body);
           if (body['success'] == true && body['data'] != null) {
             final updatedUser = User.fromJson(Map<String, dynamic>.from(body['data']));
-            locator<GlobalService>().setuser(updatedUser);
+            locator<GlobalService>().setuser(updatedUser, resetActiveRole: false);
             if (mounted) setState(() {});
           }
         }

@@ -1,12 +1,135 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
+import 'package:petadoption/helpers/locator.dart';
+import 'package:petadoption/models/response_models/pet_response.dart';
+import 'package:petadoption/services/global_service.dart';
 
 class CurrentLocation {
+  static final CurrentLocation _instance = CurrentLocation._internal();
+  factory CurrentLocation() => _instance;
+  CurrentLocation._internal();
+
+  LatLng? _cachedReferenceCoords;
+  bool _gpsLookupAttempted = false;
+  Future<LatLng?>? _inFlightReferenceLookup;
+
+  /// Synchronous access to the viewer's resolved reference coordinates:
+  /// 1. Cached live GPS coordinates from this session, OR
+  /// 2. Logged-in user's saved profile coordinates (`latitude`, `longitude`).
+  /// Returns `null` if neither is available.
+  LatLng? get cachedReferenceCoordinates {
+    if (_cachedReferenceCoords != null) {
+      return _cachedReferenceCoords;
+    }
+    return _savedProfileCoordinates;
+  }
+
+  LatLng? get _savedProfileCoordinates {
+    if (!locator.isRegistered<GlobalService>()) return null;
+    final user = locator<GlobalService>().getuser();
+    if (user?.latitude != null && user?.longitude != null) {
+      return LatLng(user!.latitude!, user.longitude!);
+    }
+    return null;
+  }
+
+  /// Resolves and caches the single source of truth for the viewer's
+  /// reference coordinates using the priority order:
+  /// 1. Live `Geolocator.getCurrentPosition()` (including Chrome Web), OR
+  /// 2. Logged-in user's saved profile coordinates (`latitude`, `longitude`), OR
+  /// 3. `null` if neither live GPS nor profile coordinates exist.
+  Future<LatLng?> resolveReferenceCoordinates({bool forceRefresh = false}) {
+    if (!forceRefresh && _cachedReferenceCoords != null) {
+      return Future.value(_cachedReferenceCoords);
+    }
+    if (_inFlightReferenceLookup != null) {
+      return _inFlightReferenceLookup!;
+    }
+    _inFlightReferenceLookup =
+        _resolveReferenceCoordinatesInternal(forceRefresh: forceRefresh)
+            .whenComplete(() {
+      _inFlightReferenceLookup = null;
+    });
+    return _inFlightReferenceLookup!;
+  }
+
+  Future<LatLng?> _resolveReferenceCoordinatesInternal(
+      {required bool forceRefresh}) async {
+    if (forceRefresh || !_gpsLookupAttempted) {
+      _gpsLookupAttempted = true;
+      final pos = await _tryGetLivePosition();
+      if (pos != null) {
+        _cachedReferenceCoords = LatLng(pos.latitude, pos.longitude);
+        return _cachedReferenceCoords;
+      }
+      if (forceRefresh) {
+        _cachedReferenceCoords = null;
+      }
+    }
+
+    return _savedProfileCoordinates;
+  }
+
+  /// Requests permission cleanly (including on Chrome Web) and returns live GPS
+  /// coordinates, or `null` if unavailable/denied/timed out without throwing.
+  Future<Position?> _tryGetLivePosition() async {
+    try {
+      final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return null;
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
+        return null;
+      }
+
+      return await Geolocator.getCurrentPosition()
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Haversine distance in kilometers, rounded to 1 decimal place to match
+  /// the backend `haversineDistanceKm` calculation.
+  static double haversineDistanceKm(
+      double lat1, double lon1, double lat2, double lon2) {
+    const double earthRadiusKm = 6371.0;
+    final double dLat = _toRadians(lat2 - lat1);
+    final double dLon = _toRadians(lon2 - lon1);
+    final double a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_toRadians(lat1)) *
+            math.cos(_toRadians(lat2)) *
+            math.sin(dLon / 2) *
+            math.sin(dLon / 2);
+    final double c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+    return double.parse((earthRadiusKm * c).toStringAsFixed(1));
+  }
+
+  static double _toRadians(double degrees) => degrees * math.pi / 180.0;
+
+  /// Computes the distance in km from the viewer's single-source-of-truth
+  /// reference coordinates to [pet]. Returns `null` if neither live GPS nor
+  /// saved profile coordinates are available.
+  double? distanceToPet(PetResponse pet) {
+    final ref = cachedReferenceCoordinates;
+    if (ref == null) return null;
+    if (pet.latitude != null && pet.longitude != null) {
+      return haversineDistanceKm(
+          ref.latitude, ref.longitude, pet.latitude!, pet.longitude!);
+    }
+    return pet.distanceKm;
+  }
   static String formatNominatimAddress(Map<String, dynamic> addr) {
     // 1. Block / Neighbourhood / Society
     final neighbourhood = addr['neighbourhood']?.toString().trim();

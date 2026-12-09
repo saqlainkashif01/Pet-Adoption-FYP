@@ -2,10 +2,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../custom_widgets/admin_ui.dart';
 import '../../helpers/locator.dart';
+import '../../models/response_models/meetup.dart';
 import '../../services/api_service.dart';
 import '../../services/dialog_service.dart';
 import '../../services/global_service.dart';
 import '../../services/navigation_service.dart';
+import '../widgets/meetups_bottom_sheets.dart';
 
 class AdoptionApplicationModal extends StatefulWidget {
   final String petId;
@@ -649,11 +651,13 @@ class _AdoptionApplicationModalState extends State<AdoptionApplicationModal> {
 
 class AdoptionReviewModal extends StatefulWidget {
   final Map<String, dynamic> application;
+  final String? petOwnerId;
   final VoidCallback? onReviewed;
 
   const AdoptionReviewModal({
     super.key,
     required this.application,
+    this.petOwnerId,
     this.onReviewed,
   });
 
@@ -663,6 +667,61 @@ class AdoptionReviewModal extends StatefulWidget {
 
 class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
   bool _busy = false;
+  Meetup? _existingMeetup;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadExistingMeetup();
+  }
+
+  Future<void> _loadExistingMeetup() async {
+    final app = widget.application;
+    final status = (app['status'] ?? '').toString().toLowerCase().trim();
+    final currentUserId =
+        locator<GlobalService>().getuser()?.userId.toString().trim() ?? '';
+    final donorId = (app['donor_id'] ?? '').toString().trim();
+    final petId = (app['pet_id'] ?? '').toString().trim();
+    final adopterId = (app['adopter_id'] ?? '').toString().trim();
+    final resolvedPetOwnerId = (widget.petOwnerId ??
+            app['pet_owner_id'] ??
+            app['pet_user_id'] ??
+            app['owner_id'] ??
+            donorId)
+        .toString()
+        .trim();
+    final isSentByMe = currentUserId.isNotEmpty && adopterId == currentUserId;
+    final isReceivedForMyPet = !isSentByMe &&
+        currentUserId.isNotEmpty &&
+        (donorId == currentUserId || resolvedPetOwnerId == currentUserId);
+    if (status != 'approved' ||
+        (!isSentByMe && !isReceivedForMyPet) ||
+        petId.isEmpty ||
+        adopterId.isEmpty) {
+      return;
+    }
+
+    try {
+      final res =
+          await locator<IAPIService>().getMeetupsByPetId(Meetup(petId: petId));
+      if (!mounted) return;
+      if (res.errorCode == 'PA0004' && res.data is List) {
+        for (final raw in (res.data as List)) {
+          if (raw is! Map) continue;
+          final m = Meetup.fromJson(Map<String, dynamic>.from(raw));
+          final mStatus = (m.status ?? 'proposed').toLowerCase().trim();
+          if (m.petId?.toString().trim() == petId &&
+              m.donorId?.toString().trim() == donorId &&
+              m.adopterId?.toString().trim() == adopterId &&
+              mStatus != 'declined' &&
+              mStatus != 'cancelled') {
+            setState(() => _existingMeetup = m);
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+  }
 
   Future<void> _review(String status) async {
     final dialog = locator<IDialogService>();
@@ -737,6 +796,73 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
     }
   }
 
+  Future<void> _withdraw() async {
+    final dialog = locator<IDialogService>();
+    final api = locator<IAPIService>();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFFFFF9F0),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text(
+          'Withdraw Adoption Request?',
+          style: TextStyle(
+            color: Color(0xFF5D1F00),
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: const Text(
+          'Are you sure you want to withdraw your pending adoption request? You can apply again later if the pet is still available.',
+          style: TextStyle(fontSize: 13, color: Color(0xFF5D4037)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Request',
+                style: TextStyle(color: Color(0xFF8D6E63))),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF5D1F00),
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Withdraw Request'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    setState(() => _busy = true);
+    try {
+      final appId = widget.application['application_id']?.toString() ?? '';
+      final res = await api.withdrawAdoptionApplication(appId);
+
+      if (res.errorCode == 'PA0004') {
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        dialog.showBeautifulToast('Adoption request withdrawn.');
+        widget.onReviewed?.call();
+      } else {
+        if (!mounted) return;
+        final msg = res.data is Map ? res.data['message'] : res.data?.toString();
+        dialog.showBeautifulToast(
+            msg?.toString() ?? 'Failed to withdraw application');
+      }
+    } catch (e) {
+      if (mounted) {
+        dialog.showBeautifulToast('Error withdrawing application: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = widget.application;
@@ -763,6 +889,23 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
         sLower == 'pending donor approval';
     final isApproved = sLower == 'approved';
 
+    final currentUserId =
+        (locator<GlobalService>().getuser()?.userId ?? '').toString().trim();
+    final adopterId = (app['adopter_id'] ?? '').toString().trim();
+    final donorId = (app['donor_id'] ?? '').toString().trim();
+    final resolvedPetOwnerId = (widget.petOwnerId ??
+            app['pet_owner_id'] ??
+            app['pet_user_id'] ??
+            app['owner_id'] ??
+            donorId)
+        .toString()
+        .trim();
+
+    final isSentByMe = currentUserId.isNotEmpty && adopterId == currentUserId;
+    final isReceivedForMyPet = !isSentByMe &&
+        currentUserId.isNotEmpty &&
+        (donorId == currentUserId || resolvedPetOwnerId == currentUserId);
+
     final String statusDisplay;
     if (isApproved) {
       statusDisplay = 'Approved';
@@ -770,11 +913,13 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
       statusDisplay = isKycVerified ? 'Pending Donor Approval' : 'Pending Identity Verification';
     } else if (sLower == 'rejected') {
       statusDisplay = 'Rejected';
+    } else if (sLower == 'withdrawn' || sLower == 'cancelled') {
+      statusDisplay = 'Withdrawn';
     } else {
       statusDisplay = rawStatus;
     }
 
-    final canApprove = isKycVerified && isPending;
+    final canApprove = isReceivedForMyPet && isKycVerified && isPending;
 
     return Container(
       decoration: const BoxDecoration(
@@ -795,9 +940,11 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'Adoption Application Review',
-                        style: TextStyle(
+                      Text(
+                        isSentByMe
+                            ? 'Your Adoption Application'
+                            : 'Adoption Application Review',
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                           color: Color(0xFF5D1F00),
@@ -981,22 +1128,121 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: const Color(0xFFFFB74D)),
                 ),
-                child: const Row(
+                child: Row(
                   children: [
-                    Icon(Icons.info_outline, color: Color(0xFFEF6C00), size: 20),
-                    SizedBox(width: 8),
+                    const Icon(Icons.info_outline,
+                        color: Color(0xFFEF6C00), size: 20),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Adopter identity (CNIC) must be Admin-verified before you can approve this application.',
-                        style: TextStyle(fontSize: 12, color: Color(0xFF5D4037)),
+                        isSentByMe
+                            ? 'Your identity (CNIC) must be Admin-verified before the owner can approve this application.'
+                            : 'Adopter identity (CNIC) must be Admin-verified before you can approve this application.',
+                        style: const TextStyle(
+                            fontSize: 12, color: Color(0xFF5D4037)),
                       ),
                     ),
                   ],
                 ),
               ),
 
-            // Decision Buttons
-            if (isPending) ...[
+            // Per-Application Ownership Actions (Sent by Me vs Received for My Pet)
+            if (isSentByMe) ...[
+              Center(
+                child: Text(
+                  'Application Status: $statusDisplay',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: isApproved
+                        ? const Color(0xFF2E7D32)
+                        : (sLower == 'rejected'
+                            ? Colors.red
+                            : const Color(0xFF5D1F00)),
+                  ),
+                ),
+              ),
+              if (isPending) ...[
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF5D1F00),
+                    side: const BorderSide(color: Color(0xFF5D1F00)),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _busy ? null : _withdraw,
+                  icon: _busy
+                      ? const SizedBox(
+                          height: 16,
+                          width: 16,
+                          child: CupertinoActivityIndicator(radius: 8),
+                        )
+                      : const Icon(Icons.undo_rounded, size: 18),
+                  label: const Text(
+                    'Withdraw Request',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ] else if (isApproved) ...[
+                const SizedBox(height: 14),
+                if (_existingMeetup == null)
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAF6F0),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: const Color(0xFFE67E00).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.hourglass_bottom,
+                            color: Color(0xFFE67E00), size: 20),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Approved! Waiting for the listing owner to schedule a meetup.',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF3D1B00),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      final meetup = _existingMeetup!;
+                      Navigator.of(context).pop();
+                      showConfirmMeetupSheet(
+                        context,
+                        meetup: meetup,
+                        onResponded: widget.onReviewed,
+                      );
+                    },
+                    icon: const Icon(Icons.event_available),
+                    label: const Text(
+                      'View & Confirm Meetup',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFFE67E00),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+              ],
+            ] else if (isReceivedForMyPet && isPending) ...[
               Row(
                 children: [
                   Expanded(
@@ -1010,7 +1256,7 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
                         ),
                       ),
                       onPressed: _busy ? null : () => _review('Rejected'),
-                      child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold)),
+                      child: const Text('Reject', style: TextStyle(fontWeight: FontWeight.bold)),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1047,6 +1293,46 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
                   ),
                 ),
               ),
+              if (isReceivedForMyPet && isApproved) ...[
+                const SizedBox(height: 14),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    if (_existingMeetup != null) {
+                      showScheduleMeetupSheet(
+                        context,
+                        existingMeetup: _existingMeetup,
+                        onSuccess: widget.onReviewed,
+                      );
+                    } else {
+                      showScheduleMeetupSheet(
+                        context,
+                        initialApplication: app,
+                        onSuccess: widget.onReviewed,
+                      );
+                    }
+                  },
+                  icon: Icon(_existingMeetup != null
+                      ? Icons.edit_calendar
+                      : Icons.event_available),
+                  label: Text(
+                    _existingMeetup != null
+                        ? 'View / Reschedule Meetup'
+                        : 'Schedule Meetup',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _existingMeetup != null
+                        ? const Color(0xFF3D1B00)
+                        : const Color(0xFFE67E00),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ],
         ),

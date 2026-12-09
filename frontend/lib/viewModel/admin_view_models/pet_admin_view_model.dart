@@ -72,13 +72,26 @@ class PetAdminViewModel extends BaseViewModel {
 
   bool get isAnimalTypeDisabled => true;
 
-  bool get isBreedDisabled =>
-      !hasImage || (pet?.animal == null || pet!.animal!.trim().isEmpty);
+  bool get isBreedDisabled => true;
+
+  bool get isGenderDisabled => true;
+
+  bool get isPhotoLockedByApplications =>
+      (pet?.hasActiveApplications ?? false) ||
+      (_initialPet?.hasActiveApplications ?? false);
+
+  static const String lockedIdentityCaption =
+      'Locked to prevent pet swaps. Create a new listing for another animal.';
+
+  static const String photoLockedByApplicationsMessage =
+      'Photo locked while adoption applications are active.';
+
+  static const String photoRejectedDifferentAnimalMessage =
+      'Photo rejected: this appears to be a different animal (≥10% breed difference). Please create a new listing instead.';
 
   String? get animalTypeHelperText {
     if (!hasImage) return PetViewModel.uploadPhotoHelperText;
-    if (isApprovedOrLiveLocked) return 'Species cannot be changed after approval';
-    return PetViewModel.aiVerifiedCaption;
+    return lockedIdentityCaption;
   }
 
   void setPet(PetResponse pet) {
@@ -96,20 +109,6 @@ class PetAdminViewModel extends BaseViewModel {
       'care_profile': pet.careProfile,
       'recognition': pet.recognition
     });
-    if (this.pet != null && this.pet!.age != null) {
-      final rawStr = this.pet!.age.toString().trim();
-      final parsed = int.tryParse(rawStr);
-      if (parsed != null && parsed >= 0) {
-        this.pet!.age = parsed;
-      } else if (rawStr.isNotEmpty) {
-        final lower = rawStr.toLowerCase();
-        if (lower.contains('puppy') || lower.contains('kitten')) {
-          this.pet!.age = 0;
-        } else {
-          this.pet!.age = 1;
-        }
-      }
-    }
   }
 
   bool canEditPet(PetResponse value) {
@@ -135,6 +134,7 @@ class PetAdminViewModel extends BaseViewModel {
   }
 
   Future<void> getGender() async {
+    if (isGenderDisabled) return;
     if (pet != null) {
       pet!.gender = await _petViewModel.getGender(persistDraft: false);
 
@@ -163,55 +163,6 @@ class PetAdminViewModel extends BaseViewModel {
     return null;
   }
 
-  Future<void> _applyDetectedAnimalAndBreed({
-    required String speciesName,
-    required AiDetectionSummary detection,
-  }) async {
-    if (pet == null) return;
-    final previousAnimal = pet!.animal?.trim().toLowerCase();
-    final resolvedAnimal = await _resolveAnimalTypeByName(speciesName);
-    final nextName = resolvedAnimal?.name ?? _formatSpecies(speciesName);
-    final nextId = resolvedAnimal?.animalId ??
-        (previousAnimal == nextName.toLowerCase() ? pet!.animalId : null);
-
-    pet!.animal = nextName;
-    pet!.animalId = nextId;
-
-    final isBird = detection.isBird || nextName.toLowerCase() == 'bird';
-    final isHighConfBird = isBird &&
-        (detection.topScore ?? 0.0) >=
-            PetDiscoveryService.birdAutoFillConfidenceThreshold;
-
-    if (previousAnimal != nextName.toLowerCase() ||
-        (isBird && !isHighConfBird)) {
-      pet!.breed = null;
-      pet!.breedId = '';
-    }
-
-    if (isBird && !isHighConfBird) {
-      return;
-    }
-
-    if (nextId != null && nextId.trim().isNotEmpty) {
-      final availableBreeds = await _petViewModel.loadBreedsForAnimalType(
-        nextId,
-        animalTypeName: nextName,
-      );
-      final match = PetViewModel.selectInitialBreed(availableBreeds, detection);
-      if (match.selectedBreedId != null || match.selectedBreedName != null) {
-        pet!.breedId = match.selectedBreedId ?? '0';
-        pet!.breed = match.selectedBreedName;
-      }
-    } else if (!isBird && detection.isMixedOrUnlisted) {
-      pet!.breedId = '0';
-      pet!.breed = 'Mixed Breed';
-    } else if (detection.topBreedLabel != null &&
-        detection.topBreedLabel!.isNotEmpty) {
-      pet!.breedId = '0';
-      pet!.breed = detection.topBreedLabel;
-    }
-  }
-
   /// Returns up to 3 top visual breed matches stored on [pet?.recognition].
   List<Map<String, dynamic>> get topVisualMatches {
     final raw = pet?.recognition['candidates'];
@@ -226,7 +177,7 @@ class PetAdminViewModel extends BaseViewModel {
   /// Applies one of the top visual match chips as the selected breed while
   /// keeping [pet.animal] locked.
   Future<void> selectBreedFromMatch(Map<String, dynamic> match) async {
-    if (pet == null || !isEdit) return;
+    if (pet == null || !isEdit || isBreedDisabled) return;
     final label = match['label']?.toString().trim();
     final animalId = pet!.animalId;
     if (label == null || label.isEmpty) return;
@@ -318,14 +269,52 @@ class PetAdminViewModel extends BaseViewModel {
     }
   }
 
-  String _formatSpecies(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return trimmed;
-    return trimmed[0].toUpperCase() + trimmed.substring(1).toLowerCase();
+  String _normalizeBreedForCompare(String? value) {
+    return (value ?? '')
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  double? _extractConfidenceForBreed(
+    Map<String, dynamic> result,
+    AiDetectionSummary detection,
+    String? targetBreed,
+  ) {
+    final normalizedTarget = _normalizeBreedForCompare(targetBreed);
+    final rawCandidates = result['candidates'];
+    if (rawCandidates is List) {
+      for (final item in rawCandidates.whereType<Map>()) {
+        final label = _normalizeBreedForCompare(item['label']?.toString());
+        if (normalizedTarget.isNotEmpty && label == normalizedTarget) {
+          final score = item['score'];
+          if (score is num) {
+            return PetViewModel.normalizeConfidenceScore(score.toDouble());
+          }
+        }
+      }
+    }
+    for (final match in detection.topMatches) {
+      final label = _normalizeBreedForCompare(match['label']?.toString());
+      if (normalizedTarget.isNotEmpty && label == normalizedTarget) {
+        final score = match['score'];
+        if (score is num) {
+          return PetViewModel.normalizeConfidenceScore(score.toDouble());
+        }
+      }
+    }
+    if (detection.topScore != null) {
+      return PetViewModel.normalizeConfidenceScore(detection.topScore);
+    }
+    return null;
   }
 
   Future<String?> validateAndSelectImage(XFile pickedFile) async {
     if (isAnalyzingImage) return null;
+    if (isPhotoLockedByApplications) {
+      return photoLockedByApplicationsMessage;
+    }
 
     final bytes = await pickedFile.readAsBytes();
     isAnalyzingImage = true;
@@ -340,18 +329,46 @@ class PetAdminViewModel extends BaseViewModel {
           detection.normalizedSpecies == 'bird';
 
       if (!isSupportedSpecies || !detection.isConfident) {
-        return PetViewModel.unclearPhotoDialogMessage;
+        return photoRejectedDifferentAnimalMessage;
       }
 
-      final listingSpecies = (pet?.animal ?? pet?.category ?? '').trim();
-      if (isApprovedOrLiveLocked &&
-          detection.species != null &&
-          detection.species!.isNotEmpty &&
-          listingSpecies.isNotEmpty &&
-          detection.normalizedSpecies != listingSpecies.toLowerCase()) {
-        return 'Selected image appears to be a ${_formatSpecies(detection.species!)}, which does not match this ${_formatSpecies(listingSpecies)} listing';
+      final listingSpecies =
+          (pet?.animal ?? pet?.category ?? '').trim().toLowerCase();
+      if (listingSpecies.isNotEmpty &&
+          detection.normalizedSpecies != listingSpecies) {
+        return photoRejectedDifferentAnimalMessage;
       }
 
+      final existingBreed = (pet?.breed ?? '').trim();
+      final normalizedExistingBreed = _normalizeBreedForCompare(existingBreed);
+      final normalizedTopBreed =
+          _normalizeBreedForCompare(detection.topBreedLabel);
+
+      if (normalizedExistingBreed.isNotEmpty &&
+          normalizedExistingBreed != 'unknown' &&
+          normalizedExistingBreed != 'mixed breed' &&
+          normalizedTopBreed != normalizedExistingBreed) {
+        return photoRejectedDifferentAnimalMessage;
+      }
+
+      final newConfidence = _extractConfidenceForBreed(
+        result,
+        detection,
+        existingBreed,
+      );
+      if (newConfidence == null || newConfidence < 0.40) {
+        return photoRejectedDifferentAnimalMessage;
+      }
+
+      final baselineConfidence =
+          pet?.breedConfidence ?? _initialPet?.breedConfidence;
+      if (baselineConfidence != null &&
+          (newConfidence - baselineConfidence).abs() >= 0.10) {
+        return photoRejectedDifferentAnimalMessage;
+      }
+
+      // All visual gate checks passed: accept replacement photo while keeping
+      // Species, Breed, and Gender strictly locked to the original listing.
       path = pickedFile.path;
       selectedPhotoBytes = bytes;
       recognitionToken = detection.recognitionToken;
@@ -363,26 +380,8 @@ class PetAdminViewModel extends BaseViewModel {
           recognitionCopy['candidates'] = detection.topMatches;
         }
         pet!.recognition = recognitionCopy;
+        pet!.breedConfidence = newConfidence;
         isAnimalTypeLockedByAi = true;
-
-        if (!isApprovedOrLiveLocked) {
-          await _applyDetectedAnimalAndBreed(
-            speciesName: switch (detection.normalizedSpecies) {
-              'dog' => 'Dog',
-              'cat' => 'Cat',
-              'bird' => 'Bird',
-              _ => _formatSpecies(detection.normalizedSpecies),
-            },
-            detection: detection,
-          );
-        } else if (detection.isBird ||
-            detection.topMatches.isNotEmpty ||
-            detection.isMixedOrUnlisted) {
-          await _applyDetectedAnimalAndBreed(
-            speciesName: pet!.animal ?? listingSpecies,
-            detection: detection,
-          );
-        }
       }
       return null;
     } catch (e) {
@@ -395,7 +394,7 @@ class PetAdminViewModel extends BaseViewModel {
       if (isInvalidPhoto) {
         return message;
       }
-      return PetViewModel.unclearPhotoDialogMessage;
+      return photoRejectedDifferentAnimalMessage;
     } finally {
       isAnalyzingImage = false;
       notifyListeners();
@@ -403,6 +402,9 @@ class PetAdminViewModel extends BaseViewModel {
   }
 
   Future<String?> savePetImagePath() async {
+    if (isPhotoLockedByApplications) {
+      return photoLockedByApplicationsMessage;
+    }
     final picker = ImagePicker();
     final pickedFile = await picker.pickImage(
       source: ImageSource.gallery,
@@ -545,15 +547,17 @@ class PetAdminViewModel extends BaseViewModel {
 
   Future<PetSubmissionResult> updatePet(
     String name,
-    int age,
+    double age,
     String description,
     String? rejectionReason, {
+    String? ageDisplay,
     double? latitude,
     double? longitude,
     String? locationLabel,
     bool? isFree,
     int? adoptionFeePkr,
     String? feeReason,
+    Map<String, dynamic>? careProfile,
   }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
@@ -592,6 +596,7 @@ class PetAdminViewModel extends BaseViewModel {
         animalId: pet!.animalId,
         name: name,
         age: age,
+        ageDisplay: ageDisplay,
         gender: pet!.gender,
         description: description,
         isApproved: isApproved,
@@ -601,6 +606,7 @@ class PetAdminViewModel extends BaseViewModel {
         breed: pet!.breed,
         userEmail: pet!.userEmail,
         recognitionToken: recognitionToken,
+        careProfile: careProfile ?? pet!.careProfile,
         imagePath: path,
         imageBytes: selectedPhotoBytes,
         latitude: latitude ?? pet!.latitude,
@@ -616,6 +622,14 @@ class PetAdminViewModel extends BaseViewModel {
       ));
 
       if (updatePetrRes.errorCode == "PA0004") {
+        if (updatePetrRes.data is Map) {
+          final updated = PetResponse.fromJson(
+              Map<String, dynamic>.from(updatePetrRes.data as Map));
+          pet = updated;
+          _initialPet = updated;
+        } else if (careProfile != null) {
+          pet!.careProfile = Map<String, dynamic>.from(careProfile);
+        }
         await refreshDonorPetLists();
         if (isAdmin()) {
           await getPets(showLoader: false);

@@ -4,12 +4,57 @@ const upload = require('../middleware/upload');
 const { checkToken } = require('../auth/token_validation');
 const { checkAndAutoCompleteAdoption, evaluateMeetupStatus } = require('./adoption.service');
 const router = require("express").Router();
+
+const VALID_VENUE_TYPES = ['vet_clinic', 'shelter', 'public_place', 'home_visit'];
+
+// Safely ensure new two-party scheduling columns exist on MeetupRequest
+(async function ensureMeetupColumns() {
+  const columns = [
+    ['venue_type', 'VARCHAR(64) NULL'],
+    ['notes', 'TEXT NULL'],
+    ['reschedule_note', 'TEXT NULL'],
+    ['proposed_time', 'DATETIME NULL'],
+  ];
+  for (const [col, def] of columns) {
+    try {
+      const [rows] = await db.query(
+        `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'MeetupRequest' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      if (!rows.length) {
+        await db.query(`ALTER TABLE MeetupRequest ADD COLUMN ${col} ${def}`);
+      }
+    } catch (_) {
+      // Ignore if table doesn't exist yet or column already added concurrently
+    }
+  }
+
+  // Safely ensure composite index on (pet_id, donor_id, adopter_id) for fast uniqueness lookups
+  try {
+    const [idxRows] = await db.query(
+      `SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'MeetupRequest'
+         AND INDEX_NAME = 'idx_meetup_pet_donor_adopter'`
+    );
+    if (!idxRows.length) {
+      await db.query(
+        `CREATE INDEX idx_meetup_pet_donor_adopter ON MeetupRequest (pet_id, donor_id, adopter_id)`
+      );
+    }
+  } catch (_) {
+    // Ignore if table doesn't exist yet or index already created concurrently
+  }
+})();
+
 router.use(checkToken);
 const meetupSelect = `SELECT m.*, m.location AS location_name, m.location AS address, donor.name AS donor_name, adopter.name AS adopter_name,
-  donor.email AS donor_email, adopter.email AS adopter_email, p.name AS pet_name,
+  donor.email AS donor_email, adopter.email AS adopter_email, adopter.role AS adopter_role,
+  COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
+  p.name AS pet_name, p.image_url AS pet_image,
   p.status AS pet_status, p.is_adopted AS pet_is_adopted,
   p.is_free AS pet_is_free, p.adoption_fee_pkr AS pet_adoption_fee_pkr,
-  CASE WHEN (p.is_free = 1 OR p.adoption_fee_pkr = 0) AND COALESCE(m.payment_status, mv.payment_status, 'Pending') IN ('Pending', 'Not Paid', '') THEN 'waived' ELSE COALESCE(m.payment_status, mv.payment_status, 'Pending') END AS payment_status,
+  CASE WHEN (p.is_free = 1 OR COALESCE(p.adoption_fee_pkr, 0) <= 0) AND COALESCE(m.payment_status, mv.payment_status, 'Pending') IN ('Pending', 'Not Paid', '') THEN 'waived' ELSE COALESCE(m.payment_status, mv.payment_status, 'Pending') END AS payment_status,
   COALESCE(m.payment_amount, mv.payment_amount, 0) AS payment_amount,
   COALESCE(mv.adopter_verification_status, m.add_verification, 'Pending') AS adopter_verification_status,
   mv.payment_id, mv.application_id, mv.verification_id,
@@ -30,15 +75,55 @@ router.post('/',async (req,res) => {
   const [pets] = await db.query('SELECT * FROM pets WHERE pet_id=?',[body.pet_id]);
   if (!pets.length) return failure(res,404,'Pet not found');
   const pet = pets[0];
-  const donor = pet.user_id || pet.donor_id;
+  const donor = pet.owner_id ?? pet.user_id ?? pet.donor_id;
   const isPetOwner = String(donor) === String(req.user.id);
-  if (!isAdmin(req) && (isPetOwner || String(pet.user_id) === String(req.user.id)) && (body.adopter_id == null || String(body.adopter_id) === String(req.user.id))) {
-    return failure(res, 400, 'Cannot request a meetup on your own pet listing');
+
+  const adopter = body.adopter_id;
+  if (adopter == null || String(adopter).trim() === '') {
+    return failure(res, 400, 'Please select an approved adopter');
   }
-  const adopter = isAdmin(req) ? body.adopter_id : (isPetOwner && body.adopter_id != null ? body.adopter_id : req.user.id);
-  if (!isAdmin(req) && ['donor'].includes(String(req.user.role).toLowerCase()) && !isPetOwner && body.adopter_id != null && String(body.adopter_id) !== String(req.user.id)) return failure(res,403,'Choose your own listing');
-  if (body.donor_id != null && String(body.donor_id) !== String(donor)) return failure(res,400,'Donor must own the pet');
-  if (!isPetOwner && body.adopter_id != null && String(body.adopter_id) !== String(req.user.id)) return failure(res,403,'You cannot request a meetup for another adopter');
+  if (!isAdmin(req) && String(req.user.id) === String(adopter)) {
+    return failure(res, 403, "Only the pet's listing owner can schedule a meetup.");
+  }
+
+  // Application-Gated Two-Party Scheduling: only the pet's listing owner (or admin) can initiate a meetup
+  if (!isAdmin(req) && !isPetOwner) {
+    return failure(res, 403, "Only the pet's listing owner can schedule a meetup.");
+  }
+  if (body.donor_id != null && String(body.donor_id) !== String(donor)) {
+    return failure(res, 400, 'Donor must own the pet');
+  }
+  if (String(adopter) === String(donor)) {
+    return failure(res, 400, 'Cannot schedule a meetup with yourself');
+  }
+
+  // Enforce Approved-Application Prerequisite
+  const [approvedApps] = await db.query(
+    `SELECT * FROM adoption_applications
+     WHERE pet_id = ? AND adopter_id = ? AND LOWER(status) = 'approved'
+     ORDER BY application_id DESC LIMIT 1`,
+    [body.pet_id, adopter]
+  );
+  if (!approvedApps.length) {
+    return failure(res, 403, "A meetup can only be scheduled after approving the adopter's application.");
+  }
+
+  // Enforce unique meetup per (pet_id, donor_id, adopter_id) triplet
+  const [existingMeetups] = await db.query(
+    `SELECT meetup_id FROM MeetupRequest
+     WHERE pet_id = ? AND donor_id = ? AND adopter_id = ?
+       AND LOWER(COALESCE(status, 'proposed')) NOT IN ('declined', 'cancelled')
+     LIMIT 1`,
+    [body.pet_id, donor, adopter]
+  );
+  if (existingMeetups.length) {
+    return res.status(409).json({
+      success: false,
+      message: 'A meetup already exists for this adopter, donor, and pet. Please update or reschedule the existing meetup.',
+      existingMeetupId: existingMeetups[0].meetup_id,
+    });
+  }
+
   if (!isAdmin(req) && (pet.is_approved !== 'Approved' || !pet.is_live)) return failure(res,400,'This pet is not available for meetups');
   const [adopters] = await db.query(
     `SELECT u.user_id, u.role, u.verification_status, uv.verification_status AS kyc_status,
@@ -62,70 +147,87 @@ router.post('/',async (req,res) => {
       );
     }
   }
-  if (!await require('../preference/require-completed')(res, adopter)) return;
   if (pet.status !== 'available' || String(pet.status).toLowerCase() === 'adopted' || pet.is_adopted) {
     return failure(res, 409, 'This pet is already adopted and no longer available');
   }
   if (!isAdmin(req)) {
-    const isDonorScheduling = isPetOwner || String(donor) === String(req.user.id) || ['donor', 'ngo'].includes(String(req.user.role).toLowerCase());
-    if (isDonorScheduling) {
-      const [donorVerifications] = await db.query(
-        'SELECT verification_status FROM user_verifications WHERE user_id=? LIMIT 1',
-        [donor]
-      );
-      let donorStatus = (donorVerifications[0]?.verification_status || '').trim().toLowerCase();
-      if (!['approved', 'verified', 'valid', 'done'].includes(donorStatus)) {
-        const [u] = await db.query('SELECT verification_status FROM users WHERE user_id=? LIMIT 1', [donor]);
-        if (u.length && u[0].verification_status) {
-          donorStatus = u[0].verification_status.trim().toLowerCase();
-        }
-      }
-      const isDonorVerified = ['approved', 'verified', 'valid', 'done'].includes(donorStatus);
-      if (!isDonorVerified) {
-        return failure(res, 403, 'Donor identity must be verified before scheduling a meetup');
+    const [donorVerifications] = await db.query(
+      'SELECT verification_status FROM user_verifications WHERE user_id=? LIMIT 1',
+      [donor]
+    );
+    let donorStatus = (donorVerifications[0]?.verification_status || '').trim().toLowerCase();
+    if (!['approved', 'verified', 'valid', 'done'].includes(donorStatus)) {
+      const [u] = await db.query('SELECT verification_status FROM users WHERE user_id=? LIMIT 1', [donor]);
+      if (u.length && u[0].verification_status) {
+        donorStatus = u[0].verification_status.trim().toLowerCase();
       }
     }
+    const isDonorVerified = ['approved', 'verified', 'valid', 'done'].includes(donorStatus);
+    if (!isDonorVerified) {
+      return failure(res, 403, 'Donor identity must be verified before scheduling a meetup');
+    }
   }
-  if (typeof body.location !== 'string' || !body.location.trim() || body.location.length > 255 || !body.time || !Number.isFinite(Date.parse(body.time))) return failure(res,400,'Enter a location and valid meetup time');
+
+  const rawTime = body.scheduled_time ?? body.time;
+  if (typeof body.location !== 'string' || !body.location.trim() || body.location.length > 255 || !rawTime || !Number.isFinite(Date.parse(rawTime))) {
+    return failure(res,400,'Enter a location and valid meetup time');
+  }
+  const scheduledDate = new Date(rawTime);
+  if (scheduledDate.getTime() <= Date.now()) {
+    return failure(res, 400, 'Meetup date and time must be in the future.');
+  }
+
+  const venueType = body.venue_type != null && String(body.venue_type).trim() !== ''
+    ? String(body.venue_type).trim().toLowerCase()
+    : null;
+  if (venueType != null && !VALID_VENUE_TYPES.includes(venueType)) {
+    return failure(res, 400, 'Choose a valid venue type (vet_clinic, shelter, public_place, home_visit)');
+  }
+  const notes = typeof body.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, 2000) : null;
+
   const verification = body.add_verification || 'Pending';
   if (!['Pending','Applied'].includes(verification)) return failure(res,400,'Choose Pending or Applied for verification');
   const latitude = body.latitude === '' || body.latitude == null ? null : Number(body.latitude);
   const longitude = body.longitude === '' || body.longitude == null ? null : Number(body.longitude);
   if ((latitude != null && (!Number.isFinite(latitude) || Math.abs(latitude)>90)) || (longitude != null && (!Number.isFinite(longitude) || Math.abs(longitude)>180))) return failure(res,400,'Invalid meetup coordinates');
-  const accepted={};
-  for(const [key,owner] of [['is_accepted_by_donor',donor],['is_accepted_by_adopter',adopter]]) {
-    if(body[key]!==undefined && ![true,false,0,1].includes(body[key]))return failure(res,400,'Invalid acceptance value');
-    if(!isAdmin(req)&&String(owner)!==String(req.user.id)&&Boolean(body[key]))return failure(res,403,'You can only confirm your own acceptance');
-    accepted[key]=(isAdmin(req)||String(owner)===String(req.user.id))&&Boolean(body[key]);
-  }
-  const isFreePet = Number(pet.is_free) === 1 || pet.is_free === true || Number(pet.adoption_fee_pkr) === 0;
+
+  // Donor/NGO confirms on creation; Adopter must respond to confirm
+  const isDonorAccepted = true;
+  const isAdopterAccepted = false;
+  const initialStatus = 'proposed';
+
+  const isFreePet = Number(pet.is_free) === 1 || pet.is_free === true || Number(pet.adoption_fee_pkr || 0) <= 0;
   const [result] = await db.query(
-    'INSERT INTO MeetupRequest (pet_id,donor_id,adopter_id,location,time,latitude,longitude,add_verification,is_accepted_by_donor,is_accepted_by_adopter,payment_status,payment_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    [body.pet_id,donor,adopter,body.location.trim(),new Date(body.time),latitude,longitude,verification,accepted.is_accepted_by_donor,accepted.is_accepted_by_adopter,isFreePet ? 'waived' : 'Pending',0]
+    'INSERT INTO MeetupRequest (pet_id,donor_id,adopter_id,location,time,latitude,longitude,add_verification,is_accepted_by_donor,is_accepted_by_adopter,status,venue_type,notes,payment_status,payment_amount) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [body.pet_id,donor,adopter,body.location.trim(),scheduledDate,latitude,longitude,verification,isDonorAccepted,isAdopterAccepted,initialStatus,venueType,notes,isFreePet ? 'waived' : 'Pending',0]
   );
+  if (isFreePet) {
+    try {
+      await db.query(
+        "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+        [result.insertId]
+      );
+    } catch (_) {}
+  }
 
   // Dispatch cross-role notifications
   try {
     const { sendNotification, notifyAdmins } = require('../notification/notification.service');
-    const otherUserId = String(donor) === String(req.user.id) ? adopter : donor;
-    const isAdopterInitiator = String(req.user.id) === String(adopter);
 
-    // Notify the other participant
+    // Notify Adopter of Meetup Invite
     sendNotification({
-      userId: otherUserId,
-      targetRole: isAdopterInitiator ? 'donor' : 'adopter',
-      title: isAdopterInitiator ? 'New Adoption Request' : 'New Meetup Scheduled',
-      message: isAdopterInitiator
-        ? `An adopter requested to meet and adopt ${pet.name || 'your pet'} at ${body.location.trim()}.`
-        : `A meetup for ${pet.name || 'pet'} has been scheduled at ${body.location.trim()} for ${new Date(body.time).toLocaleDateString()}.`,
-      type: isAdopterInitiator ? 'adoption' : 'meetup',
+      userId: adopter,
+      targetRole: 'adopter',
+      title: 'New Meetup Invite',
+      message: `A meetup for ${pet.name || 'pet'} has been proposed at ${body.location.trim()} for ${scheduledDate.toLocaleDateString()}. Please accept, request a new time, or decline.`,
+      type: 'meetup',
       referenceId: result.insertId
     }).catch(() => {});
 
     // Notify Admins
     notifyAdmins({
       title: 'New Meetup Proposed',
-      message: `Meetup #${result.insertId} scheduled for pet "${pet.name || 'Pet'}" between user #${donor} and user #${adopter}.`,
+      message: `Meetup #${result.insertId} proposed for pet "${pet.name || 'Pet'}" between user #${donor} and user #${adopter}.`,
       type: 'meetup',
       referenceId: result.insertId
     }).catch(() => {});
@@ -234,7 +336,7 @@ async function update(req, res) {
     }
   }
 
-  const allowed = ['location', 'time', 'latitude', 'longitude', 'add_verification'];
+  const allowed = ['location', 'time', 'latitude', 'longitude', 'add_verification', 'venue_type', 'notes'];
   if (isAdmin(req)) allowed.push('payment_status', 'payment_amount');
 
   for (const [key, owner] of [['is_accepted_by_donor', row.donor_id], ['is_accepted_by_adopter', row.adopter_id]]) {
@@ -258,6 +360,17 @@ async function update(req, res) {
     if (!Number.isFinite(parsedTime) && !(req.body.time instanceof Date && !isNaN(req.body.time.getTime()))) {
       return failure(res, 400, 'Enter a valid meetup time');
     }
+    if (new Date(req.body.time).getTime() <= Date.now()) {
+      return failure(res, 400, 'Meetup date and time must be in the future.');
+    }
+  }
+
+  if (keys.includes('venue_type') && req.body.venue_type != null && String(req.body.venue_type).trim() !== '') {
+    const vt = String(req.body.venue_type).trim().toLowerCase();
+    if (!VALID_VENUE_TYPES.includes(vt)) {
+      return failure(res, 400, 'Choose a valid venue type (vet_clinic, shelter, public_place, home_visit)');
+    }
+    req.body.venue_type = vt;
   }
 
   for (const key of keys.filter(key => key.startsWith('is_'))) {
@@ -283,7 +396,11 @@ async function update(req, res) {
   const timeChanged = data.time !== undefined && data.time.getTime() !== new Date(row.time).getTime();
   if (locationChanged || timeChanged) {
     if (String(row.donor_id) === String(req.user.id)) {
-      if (req.body.is_accepted_by_adopter === undefined) data.is_accepted_by_adopter = false;
+      data.is_accepted_by_donor = true;
+      data.is_accepted_by_adopter = false;
+      data.status = 'proposed';
+      data.proposed_time = null;
+      data.reschedule_note = null;
     } else if (String(row.adopter_id) === String(req.user.id)) {
       if (req.body.is_accepted_by_donor === undefined) data.is_accepted_by_donor = false;
     } else if (!isAdmin(req)) {
@@ -292,7 +409,21 @@ async function update(req, res) {
     }
   }
 
+  const isFreePetRow = Number(row.pet_is_free) === 1 || row.pet_is_free === true || Number(row.pet_adoption_fee_pkr || 0) <= 0;
+  if (isFreePetRow) {
+    data.payment_status = 'waived';
+    data.payment_amount = 0;
+  }
+
   await db.query('UPDATE MeetupRequest SET ? WHERE meetup_id=?', [data, row.meetup_id]);
+  if (isFreePetRow) {
+    try {
+      await db.query(
+        "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+        [row.meetup_id]
+      );
+    } catch (_) {}
+  }
 
   // Notify other participant and admins on changes
   try {
@@ -413,6 +544,145 @@ router.post(['/:meetup_id/complete', '/complete/:meetup_id', '/complete'], async
     pet_status: 'Adopted',
     message: `Adoption confirmed successfully! ${meetup.pet_name || 'Pet'} is now marked as Adopted.`,
   });
+});
+
+router.patch('/:id/respond', async (req, res) => {
+  const meetupId = req.params.id;
+  const row = await find(req, res, meetupId);
+  if (!row) return;
+
+  const action = String(req.body.action || '').trim().toLowerCase();
+  if (!['accept', 'reschedule', 'decline', 'approve_reschedule'].includes(action)) {
+    return failure(res, 400, "Action must be 'accept', 'reschedule', 'decline', or 'approve_reschedule'");
+  }
+
+  const isAdopter = String(row.adopter_id) === String(req.user.id);
+  const isDonor = String(row.donor_id) === String(req.user.id);
+  const isFreePetRow = Number(row.pet_is_free) === 1 || row.pet_is_free === true || Number(row.pet_adoption_fee_pkr || 0) <= 0;
+
+  if (action === 'accept') {
+    if (!isAdmin(req) && !isAdopter) {
+      return failure(res, 403, 'Only the adopter can accept this meetup invite');
+    }
+    if (isFreePetRow) {
+      await db.query(
+        "UPDATE MeetupRequest SET is_accepted_by_adopter = 1, status = 'scheduled', payment_status = 'waived', payment_amount = 0 WHERE meetup_id = ?",
+        [row.meetup_id]
+      );
+      try {
+        await db.query(
+          "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+          [row.meetup_id]
+        );
+      } catch (_) {}
+    } else {
+      await db.query(
+        "UPDATE MeetupRequest SET is_accepted_by_adopter = 1, status = 'scheduled' WHERE meetup_id = ?",
+        [row.meetup_id]
+      );
+    }
+    try {
+      const { sendNotification } = require('../notification/notification.service');
+      sendNotification({
+        userId: row.donor_id,
+        targetRole: 'donor',
+        title: 'Meetup Confirmed',
+        message: `${row.adopter_name || 'The adopter'} accepted the meetup for ${row.pet_name || 'your pet'}.`,
+        type: 'meetup',
+        referenceId: row.meetup_id,
+      }).catch(() => {});
+    } catch (_) {}
+    await checkAndAutoCompleteAdoption(row.meetup_id);
+  } else if (action === 'reschedule') {
+    if (!isAdmin(req) && !isAdopter) {
+      return failure(res, 403, 'Only the adopter can request a reschedule');
+    }
+    const rawProposed = req.body.proposed_time ?? req.body.scheduled_time ?? req.body.time;
+    if (!rawProposed || !Number.isFinite(Date.parse(rawProposed))) {
+      return failure(res, 400, 'Enter a valid proposed date and time');
+    }
+    const proposedDate = new Date(rawProposed);
+    if (proposedDate.getTime() <= Date.now()) {
+      return failure(res, 400, 'Meetup date and time must be in the future.');
+    }
+    const rescheduleNote = typeof (req.body.reschedule_note ?? req.body.note ?? req.body.reason) === 'string'
+      ? String(req.body.reschedule_note ?? req.body.note ?? req.body.reason).trim().slice(0, 1000)
+      : null;
+    await db.query(
+      "UPDATE MeetupRequest SET proposed_time = ?, reschedule_note = ?, status = 'reschedule_requested', is_accepted_by_adopter = 0 WHERE meetup_id = ?",
+      [proposedDate, rescheduleNote || null, row.meetup_id]
+    );
+    try {
+      const { sendNotification } = require('../notification/notification.service');
+      sendNotification({
+        userId: row.donor_id,
+        targetRole: 'donor',
+        title: 'Meetup Reschedule Requested',
+        message: `${row.adopter_name || 'The adopter'} requested a new meetup time (${proposedDate.toLocaleDateString()}) for ${row.pet_name || 'your pet'}.`,
+        type: 'meetup',
+        referenceId: row.meetup_id,
+      }).catch(() => {});
+    } catch (_) {}
+  } else if (action === 'decline') {
+    if (!isAdmin(req) && !isAdopter) {
+      return failure(res, 403, 'Only the adopter can decline this meetup invite');
+    }
+    await db.query(
+      "UPDATE MeetupRequest SET status = 'declined', is_accepted_by_adopter = 0 WHERE meetup_id = ?",
+      [row.meetup_id]
+    );
+    try {
+      const { sendNotification } = require('../notification/notification.service');
+      sendNotification({
+        userId: row.donor_id,
+        targetRole: 'donor',
+        title: 'Meetup Declined',
+        message: `${row.adopter_name || 'The adopter'} declined the proposed meetup slot for ${row.pet_name || 'your pet'}. You can propose a new schedule.`,
+        type: 'meetup',
+        referenceId: row.meetup_id,
+      }).catch(() => {});
+    } catch (_) {}
+  } else if (action === 'approve_reschedule') {
+    if (!isAdmin(req) && !isDonor) {
+      return failure(res, 403, 'Only the pet owner or NGO can approve the requested time');
+    }
+    const nextTime = row.proposed_time ? new Date(row.proposed_time) : (req.body.time ? new Date(req.body.time) : null);
+    if (!nextTime || !Number.isFinite(nextTime.getTime()) || nextTime.getTime() <= Date.now()) {
+      return failure(res, 400, 'Meetup date and time must be in the future.');
+    }
+    if (isFreePetRow) {
+      await db.query(
+        "UPDATE MeetupRequest SET time = ?, proposed_time = NULL, reschedule_note = NULL, is_accepted_by_donor = 1, is_accepted_by_adopter = 1, status = 'scheduled', payment_status = 'waived', payment_amount = 0 WHERE meetup_id = ?",
+        [nextTime, row.meetup_id]
+      );
+      try {
+        await db.query(
+          "INSERT INTO meetup_verifications (meetup_id, payment_status, payment_amount) VALUES (?, 'waived', 0) ON DUPLICATE KEY UPDATE payment_status = 'waived', payment_amount = 0",
+          [row.meetup_id]
+        );
+      } catch (_) {}
+    } else {
+      await db.query(
+        "UPDATE MeetupRequest SET time = ?, proposed_time = NULL, reschedule_note = NULL, is_accepted_by_donor = 1, is_accepted_by_adopter = 1, status = 'scheduled' WHERE meetup_id = ?",
+        [nextTime, row.meetup_id]
+      );
+    }
+    try {
+      const { sendNotification } = require('../notification/notification.service');
+      sendNotification({
+        userId: row.adopter_id,
+        targetRole: 'adopter',
+        title: 'New Meetup Time Approved',
+        message: `The donor approved your requested meetup time (${nextTime.toLocaleDateString()}) for ${row.pet_name || 'the pet'}.`,
+        type: 'meetup',
+        referenceId: row.meetup_id,
+      }).catch(() => {});
+    } catch (_) {}
+    await checkAndAutoCompleteAdoption(row.meetup_id);
+  }
+
+  const [updatedRows] = await db.query(meetupSelect + ' WHERE m.meetup_id=?', [row.meetup_id]);
+  return success(res, updatedRows[0]);
 });
 
 router.put(['/', '/:meetup_id', '/:id'], update);

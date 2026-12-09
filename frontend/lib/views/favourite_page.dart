@@ -6,6 +6,7 @@ import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:provider/provider.dart';
 import '../helpers/constants.dart';
@@ -308,17 +309,11 @@ class _FavouritePageState extends State<FavouritePage> {
             : breed;
 
     // Age & gender subtitle (e.g., 2 yrs • Male)
-    String ageText;
-    if (pet.age == null) {
-      ageText = 'Age unknown';
-    } else {
-      final ageStr = pet.age.toString().trim();
-      ageText = ageStr.toLowerCase().endsWith('yr') ||
-              ageStr.toLowerCase().endsWith('yrs') ||
-              ageStr.toLowerCase().endsWith('years')
-          ? ageStr
-          : '$ageStr yrs';
-    }
+    final ageText = PetAgeFormatter.formatValue(
+      pet.age,
+      ageDisplay: pet.ageDisplay as String?,
+      fallback: 'Age unknown',
+    );
 
     final gender = ((pet.gender as String?) ?? 'Unknown').trim();
     final metaSubtitle = gender.isNotEmpty && gender.toLowerCase() != 'unknown'

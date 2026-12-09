@@ -119,15 +119,12 @@ class SearchViewModel extends BaseViewModel {
       pets = null;
       loading(true);
 
-      double lat = 31.5204;
-      double lng = 74.3587;
-      try {
-        final pos = await CurrentLocation().getCurrentPosition().timeout(const Duration(seconds: 2));
-        lat = pos.latitude;
-        lng = pos.longitude;
-      } catch (_) {}
-
-      var petRes = await _apiService.getPets(lat: lat, lng: lng);
+      final coords =
+          await locator<CurrentLocation>().resolveReferenceCoordinates();
+      var petRes = await _apiService.getPets(
+        lat: coords?.latitude,
+        lng: coords?.longitude,
+      );
       await _globalService.getfavourites();
       final currentUserId = _globalService.getuser()?.userId;
       if (petRes.errorCode == "PA0004") {

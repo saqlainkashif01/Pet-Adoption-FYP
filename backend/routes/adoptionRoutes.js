@@ -543,7 +543,7 @@ router.post(['/', '/apply'], async (req, res) => {
     // 2. Block duplicate active applications for the same (adopter_id, pet_id)
     const [existing] = await db.query(
       `SELECT application_id, status FROM adoption_applications
-       WHERE pet_id = ? AND adopter_id = ? AND LOWER(status) NOT IN ('rejected', 'cancelled')
+       WHERE pet_id = ? AND adopter_id = ? AND LOWER(status) NOT IN ('rejected', 'cancelled', 'withdrawn')
        ORDER BY application_id DESC LIMIT 1`,
       [petId, adopterId]
     );
@@ -705,6 +705,15 @@ router.get('/applications', async (req, res) => {
       SELECT a.*,
              p.name AS pet_name, p.category AS species, p.breed, p.image_url AS pet_image,
              p.status AS pet_status, p.is_adopted,
+             p.user_id AS pet_user_id, p.donor_id AS pet_donor_id,
+             p.is_free AS pet_is_free, p.adoption_fee_pkr AS pet_adoption_fee_pkr,
+             (SELECT COUNT(*) FROM MeetupRequest m
+              WHERE m.pet_id = a.pet_id AND m.donor_id = a.donor_id AND m.adopter_id = a.adopter_id
+                AND LOWER(COALESCE(m.status, 'proposed')) NOT IN ('declined', 'cancelled', 'rejected')) AS active_meetup_count,
+             (SELECT m.meetup_id FROM MeetupRequest m
+              WHERE m.pet_id = a.pet_id AND m.donor_id = a.donor_id AND m.adopter_id = a.adopter_id
+                AND LOWER(COALESCE(m.status, 'proposed')) NOT IN ('declined', 'cancelled', 'rejected')
+              ORDER BY m.meetup_id DESC LIMIT 1) AS existing_meetup_id,
              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
              adopter.verification_status AS adopter_user_verification_status,
              adopter.profile_image AS adopter_profile_image,
@@ -771,6 +780,7 @@ router.get('/application/:id', async (req, res) => {
       `SELECT a.*,
               p.name AS pet_name, p.category AS species, p.breed, p.image_url AS pet_image,
               p.status AS pet_status, p.is_adopted,
+              p.user_id AS pet_user_id, p.donor_id AS pet_donor_id,
               adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
               adopter.verification_status AS adopter_user_verification_status,
               adopter.profile_image AS adopter_profile_image,
@@ -848,6 +858,8 @@ router.post('/application/:id/review', async (req, res) => {
 
     const [rows] = await db.query(
       `SELECT a.*, p.name AS pet_name,
+              p.is_free AS pet_is_free, p.adoption_fee_pkr AS pet_adoption_fee_pkr,
+              p.user_id AS pet_user_id, p.donor_id AS pet_donor_id,
               u.role AS adopter_role,
               u.verification_status AS adopter_user_status,
               uv.verification_status AS adopter_kyc_status
@@ -867,11 +879,21 @@ router.post('/application/:id/review', async (req, res) => {
       attachAdopterTrustSummaries(db, [rows[0]], 'adopter_id'),
     ]);
     const app = enrichedApps[0];
-    const isOwner = String(req.user.id) === String(app.donor_id);
+
+    // Strict per-application ownership guard: explicitly block applicants (including NGOs) from approving/rejecting their own requests
+    if (String(req.user.id) === String(app.adopter_id)) {
+      return failure(res, 403, "Only the pet's listing owner can approve or reject this request.");
+    }
+
+    const petOwnerId = app.pet_owner_id ?? app.pet_user_id ?? app.pet_donor_id ?? app.donor_id;
+    const isOwner =
+      String(req.user.id) === String(petOwnerId) &&
+      String(req.user.id) === String(app.donor_id) &&
+      String(req.user.id) !== String(app.adopter_id);
     const isAdminUser = String(req.user.role).toLowerCase() === 'admin';
 
     if (!isOwner && !isAdminUser) {
-      return failure(res, 403, 'Only the pet owner or an administrator can review this application');
+      return failure(res, 403, "Only the pet's listing owner can approve or reject this request.");
     }
 
     // Donor can only approve if adopter KYC is verified (or adopter is a registered NGO/Shelter)
@@ -907,11 +929,14 @@ router.post('/application/:id/review', async (req, res) => {
     // Cross-role notification to Adopter
     try {
       const { sendNotification } = require('../api/notification/notification.service');
+      const isFreePet = Number(app.pet_is_free) === 1 || app.pet_is_free === true || Number(app.pet_adoption_fee_pkr || 0) <= 0;
       sendNotification({
         userId: app.adopter_id,
         title: normalizedStatus === 'Approved' ? 'Adoption Application Approved! 🎉' : 'Application Update',
         message: normalizedStatus === 'Approved'
-          ? `Your application to adopt ${app.pet_name} was APPROVED by the owner! You can now proceed to payment and meetup scheduling.`
+          ? (isFreePet
+              ? `Your application to adopt ${app.pet_name} was APPROVED by the owner! You can now proceed to meetup scheduling.`
+              : `Your application to adopt ${app.pet_name} was APPROVED by the owner! You can now proceed to payment and meetup scheduling.`)
           : `Your application to adopt ${app.pet_name} was declined: ${reason}`,
         type: 'adoption',
         referenceId: applicationId,
@@ -929,6 +954,81 @@ router.post('/application/:id/review', async (req, res) => {
     return failure(res, 500, 'Could not review application: ' + err.message);
   }
 });
+
+/**
+ * POST / PATCH /api/adoptions/application/:id/withdraw
+ * Allows an adopter to withdraw/cancel their own Pending adoption application.
+ */
+async function withdrawAdoptionApplication(req, res) {
+  try {
+    const applicationId = req.params.id;
+    const [rows] = await db.query(
+      `SELECT a.*, p.name AS pet_name
+       FROM adoption_applications a
+       JOIN pets p ON p.pet_id = a.pet_id
+       WHERE a.application_id = ?`,
+      [applicationId]
+    );
+
+    if (!rows.length) {
+      return failure(res, 404, 'Application not found');
+    }
+
+    const app = rows[0];
+    if (String(req.user.id) !== String(app.adopter_id)) {
+      return failure(res, 403, 'Only the applicant can withdraw this adoption request.');
+    }
+
+    const currentStatus = String(app.status || '').trim().toLowerCase();
+    const pendingStatuses = new Set([
+      'pending',
+      'pending_verification',
+      'pending_identity_verification',
+      'pending identity verification',
+      'pending owner approval',
+      'pending donor approval',
+    ]);
+
+    if (!pendingStatuses.has(currentStatus)) {
+      return failure(res, 400, 'Only pending applications can be withdrawn.');
+    }
+
+    await db.query(
+      "UPDATE adoption_applications SET status = 'Withdrawn' WHERE application_id = ?",
+      [applicationId]
+    );
+
+    try {
+      await db.query(
+        'UPDATE applications SET verification_status = ? WHERE user_id = ? AND verification_status LIKE "Pending%"',
+        ['Withdrawn', app.adopter_id]
+      );
+    } catch (_) {}
+
+    try {
+      const { sendNotification } = require('../api/notification/notification.service');
+      sendNotification({
+        userId: app.donor_id,
+        title: 'Application Withdrawn',
+        message: `An adopter withdrew their pending application for ${app.pet_name}.`,
+        type: 'adoption',
+        referenceId: applicationId,
+      }).catch(() => {});
+    } catch (_) {}
+
+    return success(res, {
+      application_id: applicationId,
+      status: 'Withdrawn',
+      message: 'Application withdrawn successfully',
+    });
+  } catch (err) {
+    logger.error('Error in withdraw adoption application:', err);
+    return failure(res, 500, 'Could not withdraw application: ' + err.message);
+  }
+}
+
+router.post('/application/:id/withdraw', withdrawAdoptionApplication);
+router.patch('/application/:id/withdraw', withdrawAdoptionApplication);
 
 /**
  * GET /api/adoptions/for-pet/:pet_id
@@ -951,6 +1051,7 @@ router.get('/for-pet/:pet_id', async (req, res) => {
     // If donor, fetch the most recent active application for this pet; if adopter, fetch user's application
     let query = `
       SELECT a.*,
+             p.user_id AS pet_user_id, p.donor_id AS pet_donor_id,
              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
              adopter.verification_status AS adopter_user_verification_status,
              COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
@@ -958,9 +1059,11 @@ router.get('/for-pet/:pet_id', async (req, res) => {
              adopter.trust_flag_reason AS adopter_trust_flag_reason,
              uv.verification_status AS adopter_kyc_status
       FROM adoption_applications a
+      JOIN pets p ON p.pet_id = a.pet_id
       JOIN users adopter ON adopter.user_id = a.adopter_id
       LEFT JOIN user_verifications uv ON uv.user_id = a.adopter_id
       WHERE a.pet_id = ?
+        AND LOWER(COALESCE(a.status, '')) NOT IN ('withdrawn', 'cancelled')
     `;
     const params = [petId];
 

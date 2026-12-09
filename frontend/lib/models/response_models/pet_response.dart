@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:typed_data';
+import 'package:petadoption/custom_widgets/pet_care_fields.dart';
 
 class PetResponse {
   Map<String, dynamic> careProfile;
@@ -8,7 +10,8 @@ class PetResponse {
   String? breedId;
   String? animalId;
   String? name;
-  dynamic age; // Changed to dynamic to handle both INT and VARCHAR(50)
+  dynamic age; // Changed to dynamic to handle both INT/DECIMAL and formatted strings
+  String? ageDisplay;
   String? gender;
   String? description;
   String? isApproved;
@@ -39,8 +42,16 @@ class PetResponse {
   bool isFree;
   int adoptionFeePkr;
   String? feeReason;
+  double? breedConfidence;
+  int activeApplicationsCount;
+  bool hasActiveApplications;
 
   bool get isFreeAdoption => isFree || adoptionFeePkr <= 0;
+
+  int get missingCareFieldCount =>
+      PetCareFields.countMissingCareFields(careProfile);
+
+  bool get hasIncompleteCareProfile => missingCareFieldCount >= 3;
 
   bool get isApprovedClean {
     final raw = (isApproved ?? '').trim().toLowerCase();
@@ -76,6 +87,7 @@ class PetResponse {
     this.animalId,
     this.name,
     this.age,
+    this.ageDisplay,
     this.gender,
     this.description,
     this.isApproved,
@@ -106,6 +118,9 @@ class PetResponse {
     this.isFree = true,
     this.adoptionFeePkr = 0,
     this.feeReason,
+    this.breedConfidence,
+    this.activeApplicationsCount = 0,
+    this.hasActiveApplications = false,
   });
 
   factory PetResponse.fromJson(Map<String, dynamic> json) {
@@ -121,17 +136,58 @@ class PetResponse {
     final normalizedFee = parsedIsFree ? 0 : (parsedFee > 0 ? parsedFee : 0);
     final rawReason = json['fee_reason']?.toString().trim();
 
+    Map<String, dynamic> parsedCareProfile = {};
+    final rawCare = json['care_profile'];
+    if (rawCare is Map) {
+      parsedCareProfile = Map<String, dynamic>.from(rawCare);
+    } else if (rawCare is String && rawCare.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawCare);
+        if (decoded is Map) {
+          parsedCareProfile = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+
+    final parsedRecognition =
+        Map<String, dynamic>.from(json['recognition'] as Map? ?? {});
+    double? parsedBreedConfidence;
+    if (json['breed_confidence'] is num) {
+      parsedBreedConfidence = (json['breed_confidence'] as num).toDouble();
+    } else if (json['breed_confidence'] != null) {
+      parsedBreedConfidence =
+          double.tryParse(json['breed_confidence'].toString());
+    }
+    if (parsedBreedConfidence == null) {
+      final candidates = parsedRecognition['candidates'];
+      if (candidates is List &&
+          candidates.isNotEmpty &&
+          candidates.first is Map) {
+        final rawScore = (candidates.first as Map)['score'];
+        if (rawScore is num) {
+          parsedBreedConfidence = rawScore.toDouble();
+        }
+      }
+    }
+    final parsedActiveAppsCount = json['active_applications_count'] is num
+        ? (json['active_applications_count'] as num).toInt()
+        : (int.tryParse(json['active_applications_count']?.toString() ?? '') ??
+            0);
+    final parsedHasActiveApps = json['has_active_applications'] == true ||
+        json['has_active_applications'] == 1 ||
+        json['has_active_applications']?.toString().toLowerCase() == 'true' ||
+        parsedActiveAppsCount > 0;
+
     return PetResponse(
-        careProfile:
-            Map<String, dynamic>.from(json['care_profile'] as Map? ?? {}),
-        recognition:
-            Map<String, dynamic>.from(json['recognition'] as Map? ?? {}),
+        careProfile: parsedCareProfile,
+        recognition: parsedRecognition,
         petId: json['pet_id']?.toString() ?? json['id']?.toString(),
         donorId: json['donor_id']?.toString(),
         breedId: json['breed_id']?.toString(),
         animalId: json['animal_id']?.toString(),
         name: json['name'],
         age: json['age'],
+        ageDisplay: json['age_display']?.toString(),
         gender: json['gender'],
         description: json['description'],
         isApproved: json['is_approved']?.toString() ?? json['status']?.toString(), // Fallback to status
@@ -179,7 +235,10 @@ class PetResponse {
         adopterId: json['adopter_id']?.toString() ?? json['adopted_by']?.toString(),
         isFree: parsedIsFree,
         adoptionFeePkr: normalizedFee,
-        feeReason: parsedIsFree || rawReason == null || rawReason.isEmpty ? null : rawReason);
+        feeReason: parsedIsFree || rawReason == null || rawReason.isEmpty ? null : rawReason,
+        breedConfidence: parsedBreedConfidence,
+        activeApplicationsCount: parsedActiveAppsCount,
+        hasActiveApplications: parsedHasActiveApps);
   }
 
   Map<String, dynamic> toJson() {
@@ -190,6 +249,7 @@ class PetResponse {
     if (animalId != null) data['animal_id'] = animalId;
     if (name != null) data['name'] = name;
     if (age != null) data['age'] = age;
+    if (ageDisplay != null) data['age_display'] = ageDisplay;
     if (gender != null) data['gender'] = gender;
     if (description != null) data['description'] = description;
     if (isApproved != null) data['is_approved'] = isApproved;
@@ -215,9 +275,13 @@ class PetResponse {
     if (adoptedBy != null) data['adopted_by'] = adoptedBy;
     if (adopterId != null) data['adopter_id'] = adopterId;
     if (recognitionToken != null) data['recognition_token'] = recognitionToken;
+    if (careProfile.isNotEmpty) data['care_profile'] = careProfile;
     data['is_free'] = isFree;
     data['adoption_fee_pkr'] = isFree ? 0 : adoptionFeePkr;
     data['fee_reason'] = isFree ? null : feeReason;
+    if (breedConfidence != null) data['breed_confidence'] = breedConfidence;
+    data['active_applications_count'] = activeApplicationsCount;
+    data['has_active_applications'] = hasActiveApplications;
     return data;
   }
 }

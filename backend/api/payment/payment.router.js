@@ -83,7 +83,7 @@ async function createIntentLocked(req, res) {
   const { isFree, feePkr } = await fetchMeetupPetFee(meetupId);
   if (isFree) {
     await markPaymentWaived(meetupId);
-    return success(res, { waived: true, is_free: true, amount: 0, payment_status: 'waived' });
+    return failure(res, 400, 'No payment is required for Free Adoption listings.');
   }
   if (!configured()) return failure(res, 503, 'Payments are unavailable until the administrator configures a Stripe test account');
   const amount = feePkr > 0 ? feePkr : Number(req.body.amount);
@@ -132,7 +132,7 @@ router.post('/', async (req, res) => {
   const { isFree, feePkr } = await fetchMeetupPetFee(meetupId);
   if (isFree) {
     await markPaymentWaived(meetupId);
-    return success(res, { meetup_id: meetupId, amount: 0, payment_status: 'waived', waived: true, is_free: true }, 200);
+    return failure(res, 400, 'No payment is required for Free Adoption listings.');
   }
   if (!configured()) return failure(res, 503, 'Payments are not configured');
   const amount = feePkr > 0 ? feePkr : Number(req.body.amount);

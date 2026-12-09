@@ -347,7 +347,7 @@ class MessageViewModel extends BaseViewModel {
   }
 
   Future<void> addmeetupModal() async {
-    final isDonor = _globalService.activeRole.toLowerCase() == 'donor' || _meetupModel.isDonor;
+    final isDonor = _meetupModel.isDonor && !_meetupModel.isAdopter;
     if (isDonor && meets == null) {
       final currentUserId = user?.userId ?? _globalService.getuser()?.userId;
       if (currentUserId != null) {
@@ -362,7 +362,7 @@ class MessageViewModel extends BaseViewModel {
       }
     }
 
-    if (_globalService.activeRole.toLowerCase() == 'adopter') {
+    if (_meetupModel.isAdopter && !isDonor) {
       try {
         final response = await PreferenceService.fetch();
         final data = response['data'] as Map<String, dynamic>?;
@@ -922,12 +922,87 @@ class MessageViewModel extends BaseViewModel {
       backgroundColor: Colors.transparent,
       builder: (_) => AdoptionReviewModal(
         application: activeAdoptionApplication!,
+        petOwnerId: activePet?.donorId,
         onReviewed: () async {
           await fetchActiveAdoptionApplication();
           notifyListeners();
         },
       ),
     );
+  }
+
+  Future<void> reviewActiveApplication(
+    BuildContext context, {
+    required String status,
+  }) async {
+    if (activeAdoptionApplication == null) {
+      await fetchActiveAdoptionApplication();
+    }
+    final app = activeAdoptionApplication;
+    if (app == null) {
+      _dialogService.showBeautifulToast('No active application found for this pet.');
+      return;
+    }
+
+    String? reason;
+    if (status == 'Rejected') {
+      if (!context.mounted) return;
+      final controller = TextEditingController();
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Reject Application'),
+          content: TextField(
+            controller: controller,
+            maxLength: 500,
+            decoration: const InputDecoration(
+              labelText: 'Rejection Reason *',
+              hintText: 'Explain why the application is declined',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () {
+                if (controller.text.trim().isEmpty) {
+                  _dialogService.showBeautifulToast('Please provide a reason');
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('Confirm Reject'),
+            ),
+          ],
+        ),
+      );
+      reason = controller.text.trim();
+      controller.dispose();
+      if (confirmed != true) return;
+    }
+
+    try {
+      final appId = app['application_id']?.toString() ?? '';
+      final res = await _apiService.reviewAdoptionApplication(
+        appId,
+        status: status,
+        reason: reason,
+      );
+      if (res.errorCode == 'PA0004') {
+        _dialogService.showBeautifulToast('Application ${status.toLowerCase()} successfully.');
+        await fetchActiveAdoptionApplication();
+        notifyListeners();
+      } else {
+        final msg = res.data is Map ? res.data['message'] : res.data?.toString();
+        _dialogService.showBeautifulToast(msg?.toString() ?? 'Failed to review application');
+      }
+    } catch (e) {
+      _dialogService.showBeautifulToast('Error reviewing application: $e');
+    }
   }
 
   Future<void> reportUserModal(BuildContext context) async {
@@ -1075,14 +1150,39 @@ class MessageViewModel extends BaseViewModel {
   }
 
   void checkRole() {
-    if (meets != null) {
-      if (meets!.adopterId == _globalService.getuser()!.userId) {
+    final currentUserId =
+        (_globalService.getuser()?.userId ?? user?.userId ?? '').trim();
+    if (meets != null && currentUserId.isNotEmpty) {
+      if (meets!.adopterId?.trim() == currentUserId) {
         _meetupModel.isAdopter = true;
         _meetupModel.isDonor = false;
-      } else {
+      } else if (meets!.donorId?.trim() == currentUserId) {
         _meetupModel.isAdopter = false;
         _meetupModel.isDonor = true;
       }
+      return;
+    }
+
+    final app = activeAdoptionApplication;
+    final appAdopterId = (app?['adopter_id']?.toString() ?? '').trim();
+    final appDonorId = (app?['donor_id']?.toString() ?? '').trim();
+    final petOwnerId =
+        (activePet?.donorId ?? currentInfo?.donorId ?? '').trim();
+
+    final isSentByMe = currentUserId.isNotEmpty && appAdopterId == currentUserId;
+    final isReceivedForMyPet = !isSentByMe &&
+        currentUserId.isNotEmpty &&
+        (appDonorId == currentUserId || petOwnerId == currentUserId);
+
+    if (isSentByMe) {
+      _meetupModel.isAdopter = true;
+      _meetupModel.isDonor = false;
+    } else if (isReceivedForMyPet) {
+      _meetupModel.isAdopter = false;
+      _meetupModel.isDonor = true;
+    } else if (petOwnerId.isNotEmpty && currentUserId.isNotEmpty) {
+      _meetupModel.isAdopter = true;
+      _meetupModel.isDonor = false;
     } else {
       if (_globalService.activeRole.toLowerCase() == "adopter") {
         _meetupModel.isAdopter = true;
@@ -1098,18 +1198,23 @@ class MessageViewModel extends BaseViewModel {
     try {
       _meetupModel.setisUpdate(false);
       await addDonorActions();
-      checkRole();
 
       if (user == null) return;
       listItems = [];
 
-      // Fetch active application if pet is present
+      // Fetch active application if pet is present before resolving per-application role
       if (activePetId != null && activePetId!.isNotEmpty) {
         if (activePet == null) {
           await fetchActivePet();
         }
         await fetchActiveAdoptionApplication();
       }
+      checkRole();
+
+      final appStatus = (activeAdoptionApplication?['status'] ?? '')
+          .toString()
+          .toLowerCase()
+          .trim();
 
       if (_meetupModel.isDonor) {
         _meetupModel.isAdopter = false;
@@ -1120,8 +1225,10 @@ class MessageViewModel extends BaseViewModel {
         }
 
         if (meets == null) {
-          listItems.add("Schedule Meetup");
-          _meetupModel.isLock();
+          if (appStatus == 'approved') {
+            listItems.add("Schedule Meetup");
+            _meetupModel.isLock();
+          }
         } else {
           listItems.add("Update Meetup");
         }

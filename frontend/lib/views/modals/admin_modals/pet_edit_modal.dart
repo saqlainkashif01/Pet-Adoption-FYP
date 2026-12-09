@@ -1,11 +1,16 @@
 import 'package:petadoption/helpers/api_error_helper.dart';
+import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/helpers/local_image.dart';
+import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/colors.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/pet_age_input_field.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
+import 'package:petadoption/custom_widgets/pet_care_fields.dart';
 import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:petadoption/viewModel/admin_view_models/pet_admin_view_model.dart';
@@ -16,10 +21,12 @@ import 'package:provider/provider.dart';
 
 class PetEditModal extends StatefulWidget {
   final PetResponse pet;
+  final bool expandCareProfile;
 
   const PetEditModal({
     super.key,
     required this.pet,
+    this.expandCareProfile = false,
   });
 
   @override
@@ -43,29 +50,11 @@ class _PetEditModalState extends State<PetEditModal> {
   late TextEditingController rejectionReason;
   late TextEditingController _feeController;
   bool? _isFree;
+  PetAgeUnit _selectedAgeUnit = PetAgeUnit.years;
   double? _selectedLatitude;
   double? _selectedLongitude;
   String? _selectedLocationLabel;
-
-  static String _normalizeAge(dynamic rawAge) {
-    if (rawAge == null) return '';
-    final text = rawAge.toString().trim();
-    if (text.isEmpty) return '';
-    final parsed = int.tryParse(text);
-    if (parsed != null && parsed >= 0) {
-      return parsed.toString();
-    }
-    final lower = text.toLowerCase();
-    if (lower.contains('puppy') || lower.contains('kitten')) {
-      return '0';
-    }
-    if (lower.contains('adult') ||
-        lower.contains('young') ||
-        lower.contains('senior')) {
-      return '1';
-    }
-    return '1';
-  }
+  late Map<String, dynamic> _careProfile;
 
   @override
   void initState() {
@@ -80,15 +69,16 @@ class _PetEditModalState extends State<PetEditModal> {
     _selectedLatitude = widget.pet.latitude;
     _selectedLongitude = widget.pet.longitude;
     _selectedLocationLabel = widget.pet.locationLabel ?? widget.pet.location;
+    _careProfile = PetCareFields.normalizeCareProfile(widget.pet.careProfile);
 
-    final initialAge = _normalizeAge(widget.pet.age ?? viewModel.pet?.age);
-    if (initialAge.isNotEmpty) {
-      final parsed = int.tryParse(initialAge);
-      if (parsed != null) {
-        widget.pet.age = parsed;
-        viewModel.pet?.age = parsed;
-      }
-    }
+    final initialAge = PetAgeFormatter.initialInputText(
+      widget.pet.age ?? viewModel.pet?.age,
+      ageDisplay: widget.pet.ageDisplay ?? viewModel.pet?.ageDisplay,
+    );
+    _selectedAgeUnit = PetAgeFormatter.inferUnit(
+      widget.pet.age ?? viewModel.pet?.age,
+      ageDisplay: widget.pet.ageDisplay ?? viewModel.pet?.ageDisplay,
+    );
 
     // Initialize controllers with pet data or ViewModel data
     nameController = TextEditingController(text: widget.pet.name ?? '');
@@ -239,10 +229,6 @@ class _PetEditModalState extends State<PetEditModal> {
   }
 
   Widget _buildUpdatePet(PetAdminViewModel viewModel) {
-    final isAnimalTypeDisabled = viewModel.isAnimalTypeDisabled;
-    final isBreedDisabled = viewModel.isBreedDisabled;
-    final helperText = viewModel.animalTypeHelperText;
-
     return Form(
       key: formKey,
       child: Column(
@@ -268,17 +254,14 @@ class _PetEditModalState extends State<PetEditModal> {
               DefaultTextInput(
                 fieldKey: _animalTypeFieldKey,
                 controller: animalTypeController,
-                hintText: "Animal Type",
-                labelText: "Animal Type",
+                hintText: "Species",
+                labelText: "Species",
                 readOnly: true,
-                enabled: viewModel.isEdit && !isAnimalTypeDisabled,
+                enabled: false,
                 autovalidateMode: AutovalidateMode.disabled,
-                fillColor:
-                    isAnimalTypeDisabled ? Colors.grey.shade100 : Colors.white,
-                onTap: isAnimalTypeDisabled ? null : viewModel.getAnimalType,
-                icon: isAnimalTypeDisabled
-                    ? Icons.lock_outline
-                    : Icons.animation_outlined,
+                fillColor: Colors.grey.shade100,
+                onTap: null,
+                icon: Icons.lock_outline,
                 validator: (value) {
                   if (!viewModel.hasImage) return null;
                   if (value == null || value.isEmpty) {
@@ -287,44 +270,6 @@ class _PetEditModalState extends State<PetEditModal> {
                   return null;
                 },
               ),
-              if (helperText != null) ...[
-                const SizedBox(height: 4),
-                Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        viewModel.hasImage && !viewModel.isApprovedOrLiveLocked
-                            ? Icons.auto_awesome
-                            : Icons.lock_outline,
-                        size: 13,
-                        color: viewModel.hasImage &&
-                                !viewModel.isApprovedOrLiveLocked
-                            ? Colors.amber.shade800
-                            : Colors.brown.shade600,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          helperText,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: viewModel.hasImage &&
-                                    !viewModel.isApprovedOrLiveLocked
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            color: viewModel.hasImage &&
-                                    !viewModel.isApprovedOrLiveLocked
-                                ? Colors.brown.shade700
-                                : Colors.brown.shade600,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               if (viewModel.shouldShowBirdCoverageNote) ...[
                 const SizedBox(height: 6),
                 const BirdCoverageInfoBanner(
@@ -339,20 +284,11 @@ class _PetEditModalState extends State<PetEditModal> {
             readOnly: true,
             hintText: "Breed",
             labelText: "Breed",
-            enabled: viewModel.isEdit && !isBreedDisabled,
+            enabled: false,
             autovalidateMode: AutovalidateMode.disabled,
-            fillColor: isBreedDisabled ? Colors.grey.shade100 : Colors.white,
-            onTap: isBreedDisabled
-                ? null
-                : () async {
-                    await viewModel.getBreeds();
-                    if (!mounted) return;
-                    if ((viewModel.pet?.breed ?? '').trim().isNotEmpty) {
-                      _breedFieldKey.currentState?.reset();
-                      breedController.text = viewModel.pet?.breed ?? '';
-                    }
-                  },
-            icon: Icons.type_specimen,
+            fillColor: Colors.grey.shade100,
+            onTap: null,
+            icon: Icons.lock_outline,
             validator: (value) {
               if (!viewModel.hasImage) return null;
               if (value == null || value.isEmpty) {
@@ -361,34 +297,61 @@ class _PetEditModalState extends State<PetEditModal> {
               return null;
             },
           ),
-          DefaultTextInput(
+          PetAgeInputField(
             controller: ageController,
             labelText: "Age",
-            hintText: "Age",
-            enabled: viewModel.isEdit,
-            keyboardType: TextInputType.number,
-            icon: Icons.line_weight_sharp,
-            validator: (value) {
-              if (value == null || value.isEmpty) {
-                return 'Enter Your Pets Age Please';
-              }
-              return null;
+            selectedUnit: _selectedAgeUnit,
+            onUnitChanged: (unit) {
+              setState(() => _selectedAgeUnit = unit);
             },
+            enabled: viewModel.isEdit,
           ),
           DefaultTextInput(
             controller: genderController,
             labelText: "Gender",
             hintText: "Gender",
-            enabled: viewModel.isEdit,
+            enabled: false,
             readOnly: true,
-            onTap: viewModel.getGender,
-            icon: Icons.g_mobiledata,
+            fillColor: Colors.grey.shade100,
+            onTap: null,
+            icon: Icons.lock_outline,
             validator: (value) {
               if (value == null || value.isEmpty) {
                 return 'Enter Your Pets Gender Please';
               }
               return null;
             },
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFAF6F0),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFE67E00).withValues(alpha: 0.35),
+              ),
+            ),
+            child: const Row(
+              children: [
+                Icon(
+                  Icons.lock_outline,
+                  size: 15,
+                  color: Color(0xFF3D1B00),
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    PetAdminViewModel.lockedIdentityCaption,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF3D1B00),
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           DefaultTextInput(
             controller: descriptionController,
@@ -416,6 +379,7 @@ class _PetEditModalState extends State<PetEditModal> {
             AdoptionFeeSection(
               isFree: _isFree,
               enabled: !viewModel.isSubmitting,
+              isVerifiedNgo: _isVerifiedNgo(),
               feeController: _feeController,
               onModeChanged: (free) {
                 setState(() {
@@ -437,6 +401,30 @@ class _PetEditModalState extends State<PetEditModal> {
                 _selectedLocationLabel = label;
               },
             ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF6F0),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: const Color(0xFFE67E00).withValues(alpha: 0.35),
+                ),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: PetCareFields(
+                  title: 'Care & Lifestyle Profile',
+                  helperSubtitle:
+                      'Helps PetMatch AI match your pet with the right adopter lifestyle',
+                  initiallyExpanded: widget.expandCareProfile,
+                  value: _careProfile,
+                  onChanged: (updated) {
+                    setState(() => _careProfile = updated);
+                  },
+                ),
+              ),
+            ),
           ],
         ],
       ),
@@ -445,6 +433,7 @@ class _PetEditModalState extends State<PetEditModal> {
 
   Widget _buildCharacterImage(PetAdminViewModel viewModel) {
     final matches = viewModel.topVisualMatches;
+    final isPhotoLocked = viewModel.isPhotoLockedByApplications;
 
     return Column(
       children: [
@@ -514,13 +503,14 @@ class _PetEditModalState extends State<PetEditModal> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Material(
-              color: viewModel.isEdit
+              color: (viewModel.isEdit && !isPhotoLocked)
                   ? (viewModel.path != null ? Colors.brown : darkbrown)
-                  : Colors.grey,
+                  : Colors.grey.shade400,
               borderRadius: BorderRadius.circular(30),
               child: InkWell(
                 borderRadius: BorderRadius.circular(30),
                 onTap: (viewModel.isEdit &&
+                        !isPhotoLocked &&
                         !viewModel.isSubmitting &&
                         !viewModel.isAnalyzingImage)
                     ? () async {
@@ -530,9 +520,18 @@ class _PetEditModalState extends State<PetEditModal> {
                           _resetSpeciesAndBreedValidation(viewModel);
                           return;
                         }
-                        final title = errorMessage.contains('does not match')
-                            ? 'Image does not match listing'
-                            : 'Unclear pet photo';
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(errorMessage),
+                            backgroundColor: const Color(0xFF3D1B00),
+                            behavior: SnackBarBehavior.floating,
+                          ),
+                        );
+                        final title = errorMessage.startsWith('Photo rejected:')
+                            ? 'Photo Rejected'
+                            : (errorMessage.contains('does not match')
+                                ? 'Image does not match listing'
+                                : 'Unclear pet photo');
                         await showSubmissionErrorDialog(
                           context,
                           errorMessage,
@@ -556,14 +555,23 @@ class _PetEditModalState extends State<PetEditModal> {
                           ),
                         ),
                         const SizedBox(width: 8),
+                      ] else if (isPhotoLocked) ...[
+                        const Icon(
+                          Icons.lock_outline,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 6),
                       ],
                       Text(
                         viewModel.isAnalyzingImage
                             ? "Checking image..."
-                            : ((viewModel.path != null ||
-                                    widget.pet.image != null)
-                                ? "Change Image"
-                                : "Add Image"),
+                            : isPhotoLocked
+                                ? "Photo Locked"
+                                : ((viewModel.path != null ||
+                                        widget.pet.image != null)
+                                    ? "Change Image"
+                                    : "Add Image"),
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 14,
@@ -575,7 +583,7 @@ class _PetEditModalState extends State<PetEditModal> {
                 ),
               ),
             ),
-            if (viewModel.path != null)
+            if (viewModel.path != null && !isPhotoLocked)
               IconButton(
                 tooltip: 'Remove image',
                 onPressed: (viewModel.isEdit && !viewModel.isAnalyzingImage)
@@ -591,33 +599,72 @@ class _PetEditModalState extends State<PetEditModal> {
               )
           ],
         ),
+        if (isPhotoLocked) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFAF6F0),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: const Color(0xFFE67E00).withValues(alpha: 0.45),
+              ),
+            ),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.lock_outline,
+                  size: 14,
+                  color: Color(0xFFE67E00),
+                ),
+                SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    PetAdminViewModel.photoLockedByApplicationsMessage,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF3D1B00),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (viewModel.path != null && matches.isNotEmpty)
           AiVisualMatchesCard(
             matches: matches,
             selectedBreedName: viewModel.pet?.breed,
-            onSelectMatch: viewModel.isEdit
-                ? (match) async {
-                    await viewModel.selectBreedFromMatch(match);
-                    if (mounted) {
-                      if ((viewModel.pet?.breed ?? '').trim().isNotEmpty) {
-                        _breedFieldKey.currentState?.reset();
-                      }
-                      breedController.text = viewModel.pet?.breed ?? '';
-                    }
-                  }
-                : null,
+            onSelectMatch: null,
           ),
       ],
     );
+  }
+
+  bool _isVerifiedNgo() {
+    final user = locator<GlobalService>().getuser();
+    if (user?.isAdmin == true && widget.pet.isShelterListing == true) {
+      return true;
+    }
+    if (user?.isNgo != true) return false;
+    final vStatus = (user?.verificationStatus ?? '').trim().toLowerCase();
+    return ['verified', 'approved', 'valid', 'done'].contains(vStatus) ||
+        widget.pet.shelterVerified == true;
   }
 
   Future<void> _handleUpdate(PetAdminViewModel viewModel) async {
     if (viewModel.isSubmitting) return;
     if (!(formKey.currentState?.validate() ?? false)) return;
 
+    final isVerifiedNgo = _isVerifiedNgo();
     if (viewModel.isEdit) {
-      final feeError =
-          validateAdoptionFeeSelection(_isFree, _feeController.text);
+      final feeError = validateAdoptionFeeSelection(
+        _isFree,
+        _feeController.text,
+        isVerifiedNgo: isVerifiedNgo,
+      );
       if (feeError != null) {
         await showSubmissionErrorDialog(
           context,
@@ -628,38 +675,36 @@ class _PetEditModalState extends State<PetEditModal> {
       }
     }
 
-    var ageText = ageController.text.trim();
-    var parsedAge = int.tryParse(ageText);
+    final parsedAge = PetAgeFormatter.parse(
+      ageController.text.trim(),
+      defaultUnit: _selectedAgeUnit,
+    );
     if (parsedAge == null) {
-      final normalized = _normalizeAge(ageText);
-      parsedAge = int.tryParse(normalized);
-      if (parsedAge != null) {
-        ageController.text = normalized;
-      }
-    }
-    if (parsedAge == null || parsedAge < 0) {
       await showSubmissionErrorDialog(
         context,
-        'Please enter a valid whole number for pet age (0 or greater).',
+        PetAgeFormatter.validationErrorMessage,
         title: 'Invalid age',
       );
       return;
     }
 
-    final isFree = _isFree ?? widget.pet.isFreeAdoption;
+    final isFree =
+        isVerifiedNgo ? (_isFree ?? widget.pet.isFreeAdoption) : true;
     final parsedFee =
         isFree ? 0 : (int.tryParse(_feeController.text.trim()) ?? 0);
 
     final result = await viewModel.updatePet(
       nameController.text.trim(),
-      parsedAge,
+      parsedAge.decimalYears,
       descriptionController.text.trim(),
       rejectionReason.text.trim().isEmpty ? null : rejectionReason.text.trim(),
+      ageDisplay: parsedAge.display,
       latitude: _selectedLatitude,
       longitude: _selectedLongitude,
       locationLabel: _selectedLocationLabel,
       isFree: viewModel.isEdit ? isFree : null,
       adoptionFeePkr: viewModel.isEdit ? parsedFee : null,
+      careProfile: viewModel.isEdit ? _careProfile : null,
     );
 
     if (!mounted) return;

@@ -50,87 +50,91 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     HomeViewModel viewModel = context.watch<HomeViewModel>();
-    final messageViewModel = context.watch<MessageViewModel>();
-    final unreadMessages = messageViewModel.unreadCount;
     final isDonor = viewModel.isDonor;
     final isNgo = viewModel.isNgo;
-
-    final activeIcons = [
-      Center(
-        child: Icon(
-          (isDonor || isNgo) ? Icons.pets : Icons.favorite,
-          color: Colors.white,
-        ),
-      ),
-      Center(
-        child: Icon(
-          isNgo ? Icons.radar : Icons.search,
-          color: Colors.white,
-        ),
-      ),
-      const Center(child: Icon(Icons.home, color: Colors.white)),
-      Center(
-        child: MessageNavIcon(
-          icon: Icons.message,
-          unreadCount: unreadMessages,
-        ),
-      ),
-      const Center(child: Icon(Icons.person, color: Colors.white)),
-    ];
-
-    final inactiveIcons = [
-      Center(
-        child: Icon(
-          (isDonor || isNgo) ? Icons.pets : Icons.favorite,
-          color: Colors.white,
-        ),
-      ),
-      Center(
-        child: Icon(
-          isNgo ? Icons.radar : Icons.search,
-          color: Colors.white,
-        ),
-      ),
-      const Center(child: Icon(Icons.home, color: Colors.white)),
-      Center(
-        child: MessageNavIcon(
-          icon: Icons.message_rounded,
-          unreadCount: unreadMessages,
-        ),
-      ),
-      const Center(child: Icon(Icons.person, color: Colors.white)),
-    ];
 
     return Scaffold(
       key: scaffoldKey,
       appBar: null,
+      resizeToAvoidBottomInset: false,
       backgroundColor: const Color(0xfff8c561),
       // extendBody: true,
-      bottomNavigationBar: CircleNavBar(
-        activeIcons: activeIcons,
-        inactiveIcons: inactiveIcons,
-        color: const Color.fromARGB(255, 99, 34, 10),
-        height: 50,
-        circleWidth: 50,
-        activeIndex: viewModel.tabIndex,
-        onTap: (index) async {
-          if (isDonor && !isNgo && index == 1) {
-            await showSwitchToAdopterPrompt(context);
-            return;
-          }
-          viewModel.tabIndex = index;
-          pageController.jumpToPage(viewModel.tabIndex);
-          if (index == 2) viewModel.getPets();
+      bottomNavigationBar: Selector<MessageViewModel, int>(
+        selector: (_, vm) => vm.unreadCount,
+        builder: (context, unreadMessages, _) {
+          final activeIcons = [
+            Center(
+              child: Icon(
+                (isDonor || isNgo) ? Icons.pets : Icons.favorite,
+                color: Colors.white,
+              ),
+            ),
+            Center(
+              child: Icon(
+                isNgo ? Icons.radar : Icons.search,
+                color: Colors.white,
+              ),
+            ),
+            const Center(child: Icon(Icons.home, color: Colors.white)),
+            Center(
+              child: MessageNavIcon(
+                icon: Icons.message,
+                unreadCount: unreadMessages,
+              ),
+            ),
+            const Center(child: Icon(Icons.person, color: Colors.white)),
+          ];
+
+          final inactiveIcons = [
+            Center(
+              child: Icon(
+                (isDonor || isNgo) ? Icons.pets : Icons.favorite,
+                color: Colors.white,
+              ),
+            ),
+            Center(
+              child: Icon(
+                isNgo ? Icons.radar : Icons.search,
+                color: Colors.white,
+              ),
+            ),
+            const Center(child: Icon(Icons.home, color: Colors.white)),
+            Center(
+              child: MessageNavIcon(
+                icon: Icons.message_rounded,
+                unreadCount: unreadMessages,
+              ),
+            ),
+            const Center(child: Icon(Icons.person, color: Colors.white)),
+          ];
+
+          return CircleNavBar(
+            activeIcons: activeIcons,
+            inactiveIcons: inactiveIcons,
+            color: const Color.fromARGB(255, 99, 34, 10),
+            height: 50,
+            circleWidth: 50,
+            activeIndex: viewModel.tabIndex,
+            onTap: (index) async {
+              if (isDonor && !isNgo && index == 1) {
+                await showSwitchToAdopterPrompt(context);
+                return;
+              }
+              viewModel.tabIndex = index;
+              pageController.jumpToPage(viewModel.tabIndex);
+              if (index == 2) viewModel.getPets();
+            },
+            padding: EdgeInsets.zero,
+            cornerRadius: const BorderRadius.only(
+              topLeft: Radius.circular(8),
+              topRight: Radius.circular(8),
+              bottomRight: Radius.circular(0),
+              bottomLeft: Radius.circular(0),
+            ),
+            shadowColor: const Color(0xFF3E2723),
+            elevation: 10,
+          );
         },
-        padding: EdgeInsets.zero,
-        cornerRadius: const BorderRadius.only(
-          topLeft: Radius.circular(8),
-          topRight: Radius.circular(8),
-          bottomRight: Radius.circular(0),
-          bottomLeft: Radius.circular(0),
-        ),
-        shadowColor: const Color(0xFF3E2723),
-        elevation: 10,
       ),
       body: PageView(
         controller: pageController,
@@ -158,7 +162,7 @@ class _HomeState extends State<Home> {
                 )
               : const SearchPage(key: ValueKey('adopter_search')),
           const HomePage(),
-          MessageInfo(),
+          const MessageInfo(),
           ProfilePage(),
         ],
       ),

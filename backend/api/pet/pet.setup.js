@@ -55,4 +55,51 @@ async function setupPetAdoptionFeeColumns() {
   }
 }
 
-module.exports = { setupPetGeolocationColumns, setupPetAdoptionFeeColumns };
+async function setupPetAgeColumns() {
+  try {
+    const [ageColRows] = await db.query(
+      `SELECT DATA_TYPE, IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pets' AND COLUMN_NAME = 'age' LIMIT 1`
+    );
+    if (ageColRows.length) {
+      const dataType = String(ageColRows[0].DATA_TYPE || '').toLowerCase();
+      if (dataType !== 'decimal') {
+        await db.query('ALTER TABLE pets MODIFY COLUMN age DECIMAL(5,2) NULL');
+        logger.info('Updated pets.age column to DECIMAL(5,2)');
+      }
+    }
+
+    const [displayColRows] = await db.query(
+      `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pets' AND COLUMN_NAME = 'age_display' LIMIT 1`
+    );
+    if (!displayColRows.length) {
+      await db.query('ALTER TABLE pets ADD COLUMN age_display VARCHAR(40) NULL');
+      logger.info('Added age_display column to pets table');
+    }
+  } catch (error) {
+    logger.error('Failed to setup pet age columns:', error);
+  }
+}
+
+async function setupPetBreedConfidenceColumn() {
+  try {
+    const [rows] = await db.query(
+      `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pets' AND COLUMN_NAME = 'breed_confidence' LIMIT 1`
+    );
+    if (!rows.length) {
+      await db.query('ALTER TABLE pets ADD COLUMN breed_confidence DECIMAL(5,4) NULL');
+      logger.info('Added breed_confidence column to pets table');
+    }
+  } catch (error) {
+    logger.error('Failed to setup pet breed_confidence column:', error);
+  }
+}
+
+module.exports = {
+  setupPetGeolocationColumns,
+  setupPetAdoptionFeeColumns,
+  setupPetAgeColumns,
+  setupPetBreedConfidenceColumn,
+};

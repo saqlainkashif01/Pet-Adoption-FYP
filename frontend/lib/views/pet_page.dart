@@ -15,6 +15,8 @@ import '../custom_widgets/web_camera_capture.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/viewModel/pet_view_model.dart';
 import 'package:petadoption/custom_widgets/default_text_input.dart';
+import 'package:petadoption/custom_widgets/pet_age_input_field.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/views/widgets/ai_visual_matches_card.dart';
@@ -44,6 +46,7 @@ class _PetPageState extends State<PetPage> {
   late TextEditingController descriptionController;
   late TextEditingController _feeController;
   bool? _isFree;
+  PetAgeUnit _selectedAgeUnit = PetAgeUnit.years;
   double? _selectedLatitude;
   double? _selectedLongitude;
   String? _selectedLocationLabel;
@@ -88,6 +91,7 @@ class _PetPageState extends State<PetPage> {
     _isApplyingDraft = true;
     nameController.text = viewModel.draftName;
     ageController.text = viewModel.draftAge;
+    _selectedAgeUnit = PetAgeFormatter.inferUnit(viewModel.draftAge);
     descriptionController.text = viewModel.draftDescription;
     _isApplyingDraft = false;
 
@@ -113,7 +117,10 @@ class _PetPageState extends State<PetPage> {
     ageController.clear();
     descriptionController.clear();
     _feeController.clear();
-    setState(() => _isFree = null);
+    setState(() {
+      _isFree = null;
+      _selectedAgeUnit = PetAgeUnit.years;
+    });
     _isApplyingDraft = false;
     formKeypet.currentState?.reset();
     _resetSpeciesAndBreedValidation(viewModel);
@@ -653,6 +660,8 @@ class _PetPageState extends State<PetPage> {
             child: AiVisualMatchesCard(
               matches: viewModel.topVisualMatches,
               selectedBreedName: viewModel.selectedBreedName,
+              fallbackBreedChipLabel: viewModel.fallbackBreedChipLabel,
+              subtitleText: viewModel.visualMatchesSubtitle,
               onSelectMatch: viewModel.isSubmitting
                   ? null
                   : (match) async {
@@ -817,15 +826,14 @@ class _PetPageState extends State<PetPage> {
               ),
             ],
           ),
-          DefaultTextInput(
+          PetAgeInputField(
             controller: ageController,
-            keyboardType: TextInputType.number,
-            hintText: "Age",
-            icon: Icons.height,
+            selectedUnit: _selectedAgeUnit,
+            onUnitChanged: (unit) {
+              setState(() => _selectedAgeUnit = unit);
+            },
+            enabled: !viewModel.isSubmitting,
             borderRadius: BorderRadius.circular(30),
-            validator: (value) => value == null || value.isEmpty
-                ? 'Enter Animal Age Please'
-                : null,
           ),
           DefaultTextInput(
             controller: genderController,
@@ -848,6 +856,7 @@ class _PetPageState extends State<PetPage> {
           AdoptionFeeSection(
             isFree: _isFree,
             enabled: !viewModel.isSubmitting,
+            isVerifiedNgo: _isVerifiedNgo(viewModel),
             feeController: _feeController,
             onModeChanged: (free) {
               setState(() {
@@ -874,6 +883,14 @@ class _PetPageState extends State<PetPage> {
     );
   }
 
+  bool _isVerifiedNgo(PetViewModel viewModel) {
+    final user = locator<GlobalService>().getuser();
+    if (user?.isNgo != true) return false;
+    final vStatus = (user?.verificationStatus ?? '').trim().toLowerCase();
+    return ['verified', 'approved', 'valid', 'done'].contains(vStatus) ||
+        viewModel.isVerificationVerified;
+  }
+
   Future<void> _handleSubmit(PetViewModel viewModel) async {
     if (viewModel.isSubmitting) return;
     if (!viewModel.isVerificationVerified) {
@@ -898,28 +915,38 @@ class _PetPageState extends State<PetPage> {
     }
     if (!(formKeypet.currentState?.validate() ?? false)) return;
 
-    final feeError = validateAdoptionFeeSelection(_isFree, _feeController.text);
+    final isVerifiedNgo = _isVerifiedNgo(viewModel);
+    final feeError = validateAdoptionFeeSelection(
+      _isFree,
+      _feeController.text,
+      isVerifiedNgo: isVerifiedNgo,
+    );
     if (feeError != null) {
       await showSubmissionErrorDialog(context, feeError);
       return;
     }
 
-    final parsedAge = int.tryParse(ageController.text.trim());
-    if (parsedAge == null || parsedAge < 0) {
+    final parsedAge = PetAgeFormatter.parse(
+      ageController.text.trim(),
+      defaultUnit: _selectedAgeUnit,
+    );
+    if (parsedAge == null) {
       await showSubmissionErrorDialog(
         context,
-        'Please enter a valid whole number for pet age (0 or greater).',
+        PetAgeFormatter.validationErrorMessage,
       );
       return;
     }
 
-    final isFree = _isFree == true;
-    final parsedFee = isFree ? 0 : (int.tryParse(_feeController.text.trim()) ?? 0);
+    final isFree = isVerifiedNgo ? (_isFree == true) : true;
+    final parsedFee =
+        isFree ? 0 : (int.tryParse(_feeController.text.trim()) ?? 0);
 
     final result = await viewModel.addPet(
       nameController.text.trim(),
-      parsedAge,
+      parsedAge.decimalYears,
       descriptionController.text.trim(),
+      ageDisplay: parsedAge.display,
       latitude: _selectedLatitude,
       longitude: _selectedLongitude,
       locationLabel: _selectedLocationLabel,

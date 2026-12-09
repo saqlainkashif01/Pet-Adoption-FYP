@@ -1,5 +1,6 @@
 const pool = require('../../config/database').promise();
 const { fileUrl } = require('../common/response');
+const { formatPetAgeForDisplay } = require('./pet.age');
 
 function haversineDistanceKm(lat1, lon1, lat2, lon2) {
   const toRad = (x) => (x * Math.PI) / 180;
@@ -45,7 +46,8 @@ const select = `SELECT p.*, p.type_id AS animal_id,
     p.adopted_by,
     (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1),
     (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
-  ) AS adopter_id
+  ) AS adopter_id,
+  (SELECT COUNT(*) FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) IN ('pending', 'approved', 'completed')) AS active_applications_count
   FROM pets p LEFT JOIN animaltypes a ON a.type_id=p.type_id
   LEFT JOIN breeds b ON b.breed_id=p.breed_id
   LEFT JOIN users u ON u.user_id=COALESCE(p.user_id, p.donor_id)
@@ -88,14 +90,40 @@ function present(req, row) {
     ? String(row.fee_reason).trim()
     : null;
 
+  const parsedAgeNum =
+    row.age != null && row.age !== '' && Number.isFinite(Number(row.age))
+      ? Number(row.age)
+      : row.age;
+  const ageDisplay = formatPetAgeForDisplay(row.age, row.age_display);
+
+  const parsedRecognition = parseProfile(row.recognition);
+  let breedConfidence =
+    row.breed_confidence != null && row.breed_confidence !== '' && Number.isFinite(Number(row.breed_confidence))
+      ? Number(row.breed_confidence)
+      : null;
+  if (breedConfidence === null && Array.isArray(parsedRecognition?.candidates) && parsedRecognition.candidates.length > 0) {
+    const firstScore = Number(parsedRecognition.candidates[0]?.score);
+    if (Number.isFinite(firstScore)) {
+      breedConfidence = Number(firstScore.toFixed(4));
+    }
+  }
+  const activeApplicationsCount = Number.isFinite(Number(row.active_applications_count))
+    ? Math.max(0, Math.trunc(Number(row.active_applications_count)))
+    : 0;
+
   return {
     ...row,
+    age: parsedAgeNum,
+    age_display: ageDisplay,
     latitude: lat,
     longitude: lng,
     location_label: locationLabel,
     distance_km: distanceKm,
     care_profile: parseProfile(row.care_profile),
-    recognition: parseProfile(row.recognition),
+    recognition: parsedRecognition,
+    breed_confidence: breedConfidence,
+    active_applications_count: activeApplicationsCount,
+    has_active_applications: activeApplicationsCount > 0,
     image_url: fileUrl(req, row.image_url),
     image: fileUrl(req, row.image_url),
     is_shelter_listing: isShelterListing,

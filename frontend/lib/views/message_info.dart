@@ -3,7 +3,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/viewModel/message_view_model.dart';
-import '../custom_widgets/stateful_wrapper.dart';
 import '../helpers/constants.dart';
 
 class MessageInfo extends StatefulWidget {
@@ -15,7 +14,9 @@ class MessageInfo extends StatefulWidget {
 
 class _MessageInfoState extends State<MessageInfo> {
   final scaffoldKey = GlobalKey<ScaffoldState>();
-  final TextEditingController _searchController = TextEditingController();
+  late final MessageViewModel _viewModel;
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
 
   final Color lightBrown = const Color(0xFFD7CCC8);
   final Color darkBrown = const Color(0xFF3E2723);
@@ -23,217 +24,254 @@ class _MessageInfoState extends State<MessageInfo> {
   final Color cardBackground = Colors.white;
 
   @override
+  void initState() {
+    super.initState();
+    _viewModel = context.read<MessageViewModel>();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
+    _viewModel.addListener(_onViewModelChanged);
+    _viewModel.startInbox();
+  }
+
+  void _onViewModelChanged() {
+    if (!mounted) return;
+    if (_viewModel.inboxQuery.isEmpty &&
+        _searchController.text.isNotEmpty &&
+        !_searchFocusNode.hasFocus) {
+      _searchController.clear();
+    }
+  }
+
+  @override
   void dispose() {
+    _viewModel.removeListener(_onViewModelChanged);
+    _viewModel.stopInbox();
     _searchController.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final viewModel = context.watch<MessageViewModel>();
-    if (viewModel.inboxQuery.isEmpty && _searchController.text.isNotEmpty) {
-      _searchController.clear();
-    }
-    final emptyText = viewModel.inboxQuery.trim().isNotEmpty
-        ? 'No matching conversations found.'
-        : viewModel.emptyInboxMessage;
-
-    return StatefulWrapper(
-      onInit: viewModel.startInbox,
-      onDispose: viewModel.stopInbox,
-      child: Scaffold(
-        key: scaffoldKey,
-        backgroundColor: const Color(0xFFFAF3E0),
-        body: SafeArea(
-          child: viewModel.intailized
-              ? Column(
-                  children: [
-                    // Gradient AppBar with title & active inbox mode subtitle
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 16, horizontal: 16),
-                      decoration: BoxDecoration(
-                        gradient: appBarGradient,
-                        borderRadius: const BorderRadius.only(
-                          bottomLeft: Radius.circular(30),
-                          bottomRight: Radius.circular(30),
+    return Scaffold(
+      key: scaffoldKey,
+      resizeToAvoidBottomInset: true,
+      backgroundColor: const Color(0xFFFAF3E0),
+      body: SafeArea(
+        child: Selector<MessageViewModel, bool>(
+          selector: (_, vm) => vm.intailized,
+          builder: (context, initialized, _) {
+            if (!initialized) {
+              return const Center(
+                child: CupertinoActivityIndicator(
+                  radius: 16,
+                  color: Color(0xFF3E2723),
+                ),
+              );
+            }
+            return Column(
+              children: [
+                // Gradient AppBar with title & active inbox mode subtitle
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+                  decoration: BoxDecoration(
+                    gradient: appBarGradient,
+                    borderRadius: const BorderRadius.only(
+                      bottomLeft: Radius.circular(30),
+                      bottomRight: Radius.circular(30),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Messages',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            'Messages',
-                            style: TextStyle(
+                      const SizedBox(height: 4),
+                      Selector<MessageViewModel,
+                          ({int unreadCount, String inboxTitle})>(
+                        selector: (_, vm) => (
+                          unreadCount: vm.unreadCount,
+                          inboxTitle: vm.inboxTitle,
+                        ),
+                        builder: (context, headerData, _) => Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            headerData.unreadCount > 0
+                                ? '${headerData.inboxTitle} • ${headerData.unreadCount} unread'
+                                : headerData.inboxTitle,
+                            style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
                             ),
-                          ),
-                          const SizedBox(height: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.18),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Text(
-                              viewModel.unreadCount > 0
-                                  ? '${viewModel.inboxTitle} • ${viewModel.unreadCount} unread'
-                                  : viewModel.inboxTitle,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    if (viewModel.inboxError != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Text(
-                          viewModel.inboxError!,
-                          style: const TextStyle(color: Colors.redAccent),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    TextButton.icon(
-                        onPressed: () =>
-                            viewModel.getMessagesInfo(forceReload: true),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Refresh conversations')),
-                    // Search bar
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (value) => viewModel.filteredMessages(value),
-                        decoration: InputDecoration(
-                          prefixIcon:
-                              Icon(Icons.search, color: darkBrown, size: 20),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: Icon(Icons.clear,
-                                      color: darkBrown, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    viewModel.filteredMessages('');
-                                  },
-                                )
-                              : null,
-                          hintText: 'Search conversations...',
-                          hintStyle: const TextStyle(color: Colors.black45),
-                          filled: true,
-                          fillColor: lightBrown.withValues(alpha: 0.4),
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 14),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(24),
-                            borderSide: BorderSide.none,
                           ),
                         ),
                       ),
-                    ),
-
-                    const SizedBox(height: 10),
-
-                    // Message list
-                    Expanded(
-                      child: Builder(
-                        builder: (context) {
-                          final displayMessages =
-                              MessageViewModel.deduplicateThreads(
-                                  viewModel.filteredMessage ?? []);
-                          if (displayMessages.isEmpty) {
-                            return Center(
-                              child: Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.chat_bubble_outline,
-                                      size: 48,
-                                      color: darkBrown.withValues(alpha: 0.4),
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      emptyText,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        color:
-                                            darkBrown.withValues(alpha: 0.75),
-                                        fontSize: 15,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }
-                          return ListView.builder(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            itemCount: displayMessages.length,
-                            itemBuilder: (context, index) {
-                              final msg = displayMessages[index];
-                              return InkWell(
-                                key: ValueKey(
-                                    'thread_${msg.userId}_${msg.petId ?? msg.petName ?? "direct"}'),
-                                onTap: () => viewModel.gotoMessagePage(msg),
-                                child: MessageCard(
-                                  email: msg.name ?? msg.email ?? 'User',
-                                  isOnline: msg.lastMessage == 'Online',
-                                  lastSeen: msg.messageTime,
-                                  profileImage: msg.profileImage,
-                                  isVerified: msg.isVerified ?? false,
-                                  lastMessage: msg.lastMessage,
-                                  petName: msg.petName,
-                                  unreadCount: msg.unreadCount,
-                                  onDelete: () async {
-                                    final confirmed =
-                                        await showDeleteChatConfirmationDialog(
-                                            context);
-                                    if (!confirmed || !context.mounted) return;
-                                    final deleted =
-                                        await viewModel.deleteConversation(
-                                      otherUserId: msg.userId,
-                                      petId: msg.petId,
-                                      petName: msg.petName,
-                                    );
-                                    if (deleted && context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Chat deleted'),
-                                          duration: Duration(seconds: 2),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                ),
-                              );
-                            },
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                )
-              : const Center(
-                  child: CupertinoActivityIndicator(
-                    radius: 16,
-                    color: Color(0xFF3E2723),
+                    ],
                   ),
                 ),
+
+                const SizedBox(height: 10),
+
+                Selector<MessageViewModel, String?>(
+                  selector: (_, vm) => vm.inboxError,
+                  builder: (context, inboxError, _) {
+                    if (inboxError == null) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        inboxError,
+                        style: const TextStyle(color: Colors.redAccent),
+                        textAlign: TextAlign.center,
+                      ),
+                    );
+                  },
+                ),
+                TextButton.icon(
+                  onPressed: () =>
+                      _viewModel.getMessagesInfo(forceReload: true),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Refresh conversations'),
+                ),
+                // Search bar (isolated from polling and typing rebuilds)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    enabled: true,
+                    readOnly: false,
+                    onChanged: (val) => _viewModel.filteredMessages(val),
+                    decoration: InputDecoration(
+                      prefixIcon:
+                          Icon(Icons.search, color: darkBrown, size: 20),
+                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _searchController,
+                        builder: (context, value, _) => value.text.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(Icons.clear,
+                                    color: darkBrown, size: 18),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _viewModel.filteredMessages('');
+                                },
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      hintText: 'Search conversations...',
+                      hintStyle: const TextStyle(color: Colors.black45),
+                      filled: true,
+                      fillColor: lightBrown.withValues(alpha: 0.4),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 14),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                // Message list (rebuilt on polling/filter updates)
+                Expanded(
+                  child: Consumer<MessageViewModel>(
+                    builder: (context, viewModel, _) {
+                      final emptyText = viewModel.inboxQuery.trim().isNotEmpty
+                          ? 'No matching conversations found.'
+                          : viewModel.emptyInboxMessage;
+                      final displayMessages =
+                          MessageViewModel.deduplicateThreads(
+                              viewModel.filteredMessage ?? []);
+                      if (displayMessages.isEmpty) {
+                        return Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.chat_bubble_outline,
+                                  size: 48,
+                                  color: darkBrown.withValues(alpha: 0.4),
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  emptyText,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: darkBrown.withValues(alpha: 0.75),
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                      return ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: displayMessages.length,
+                        itemBuilder: (context, index) {
+                          final msg = displayMessages[index];
+                          return InkWell(
+                            key: ValueKey(
+                                'thread_${msg.userId}_${msg.petId ?? msg.petName ?? "direct"}'),
+                            onTap: () => viewModel.gotoMessagePage(msg),
+                            child: MessageCard(
+                              email: msg.name ?? msg.email ?? 'User',
+                              isOnline: msg.lastMessage == 'Online',
+                              lastSeen: msg.messageTime,
+                              profileImage: msg.profileImage,
+                              isVerified: msg.isVerified ?? false,
+                              lastMessage: msg.lastMessage,
+                              petName: msg.petName,
+                              unreadCount: msg.unreadCount,
+                              onDelete: () async {
+                                final confirmed =
+                                    await showDeleteChatConfirmationDialog(
+                                        context);
+                                if (!confirmed || !context.mounted) return;
+                                final deleted =
+                                    await viewModel.deleteConversation(
+                                  otherUserId: msg.userId,
+                                  petId: msg.petId,
+                                  petName: msg.petName,
+                                );
+                                if (deleted && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text('Chat deleted'),
+                                      duration: Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );

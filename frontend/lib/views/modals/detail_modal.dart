@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/cupertino.dart';
+import 'package:petadoption/custom_widgets/delete_pet_dialog.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import '../../custom_widgets/adoption_fee_section.dart';
 import '../../custom_widgets/breed_recognition_panel.dart';
@@ -8,12 +9,14 @@ import '../../custom_widgets/pet_location_map_card.dart';
 import '../../custom_widgets/xai_compatibility_card.dart';
 import '../../custom_widgets/zoomable_pet_image_viewer.dart';
 import '../../custom_widgets/download_pet_image_button.dart';
+import '../../helpers/current_location.dart';
 import '../../helpers/locator.dart';
 import '../../services/global_service.dart';
 import '../../services/navigation_service.dart';
 import 'admin_modals/pet_edit_modal.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
 import 'package:provider/provider.dart';
 import '../../custom_widgets/appwidget.dart';
@@ -309,6 +312,11 @@ class DetailModal extends StatelessWidget {
             userRole == 'admin';
     final isAdopter = userRole == 'adopter' && !viewModel.isNgo;
     final canCheckBreed = !isAdopter && isOwnerOrDonor;
+    final isSelfListing = currentUserId != null &&
+        pet.donorId != null &&
+        pet.donorId == currentUserId;
+    final double? distanceKm =
+        isSelfListing ? null : locator<CurrentLocation>().distanceToPet(pet);
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(bottom: screenHeight * 0.02),
@@ -438,7 +446,7 @@ class DetailModal extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (pet.distanceKm != null) ...[
+              if (distanceKm != null) ...[
                 SizedBox(width: screenWidth * 0.015),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -447,7 +455,7 @@ class DetailModal extends StatelessWidget {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    "${pet.distanceKm!.toStringAsFixed(1)} km away",
+                    "${distanceKm.toStringAsFixed(1)} km away",
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.bold,
@@ -565,7 +573,7 @@ class DetailModal extends StatelessWidget {
                   screenWidth,
                   screenHeight,
                   "Age",
-                  pet.age?.toString() ?? "N/A",
+                  PetAgeFormatter.format(pet, fallback: "N/A"),
                 ),
               ),
               SizedBox(width: screenWidth * 0.02),
@@ -638,7 +646,7 @@ class DetailModal extends StatelessWidget {
             latitude: pet.latitude,
             longitude: pet.longitude,
             locationLabel: pet.locationLabel ?? pet.location,
-            distanceKm: pet.distanceKm,
+            distanceKm: distanceKm,
           ),
           const SizedBox(height: 16),
 
@@ -809,36 +817,118 @@ class DetailModal extends StatelessWidget {
 
                   // 2. Else if pet.ownerId == currentUserId: Show Manage Listing / Edit Pet
                   if (isSelfListing) {
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        const YourListingBadge(),
-                        const SizedBox(width: 12),
-                        ElevatedButton.icon(
-                          onPressed: () async {
-                            await locator<NavigationService>().pushModalBottom(
-                              Routes.pet_edit_modal,
-                              data: PetEditModal(pet: pet),
-                            );
-                          },
-                          icon: const Icon(Icons.edit,
-                              size: 18, color: Colors.white),
-                          label: const Text(
-                            'Edit Pet',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.bold,
+                        if (pet.hasIncompleteCareProfile) ...[
+                          ActionChip(
+                            onPressed: () async {
+                              final updated = await locator<NavigationService>()
+                                  .pushModalBottom(
+                                Routes.pet_edit_modal,
+                                data: PetEditModal(
+                                  pet: pet,
+                                  expandCareProfile: true,
+                                ),
+                              );
+                              if (updated == true && context.mounted) {
+                                await viewModel.getData(pet);
+                              }
+                            },
+                            avatar: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 16,
+                              color: Color(0xFFE67E00),
                             ),
+                            label: const Text(
+                              'Complete Care Profile',
+                              style: TextStyle(
+                                color: Color(0xFF3D1B00),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                            backgroundColor: const Color(0xFFFAF6F0),
+                            side: BorderSide(
+                              color: const Color(0xFFE67E00)
+                                  .withValues(alpha: 0.6),
+                            ),
+                            shape: const StadiumBorder(),
                           ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF522501),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            padding: EdgeInsets.symmetric(
-                              vertical: screenHeight * 0.02,
-                              horizontal: screenWidth * 0.06,
-                            ),
+                          const SizedBox(height: 8),
+                        ],
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const YourListingBadge(),
+                              const SizedBox(width: 8),
+                              ElevatedButton.icon(
+                                onPressed: () async {
+                                  final updated =
+                                      await locator<NavigationService>()
+                                          .pushModalBottom(
+                                    Routes.pet_edit_modal,
+                                    data: PetEditModal(pet: pet),
+                                  );
+                                  if (updated == true && context.mounted) {
+                                    await viewModel.getData(pet);
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.edit,
+                                  size: 17,
+                                  color: Color(0xFFFAF6F0),
+                                ),
+                                label: const Text(
+                                  'Edit Pet',
+                                  style: TextStyle(
+                                    color: Color(0xFFFAF6F0),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF3D1B00),
+                                  foregroundColor: const Color(0xFFFAF6F0),
+                                  shape: const StadiumBorder(),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 16,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ElevatedButton.icon(
+                                onPressed: () => confirmAndDeletePetListing(
+                                  context,
+                                  pet,
+                                  closeModalOnSuccess: true,
+                                ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 17,
+                                  color: Color(0xFFFAF6F0),
+                                ),
+                                label: const Text(
+                                  'Delete',
+                                  style: TextStyle(
+                                    color: Color(0xFFFAF6F0),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF3D1B00),
+                                  foregroundColor: const Color(0xFFFAF6F0),
+                                  shape: const StadiumBorder(),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 11,
+                                    horizontal: 16,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],

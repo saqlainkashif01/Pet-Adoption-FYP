@@ -8,6 +8,7 @@ import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/helpers/constants.dart';
+import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:provider/provider.dart';
@@ -604,25 +605,36 @@ class _PetCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (pet.distanceKm != null) ...[
-                          const SizedBox(width: 4),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1.5),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFF7700).withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '${pet.distanceKm!.toStringAsFixed(1)} km away',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: Color(0xFFD35400),
+                        Builder(builder: (context) {
+                          final distanceKm =
+                              locator<CurrentLocation>().distanceToPet(pet);
+                          if (distanceKm == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const SizedBox(width: 4),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 5, vertical: 1.5),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFF7700)
+                                      .withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${distanceKm.toStringAsFixed(1)} km away',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFFD35400),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        ],
+                            ],
+                          );
+                        }),
                       ],
                     ),
                   ],

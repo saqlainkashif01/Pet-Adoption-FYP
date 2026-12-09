@@ -13,7 +13,14 @@ String formatPkrAmount(int amount) {
   return 'PKR ${amount < 0 ? '-' : ''}${buffer.toString()}';
 }
 
-String? validateAdoptionFeeSelection(bool? isFree, String feeText) {
+String? validateAdoptionFeeSelection(
+  bool? isFree,
+  String feeText, {
+  bool isVerifiedNgo = true,
+}) {
+  if (!isVerifiedNgo) {
+    return null;
+  }
   if (isFree == null) {
     return 'Please select Free Adoption or specify a Care Fee in PKR';
   }
@@ -31,6 +38,7 @@ class AdoptionFeeSection extends StatelessWidget {
   final ValueChanged<bool> onModeChanged;
   final TextEditingController feeController;
   final bool enabled;
+  final bool isVerifiedNgo;
 
   const AdoptionFeeSection({
     super.key,
@@ -38,15 +46,86 @@ class AdoptionFeeSection extends StatelessWidget {
     required this.onModeChanged,
     required this.feeController,
     this.enabled = true,
+    this.isVerifiedNgo = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    if (!isVerifiedNgo) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAF6F0),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: const Color(0xFFE67E00).withValues(alpha: 0.4),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.volunteer_activism_outlined,
+                    size: 18,
+                    color: Color(0xFF3D1B00),
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Rehoming Terms: ',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF3D1B00),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F5E9),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF2E7D32).withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: const Text(
+                      'Free Adoption (PKR 0)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF2E7D32),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Individual rehoming is free on PetMatch AI. Care fees are reserved for verified NGOs.',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: const Color(0xFF3D1B00).withValues(alpha: 0.78),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return FormField<bool?>(
       key: ValueKey('adoption_fee_${isFree ?? "unset"}'),
       initialValue: isFree,
-      validator: (_) =>
-          validateAdoptionFeeSelection(isFree, feeController.text),
+      validator: (_) => validateAdoptionFeeSelection(
+        isFree,
+        feeController.text,
+        isVerifiedNgo: isVerifiedNgo,
+      ),
       builder: (field) {
         final hasError = field.hasError;
         return Padding(
@@ -54,11 +133,32 @@ class AdoptionFeeSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Padding(
+                padding: EdgeInsets.only(left: 4, bottom: 4),
+                child: Text(
+                  'Rehoming Terms',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF3D1B00),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 4, bottom: 8),
+                child: Text(
+                  'Verified NGOs may list a Care Fee to recover vaccination, medical, and shelter costs',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: const Color(0xFF3D1B00).withValues(alpha: 0.75),
+                  ),
+                ),
+              ),
               Row(
                 children: [
                   Expanded(
                     child: _FeePillButton(
-                      label: 'Free Adoption',
+                      label: 'Free Adoption (PKR 0)',
                       icon: Icons.volunteer_activism_outlined,
                       selected: isFree == true,
                       hasError: hasError && isFree == null,

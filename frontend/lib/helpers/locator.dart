@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
+import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/image_processor.dart';
 import 'package:petadoption/services/error_reporting_service.dart';
 import 'package:petadoption/services/logging_service.dart';
@@ -53,6 +54,7 @@ class LocatorInjector {
       locator.registerLazySingleton(() => NavigationService());
       locator.registerLazySingleton(() => PrefService());
       locator.registerLazySingleton(() => NetworkService());
+      locator.registerLazySingleton(() => CurrentLocation());
 
       // 2. LOGGING SERVICE (Needed by GlobalService)
       locator.registerLazySingleton(() => LoggingService());

@@ -31,6 +31,13 @@ class Meetup {
   String? paymentRequestStatus;
   String? status;
   String? petStatus;
+  String? petImage;
+  String? venueType;
+  String? notes;
+  String? rescheduleNote;
+  String? proposedTime;
+  String? adopterRole;
+  String? adopterTrustStatus;
   bool? petIsAdopted;
   bool? petIsFree;
   int? petAdoptionFeePkr;
@@ -82,6 +89,13 @@ class Meetup {
     this.paymentRequestStatus,
     this.status,
     this.petStatus,
+    this.petImage,
+    this.venueType,
+    this.notes,
+    this.rescheduleNote,
+    this.proposedTime,
+    this.adopterRole,
+    this.adopterTrustStatus,
     this.petIsAdopted,
     this.petIsFree,
     this.petAdoptionFeePkr,
@@ -126,6 +140,13 @@ class Meetup {
       paymentRequestStatus: json['payment_request_status']?.toString(),
       status: json['status']?.toString(),
       petStatus: (json['pet_status'] ?? json['petStatus'])?.toString(),
+      petImage: json['pet_image']?.toString(),
+      venueType: json['venue_type']?.toString(),
+      notes: json['notes']?.toString(),
+      rescheduleNote: json['reschedule_note']?.toString(),
+      proposedTime: json['proposed_time']?.toString(),
+      adopterRole: json['adopter_role']?.toString(),
+      adopterTrustStatus: json['adopter_trust_status']?.toString(),
       petIsAdopted: json['pet_is_adopted'] == true ||
           json['pet_is_adopted'] == 1 ||
           json['pet_is_adopted']?.toString() == '1' ||
@@ -219,6 +240,10 @@ class Meetup {
     if (paymentRequestStatus != null) {
       data['payment_request_status'] = paymentRequestStatus;
     }
+    if (venueType != null) data['venue_type'] = venueType;
+    if (notes != null) data['notes'] = notes;
+    if (rescheduleNote != null) data['reschedule_note'] = rescheduleNote;
+    if (proposedTime != null) data['proposed_time'] = proposedTime;
     return data;
   }
 }

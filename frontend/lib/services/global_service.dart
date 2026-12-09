@@ -16,11 +16,18 @@ class GlobalService {
   User? _user;
 
   User? getuser() => _user;
-  User? setuser(User? value) {
+  User? setuser(User? value, {bool resetActiveRole = true}) {
+    final bool userChanged =
+        value == null || _user == null || value.userId != _user!.userId;
     _user = value;
-    // Every login / session restore starts in the account's primary role.
-    _activeRole = null;
-    activeRoleNotifier.value = activeRole;
+    if (resetActiveRole || userChanged) {
+      // Every login / session restore starts in the account's primary role.
+      _activeRole = null;
+      activeRoleNotifier.value = activeRole;
+    } else if (isNgoUser || primaryRole.toLowerCase() == 'admin') {
+      _activeRole = null;
+      activeRoleNotifier.value = activeRole;
+    }
     return _user;
   }
 
@@ -32,7 +39,10 @@ class GlobalService {
   String get primaryRole => _user?.role ?? '';
 
   /// Role the current session is acting as (defaults to [primaryRole]).
-  String get activeRole => _activeRole ?? primaryRole;
+  String get activeRole =>
+      (isNgoUser || primaryRole.toLowerCase() == 'admin')
+          ? primaryRole
+          : (_activeRole ?? primaryRole);
 
   bool get isNgoUser =>
       primaryRole.toLowerCase() == 'ngo' ||

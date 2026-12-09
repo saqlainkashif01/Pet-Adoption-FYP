@@ -1,6 +1,7 @@
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:petadoption/custom_widgets/delete_pet_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
@@ -9,7 +10,9 @@ import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/lifestyle_recommendations.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/api_error_helper.dart';
+import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/locator.dart';
+import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/viewModel/home_view_model.dart';
@@ -1030,6 +1033,34 @@ class HomePage extends StatelessWidget {
                                 left: 6,
                                 child: YourListingBadge(compact: true),
                               ),
+                            if (currentUserId != null &&
+                                (pet.donorId == currentUserId ||
+                                    pet.ownerId == currentUserId) &&
+                                !pet.isAdoptedClean &&
+                                (pet.status ?? '').trim().toLowerCase() !=
+                                    'adopted')
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: Material(
+                                  color: const Color(0xFF3D1B00),
+                                  shape: const CircleBorder(),
+                                  elevation: 1.5,
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => confirmAndDeletePetListing(
+                                        context, pet),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                        color: Color(0xFFFAF6F0),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                         Padding(
@@ -1174,7 +1205,7 @@ class HomePage extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${pet.age ?? 0} years old',
+                                PetAgeFormatter.format(pet),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -1215,26 +1246,41 @@ class HomePage extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  if (pet.distanceKm != null) ...[
-                                    const SizedBox(width: 4),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 5, vertical: 1.5),
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFFFF7700)
-                                            .withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '${pet.distanceKm!.toStringAsFixed(1)} km away',
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: Color(0xFFD35400),
+                                  Builder(builder: (context) {
+                                    final isSelfListing = currentUserId != null &&
+                                        pet.donorId == currentUserId;
+                                    final distanceKm = isSelfListing
+                                        ? null
+                                        : locator<CurrentLocation>()
+                                            .distanceToPet(pet);
+                                    if (distanceKm == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 5, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFF7700)
+                                                .withValues(alpha: 0.15),
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '${distanceKm.toStringAsFixed(1)} km away',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: Color(0xFFD35400),
+                                            ),
+                                          ),
                                         ),
-                                      ),
-                                    ),
-                                  ],
+                                      ],
+                                    );
+                                  }),
                                 ],
                               ),
                             ],

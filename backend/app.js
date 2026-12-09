@@ -122,6 +122,8 @@ require('./api/stray/stray.setup').setupStrayReportsTable();
 require('./routes/welfareRoutes').setupWelfareTables();
 require('./api/pet/pet.setup').setupPetGeolocationColumns();
 require('./api/pet/pet.setup').setupPetAdoptionFeeColumns();
+require('./api/pet/pet.setup').setupPetAgeColumns();
+require('./api/pet/pet.setup').setupPetBreedConfidenceColumn();
 require('./api/notification/notification.setup').setupNotificationsTable();
 require('./api/auth/password_reset').setupPasswordResetsTable();
 require('./routes/adoption.setup').setupAdoptionTables();

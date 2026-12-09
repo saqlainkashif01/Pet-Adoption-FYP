@@ -40,6 +40,8 @@ class User extends IHiveBaseModel<User> {
   int completedAdoptionsCount;
   int onTimeCheckinsCount;
   int maxOverdueDays;
+  double? latitude;
+  double? longitude;
 
   User({
     required this.userId,
@@ -61,6 +63,8 @@ class User extends IHiveBaseModel<User> {
     this.completedAdoptionsCount = 0,
     this.onTimeCheckinsCount = 0,
     this.maxOverdueDays = 0,
+    this.latitude,
+    this.longitude,
   });
 
   bool get isNgo => (role ?? '').trim().toLowerCase() == 'ngo';
@@ -86,6 +90,12 @@ class User extends IHiveBaseModel<User> {
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
+  static double? _parseDouble(dynamic value) {
+    if (value is double) return value;
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '');
+  }
+
   factory User.fromJson(Map<String, dynamic> json) => User(
       userId: json["user_id"]?.toString() ?? "",
       email: json["email"],
@@ -105,7 +115,9 @@ class User extends IHiveBaseModel<User> {
       trustTier: json["trust_tier"]?.toString(),
       completedAdoptionsCount: _parseInt(json["completed_adoptions_count"]),
       onTimeCheckinsCount: _parseInt(json["on_time_checkins_count"]),
-      maxOverdueDays: _parseInt(json["max_overdue_days"]));
+      maxOverdueDays: _parseInt(json["max_overdue_days"]),
+      latitude: _parseDouble(json["latitude"]),
+      longitude: _parseDouble(json["longitude"]));
 
   @override
   User fromJson(Map<String, dynamic> json) => User.fromJson(json);

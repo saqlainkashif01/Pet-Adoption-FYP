@@ -1,5 +1,6 @@
 const router = require('express').Router();
 const fs = require('node:fs');
+const path = require('node:path');
 const crypto = require('node:crypto');
 const db = require('../../config/database').promise();
 const { checkToken } = require('../auth/token_validation');
@@ -7,6 +8,7 @@ const { addPetValidation } = require('../../validation/pet/pet.validation');
 const upload = require('../middleware/upload');
 const { success, failure, isAdmin } = require('../common/response');
 const pets = require('./pet.store');
+const { resolvePetAgeInput } = require('./pet.age');
 router.use(checkToken);
 
 function cleanupUploadedFile(req) {
@@ -76,11 +78,168 @@ function resolveAdoptionFee(rawIsFree, rawFee, rawReason) {
   const feeReason = trimmedReason ? trimmedReason.slice(0, 120) : null;
   return { is_free: 0, adoption_fee_pkr: parsedFee, fee_reason: feeReason };
 }
+
+const CARE_FEE_FORBIDDEN_MSG = 'Only verified NGOs can set a Care Fee. Individual donor listings must be Free Adoption.';
+const VERIFIED_KYC_STATUSES = ['verified', 'approved', 'valid', 'done'];
+
+function isAttemptingCareFee(rawIsFree, rawFee) {
+  const feeNum = rawFee !== undefined && rawFee !== null && String(rawFee).trim() !== ''
+    ? Number(rawFee)
+    : 0;
+  const nonFreeFlag = rawIsFree === false ||
+    rawIsFree === 0 ||
+    String(rawIsFree ?? '').trim().toLowerCase() === 'false' ||
+    String(rawIsFree ?? '').trim() === '0';
+  return (Number.isFinite(feeNum) && feeNum > 0) || nonFreeFlag;
+}
+
+async function canSetCareFee(req, ownerRow = null) {
+  if (isAdmin(req)) return { allowed: true };
+  const role = String(req.user?.role || ownerRow?.role || '').trim().toLowerCase();
+  if (role !== 'ngo') {
+    return { allowed: false, message: CARE_FEE_FORBIDDEN_MSG };
+  }
+  let vStatus = String(ownerRow?.verification_status || req.user?.verification_status || '').trim().toLowerCase();
+  if (!VERIFIED_KYC_STATUSES.includes(vStatus)) {
+    const [uRows] = await db.query('SELECT verification_status FROM users WHERE user_id = ? LIMIT 1', [req.user.id]);
+    vStatus = String(uRows[0]?.verification_status || '').trim().toLowerCase();
+  }
+  if (!VERIFIED_KYC_STATUSES.includes(vStatus)) {
+    const [uvRows] = await db.query('SELECT verification_status FROM user_verifications WHERE user_id = ? LIMIT 1', [req.user.id]);
+    vStatus = String(uvRows[0]?.verification_status || '').trim().toLowerCase();
+  }
+  if (!VERIFIED_KYC_STATUSES.includes(vStatus)) {
+    return { allowed: false, message: CARE_FEE_FORBIDDEN_MSG };
+  }
+  return { allowed: true };
+}
 const owns = (req, pet) => isAdmin(req) || String(pet.user_id || pet.donor_id) === String(req.user.id);
 const canListOrManage = (req) => isAdmin(req) || ['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase());
 const canEdit = (req, pet) => isAdmin(req) ||
   (['donor', 'adopter', 'ngo'].includes(String(req.user.role).toLowerCase()) && owns(req, pet));
 const visible = (req, pet) => owns(req, pet) || String(pet.is_approved || '').toLowerCase() === 'approved';
+
+function normalizeBreedLabel(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
+
+function extractBreedConfidence(recognition, targetBreedName = null, rawFallback = null) {
+  const candidates = Array.isArray(recognition?.candidates) ? recognition.candidates : [];
+  if (candidates.length > 0) {
+    const normalizedTarget = normalizeBreedLabel(targetBreedName);
+    const matched = normalizedTarget
+      ? candidates.find((c) => normalizeBreedLabel(c?.label) === normalizedTarget)
+      : null;
+    const rawScore = Number((matched || candidates[0])?.score);
+    if (Number.isFinite(rawScore)) {
+      const clamped = Math.max(0, Math.min(1, rawScore));
+      return Number(clamped.toFixed(4));
+    }
+  }
+  if (rawFallback != null && rawFallback !== '') {
+    const num = Number(rawFallback);
+    if (Number.isFinite(num)) {
+      const normalized = num > 1 ? num / 100 : num;
+      return Number(Math.max(0, Math.min(1, normalized)).toFixed(4));
+    }
+  }
+  return null;
+}
+
+function getBaselineBreedConfidence(pet) {
+  if (pet?.breed_confidence != null && pet.breed_confidence !== '' && Number.isFinite(Number(pet.breed_confidence))) {
+    return Number(pet.breed_confidence);
+  }
+  const { parseProfile } = require('../recommendation/profile');
+  const storedRec = parseProfile(pet?.recognition);
+  return extractBreedConfidence(storedRec, pet?.breed);
+}
+
+function normalizeImagePathForCompare(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  try {
+    if (/^https?:\/\//i.test(raw)) {
+      return new URL(raw).pathname.replace(/^\/+/, '');
+    }
+  } catch (_) {}
+  return raw.replace(/^\/+/, '');
+}
+
+async function hasActiveAdoptionApplications(petId) {
+  const [rows] = await db.query(
+    "SELECT application_id FROM adoption_applications WHERE pet_id = ? AND LOWER(status) IN ('pending', 'approved', 'completed') LIMIT 1",
+    [petId],
+  );
+  return rows.length > 0;
+}
+
+async function validateReplacementPhotoAgainstPet(filePath, pet) {
+  const inference = require('../recognition/inference');
+  let prediction;
+  try {
+    prediction = await inference.recognize(fs.readFileSync(filePath));
+  } catch (err) {
+    return {
+      ok: false,
+      message: 'Unable to verify replacement photo. Please upload a clear photo of the same pet.',
+    };
+  }
+
+  const predictedSpecies = String(prediction?.species || '').trim().toLowerCase();
+  const existingSpecies = String(pet.animal || pet.category || '').trim().toLowerCase();
+  if (!predictedSpecies || (existingSpecies && predictedSpecies !== existingSpecies)) {
+    return {
+      ok: false,
+      message: 'Photo rejected: this appears to be a different animal (species mismatch). Please create a new listing instead.',
+    };
+  }
+
+  const candidates = Array.isArray(prediction?.candidates) ? prediction.candidates : [];
+  const topCandidate = candidates.length > 0 ? candidates[0] : null;
+  const predictedBreed = String(topCandidate?.label || '').trim();
+  const newConfidence = Number(topCandidate?.score ?? 0);
+
+  if (!topCandidate || !predictedBreed || !Number.isFinite(newConfidence) || newConfidence < 0.40) {
+    return {
+      ok: false,
+      message: 'Photo rejected: breed confidence is below 40% or animal is unclear. Please upload a clearer photo of the same pet.',
+    };
+  }
+
+  const existingBreed = String(pet.breed || '').trim();
+  const normalizedExisting = normalizeBreedLabel(existingBreed);
+  const normalizedPredicted = normalizeBreedLabel(predictedBreed);
+  if (
+    existingBreed &&
+    normalizedExisting !== 'unknown' &&
+    normalizedExisting !== 'mixed breed' &&
+    normalizedPredicted !== normalizedExisting
+  ) {
+    return {
+      ok: false,
+      message: 'Photo rejected: this appears to be a different animal (breed mismatch). Please create a new listing instead.',
+    };
+  }
+
+  const baselineConfidence = getBaselineBreedConfidence(pet);
+  if (baselineConfidence !== null && Math.abs(newConfidence - baselineConfidence) >= 0.10) {
+    return {
+      ok: false,
+      message: 'Photo rejected: this appears to be a different animal (>=10% breed difference). Please create a new listing instead.',
+    };
+  }
+
+  return {
+    ok: true,
+    prediction,
+    breedConfidence: Number(newConfidence.toFixed(4)),
+  };
+}
 
 async function list(req, res, field, value) {
   const conditions = []; const values = [];
@@ -231,7 +390,7 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   );
 
   const donorId = isAdmin(req) ? body.donor_id : req.user.id;
-  const [owners] = await db.query('SELECT user_id, name, org_name, organization_name FROM users WHERE user_id=?', [donorId]);
+  const [owners] = await db.query('SELECT user_id, name, role, verification_status, org_name, organization_name FROM users WHERE user_id=?', [donorId]);
   if (!owners.length) return failure(res, 400, 'Donor does not exist');
   const ownerDisplayName = owners[0].org_name || owners[0].organization_name || owners[0].name || 'Pet Owner';
   await db.query('INSERT IGNORE INTO donors (donor_id,name) VALUES (?,?)', [donorId, ownerDisplayName]);
@@ -239,15 +398,30 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   const lng = (body.longitude !== undefined && body.longitude !== null && body.longitude !== '' && !isNaN(Number(body.longitude))) ? Number(body.longitude) : null;
   const locLabel = (body.location_label !== undefined && body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
 
-  const feeResult = resolveAdoptionFee(body.is_free, body.adoption_fee_pkr, body.fee_reason);
+  const rawIncomingFee = body.adoption_fee_pkr !== undefined ? body.adoption_fee_pkr : body.adoption_fee;
+  if (isAttemptingCareFee(body.is_free, rawIncomingFee)) {
+    const careFeeAuth = await canSetCareFee(req, owners[0]);
+    if (!careFeeAuth.allowed) return failure(res, 403, careFeeAuth.message);
+  }
+  const isIndividualDonor = !isAdmin(req) && String(req.user?.role || owners[0]?.role || '').trim().toLowerCase() !== 'ngo';
+  const feeResult = isIndividualDonor
+    ? { is_free: 1, adoption_fee_pkr: 0, fee_reason: null }
+    : resolveAdoptionFee(body.is_free, rawIncomingFee, body.fee_reason);
   if (feeResult.error) return failure(res, 400, feeResult.error);
 
+  const ageResult = resolvePetAgeInput(body.age, body.age_display);
+  if (ageResult.error) return failure(res, 400, ageResult.error);
+
   const [result] = await db.query(`INSERT INTO pets
-    (donor_id,user_id,name,type_id,breed_id,breed,age,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label,is_free,adoption_fee_pkr,fee_reason)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
-    body.age, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live,
+    (donor_id,user_id,name,type_id,breed_id,breed,age,age_display,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label,is_free,adoption_fee_pkr,fee_reason)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
+    ageResult.ageNumeric, ageResult.ageDisplay, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live,
     lat, lng, locLabel, feeResult.is_free, feeResult.adoption_fee_pkr, feeResult.fee_reason]);
-  await db.query('UPDATE pets SET care_profile=?,recognition=? WHERE pet_id=?', [JSON.stringify(body.care_profile || {}), recognition ? JSON.stringify(recognition) : null, result.insertId]);
+  const breedConfidence = extractBreedConfidence(recognition, resolvedBreedName, body.breed_confidence);
+  await db.query(
+    'UPDATE pets SET care_profile=?,recognition=?,breed_confidence=? WHERE pet_id=?',
+    [JSON.stringify(body.care_profile || {}), recognition ? JSON.stringify(recognition) : null, breedConfidence, result.insertId],
+  );
   try {
     const { extract1280FeatureVector } = require('../../routes/welfareRoutes');
     const embedding = await extract1280FeatureVector(imageUrl, resolvedBreedName, body.name);
@@ -269,13 +443,81 @@ async function update(req, res) {
   const pet = await pets.find(id);
   if (!pet) return failure(res, 404, 'Pet not found');
   if (!canEdit(req, pet)) return failure(res, 403, 'Only donors and listing owners can update their own listings');
-  const allowed = ['name','age','gender','description','breed_id','breed','type_id','category','image_url','status','is_live','care_profile','recognition','latitude','longitude','location_label','is_free','adoption_fee_pkr','fee_reason'];
+  const allowed = ['name','age','age_display','description','image_url','status','is_live','care_profile','recognition','breed_confidence','latitude','longitude','location_label','is_free','adoption_fee_pkr','fee_reason'];
   if (isAdmin(req)) allowed.push('is_approved', 'rejection_reason');
   const rawBody = req.body || {};
+
+  // 1. Enforce strict identity immutability (species, breed, gender)
+  const lockedIdentityError = 'Species, breed, and gender are locked on existing listings. Create a new listing for a different pet.';
+  const existingSpeciesName = String(pet.animal || pet.category || '').trim().toLowerCase();
+  const existingTypeId = pet.type_id != null ? String(pet.type_id).trim() : '';
+
+  const incomingTypeId = rawBody.type_id ?? rawBody.animal_id;
+  if (incomingTypeId != null && String(incomingTypeId).trim() !== '' && existingTypeId && String(incomingTypeId).trim() !== existingTypeId) {
+    return failure(res, 400, lockedIdentityError);
+  }
+  const incomingSpecies = rawBody.species ?? rawBody.animal ?? rawBody.category ?? rawBody.animal_type;
+  if (incomingSpecies != null && String(incomingSpecies).trim() !== '') {
+    const normalizedIncomingSpecies = String(incomingSpecies).trim().toLowerCase();
+    if (/^\d+$/.test(normalizedIncomingSpecies)) {
+      if (existingTypeId && normalizedIncomingSpecies !== existingTypeId) {
+        return failure(res, 400, lockedIdentityError);
+      }
+    } else if (existingSpeciesName && normalizedIncomingSpecies !== existingSpeciesName) {
+      return failure(res, 400, lockedIdentityError);
+    }
+  }
+
+  const existingBreedName = normalizeBreedLabel(pet.breed);
+  if (rawBody.breed != null && String(rawBody.breed).trim() !== '') {
+    if (existingBreedName && normalizeBreedLabel(rawBody.breed) !== existingBreedName) {
+      return failure(res, 400, lockedIdentityError);
+    }
+  }
+  if (rawBody.breed_id != null && String(rawBody.breed_id).trim() !== '') {
+    const incomingBreedIdNum = Number(rawBody.breed_id);
+    const existingBreedIdNum = Number(pet.breed_id);
+    if (Number.isFinite(incomingBreedIdNum) && incomingBreedIdNum > 0 && Number.isFinite(existingBreedIdNum) && existingBreedIdNum > 0 && incomingBreedIdNum !== existingBreedIdNum) {
+      return failure(res, 400, lockedIdentityError);
+    }
+  }
+
+  if (rawBody.gender != null && String(rawBody.gender).trim() !== '') {
+    const existingGender = String(pet.gender || '').trim().toLowerCase();
+    if (existingGender && String(rawBody.gender).trim().toLowerCase() !== existingGender) {
+      return failure(res, 400, lockedIdentityError);
+    }
+  }
+
+  // 2. Block photo changes once adoption applications exist & enforce < 10% breed-variance gate
+  const existingImgNorm = normalizeImagePathForCompare(pet.image_url);
+  const incomingUrlRaw = rawBody.image_url !== undefined ? rawBody.image_url : rawBody.image;
+  const incomingUrlNorm = incomingUrlRaw !== undefined ? normalizeImagePathForCompare(incomingUrlRaw) : '';
+  const isUrlChanged = incomingUrlRaw !== undefined && incomingUrlNorm !== '' && incomingUrlNorm !== existingImgNorm;
+  const isPhotoChanging = Boolean(req.file) || isUrlChanged;
+
+  if (isPhotoChanging) {
+    const activeAppsExist = await hasActiveAdoptionApplications(id);
+    if (activeAppsExist) {
+      return failure(res, 403, 'Listing photo cannot be changed while adoption applications are active.');
+    }
+    if (!req.file && isUrlChanged) {
+      return failure(res, 400, 'Please upload a replacement photo file so we can verify it matches your pet.');
+    }
+  }
+
   const body = { ...rawBody };
   delete body.category;
   delete body.recognition;
   delete body.image_url;
+  delete body.breed_confidence;
+  delete body.type_id;
+  delete body.animal_id;
+  delete body.animal_type;
+  delete body.breed_id;
+  delete body.breed;
+  delete body.gender;
+
   let parsedRecognition = null;
   if (body.recognition_token) {
     parsedRecognition = require('../recognition/receipt').read(body.recognition_token, req.user.id);
@@ -284,17 +526,20 @@ async function update(req, res) {
   }
   const hasExistingImage = Boolean(pet.image_url && String(pet.image_url).trim());
   if (req.file) {
+    const photoGate = await validateReplacementPhotoAgainstPet(req.file.path, pet);
+    if (!photoGate.ok) {
+      return failure(res, 400, photoGate.message);
+    }
     body.image_url = `/uploads/${req.file.filename}`;
+    body.breed_confidence = photoGate.breedConfidence;
+    if (!body.recognition) {
+      const { probabilities, ...recSummary } = photoGate.prediction;
+      body.recognition = JSON.stringify(recSummary);
+    }
     const hash = crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex');
-    if (parsedRecognition) {
-      if (parsedRecognition.image_sha256 && parsedRecognition.image_sha256 !== hash) {
-        body.recognition = null;
-      }
-    } else {
-      const storedRec = require('../recommendation/profile').parseProfile(pet.recognition);
-      if (storedRec.image_sha256 !== hash) {
-        body.recognition = null;
-      }
+    if (parsedRecognition && parsedRecognition.image_sha256 && parsedRecognition.image_sha256 !== hash) {
+      const { probabilities, ...recSummary } = photoGate.prediction;
+      body.recognition = JSON.stringify(recSummary);
     }
   } else if (rawBody.image_url !== undefined) {
     const trimmedUrl = rawBody.image_url == null ? '' : String(rawBody.image_url).trim();
@@ -312,8 +557,46 @@ async function update(req, res) {
   if (isAdmin(req) && body.is_approved === 'Approved' &&
       pet.is_approved !== 'Approved' && body.is_live == null) body.is_live = true;
   if (body.care_profile !== undefined && body.care_profile !== null) {
-    const { error, value } = require('../recommendation/profile').schema.validate(body.care_profile);
-    if (error) return failure(res,400,error.details[0].message);
+    const { schema, choices, parseProfile } = require('../recommendation/profile');
+    const rawCare = typeof body.care_profile === 'string'
+      ? parseProfile(body.care_profile)
+      : (typeof body.care_profile === 'object' ? body.care_profile : {});
+    const aliasMap = {
+      adult_size: 'size',
+      energy_level: 'energy',
+      grooming_needs: 'grooming',
+      noise_level: 'noise',
+      monthly_care_cost_level: 'care_budget',
+      owner_experience_needed: 'experience',
+      comfortable_with_children: 'children',
+      comfortable_with_cats: 'cats',
+      comfortable_with_dogs: 'dogs',
+      suitable_for_apartment_living: 'apartment',
+      daily_exercise_needed: 'exercise_minutes',
+      maximum_hours_comfortably_alone: 'max_hours_alone',
+    };
+    const normalizedCare = {};
+    for (const [key] of Object.entries(choices)) {
+      const aliasKey = Object.keys(aliasMap).find((k) => aliasMap[k] === key);
+      const rawVal = rawCare[key] !== undefined ? rawCare[key] : (aliasKey ? rawCare[aliasKey] : undefined);
+      if (rawVal === undefined) continue;
+      if (rawVal === null || String(rawVal).trim() === '') {
+        normalizedCare[key] = 'unknown';
+      } else {
+        normalizedCare[key] = String(rawVal).trim().toLowerCase();
+      }
+    }
+    for (const [numKey, aliasKey] of [['exercise_minutes', 'daily_exercise_needed'], ['max_hours_alone', 'maximum_hours_comfortably_alone']]) {
+      const rawVal = rawCare[numKey] !== undefined ? rawCare[numKey] : rawCare[aliasKey];
+      if (rawVal === undefined) continue;
+      if (rawVal === null || rawVal === '' || Number(rawVal) < 0) {
+        normalizedCare[numKey] = null;
+      } else {
+        normalizedCare[numKey] = Number(rawVal);
+      }
+    }
+    const { error, value } = schema.validate(normalizedCare);
+    if (error) return failure(res, 400, error.details[0].message);
     body.care_profile = JSON.stringify(value);
   }
   if (body.status != null && !['available', 'adopted', 'pending'].includes(String(body.status).trim().toLowerCase())) return failure(res, 400, 'Invalid pet status');
@@ -341,7 +624,12 @@ async function update(req, res) {
     body.category = animals[0].type_name.toLowerCase();
   }
   if (body.name != null && (typeof body.name !== 'string' || !body.name.trim() || body.name.length>100)) return failure(res,400,'Enter a valid pet name');
-  if (body.age != null && (!Number.isFinite(Number(body.age)) || Number(body.age)<0 || Number(body.age)>100)) return failure(res,400,'Enter a valid pet age');
+  if (body.age !== undefined || body.age_display !== undefined) {
+    const ageResult = resolvePetAgeInput(body.age !== undefined ? body.age : body.age_display, body.age_display);
+    if (ageResult.error) return failure(res, 400, ageResult.error);
+    body.age = ageResult.ageNumeric;
+    body.age_display = ageResult.ageDisplay;
+  }
   if (body.gender != null && !['Male','Female'].includes(body.gender)) return failure(res,400,'Choose Male or Female');
   if (body.description === null) body.description = '';
   if (body.is_live != null && ![true,false,0,1].includes(body.is_live)) return failure(res,400,'Invalid listing visibility');
@@ -369,15 +657,29 @@ async function update(req, res) {
   if (body.location_label !== undefined) {
     body.location_label = (body.location_label !== null && String(body.location_label).trim() !== '') ? String(body.location_label).trim() : null;
   }
-  if (rawBody.is_free !== undefined || rawBody.adoption_fee_pkr !== undefined || rawBody.fee_reason !== undefined) {
-    const effectiveIsFree = body.is_free !== undefined ? body.is_free : Boolean(pet.is_free);
-    const effectiveFee = body.adoption_fee_pkr !== undefined ? body.adoption_fee_pkr : pet.adoption_fee_pkr;
-    const effectiveReason = body.fee_reason !== undefined ? body.fee_reason : pet.fee_reason;
-    const feeResult = resolveAdoptionFee(effectiveIsFree, effectiveFee, effectiveReason);
-    if (feeResult.error) return failure(res, 400, feeResult.error);
-    body.is_free = feeResult.is_free;
-    body.adoption_fee_pkr = feeResult.adoption_fee_pkr;
-    body.fee_reason = feeResult.fee_reason;
+  if (rawBody.is_free !== undefined || rawBody.adoption_fee_pkr !== undefined || rawBody.adoption_fee !== undefined || rawBody.fee_reason !== undefined) {
+    const rawIncomingFee = body.adoption_fee_pkr !== undefined ? body.adoption_fee_pkr : body.adoption_fee;
+    if (isAttemptingCareFee(body.is_free, rawIncomingFee)) {
+      const careFeeAuth = await canSetCareFee(req);
+      if (!careFeeAuth.allowed) return failure(res, 403, careFeeAuth.message);
+    }
+    const isIndividualDonor = !isAdmin(req) && String(req.user?.role || '').trim().toLowerCase() !== 'ngo';
+    if (isIndividualDonor) {
+      body.is_free = 1;
+      body.adoption_fee_pkr = 0;
+      body.fee_reason = null;
+    } else {
+      const effectiveIsFree = body.is_free !== undefined
+        ? body.is_free
+        : (rawIncomingFee !== undefined && Number(rawIncomingFee) > 0 ? false : Boolean(pet.is_free));
+      const effectiveFee = rawIncomingFee !== undefined ? rawIncomingFee : pet.adoption_fee_pkr;
+      const effectiveReason = body.fee_reason !== undefined ? body.fee_reason : pet.fee_reason;
+      const feeResult = resolveAdoptionFee(effectiveIsFree, effectiveFee, effectiveReason);
+      if (feeResult.error) return failure(res, 400, feeResult.error);
+      body.is_free = feeResult.is_free;
+      body.adoption_fee_pkr = feeResult.adoption_fee_pkr;
+      body.fee_reason = feeResult.fee_reason;
+    }
   }
   const entries = allowed.filter(key => body[key] !== undefined).map(key => [key, body[key]]);
   if (!entries.length) return failure(res, 400, 'No listing changes supplied');
@@ -393,14 +695,23 @@ router.post('/upload-image/:id', requireVerifiedDonor, async (req, res, next) =>
   const pet = await pets.find(req.params.id);
   if (!pet) return failure(res, 404, 'Pet not found');
   if (!canEdit(req, pet)) return failure(res, 403, 'Only listing owners can change their own listing images');
+  if (await hasActiveAdoptionApplications(req.params.id)) {
+    return failure(res, 403, 'Listing photo cannot be changed while adoption applications are active.');
+  }
+  req.existingPet = pet;
   next();
 }, upload.single('image'), async (req, res) => {
   if (!req.file) return failure(res, 400, 'Choose an image to upload');
-  const [existing] = await db.query('SELECT recognition FROM pets WHERE pet_id=?',[req.params.id]);
-  const stored = require('../recommendation/profile').parseProfile(existing[0]?.recognition);
-  const hash = require('node:crypto').createHash('sha256').update(require('node:fs').readFileSync(req.file.path)).digest('hex');
-  if (stored.image_sha256 !== hash) await db.query('UPDATE pets SET recognition=NULL WHERE pet_id=?',[req.params.id]);
-  await db.query('UPDATE pets SET image_url=? WHERE pet_id=?', [`/uploads/${req.file.filename}`, req.params.id]);
+  const photoGate = await validateReplacementPhotoAgainstPet(req.file.path, req.existingPet);
+  if (!photoGate.ok) {
+    cleanupUploadedFile(req);
+    return failure(res, 400, photoGate.message);
+  }
+  const { probabilities, ...recSummary } = photoGate.prediction;
+  await db.query(
+    'UPDATE pets SET image_url=?, recognition=?, breed_confidence=? WHERE pet_id=?',
+    [`/uploads/${req.file.filename}`, JSON.stringify(recSummary), photoGate.breedConfidence, req.params.id],
+  );
   return success(res, pets.present(req, await pets.find(req.params.id)));
 });
 router.delete('/:id', async (req, res) => {
@@ -419,79 +730,183 @@ router.delete('/:id', async (req, res) => {
 
   const resolvedPetId = pet.pet_id;
 
-  // Donor / NGO ownership check intact for non-admin users
-  if (!isAdmin(req)) {
-    if (!canEdit(req, pet)) {
-      return failure(res, 403, 'Only listing owners can delete their own listings');
+  // Verify ownership (owner_id / user_id / donor_id)
+  const ownerIds = [pet.owner_id, pet.user_id, pet.donor_id]
+    .filter((v) => v != null && String(v).trim() !== '')
+    .map((v) => String(v).trim());
+  const isListingOwner = ownerIds.includes(String(req.user.id).trim());
+  if (!isAdmin(req) && !isListingOwner) {
+    return failure(res, 403, 'You can only delete your own pet listings.');
+  }
+
+  // 1. Block only completed adoptions
+  const completedAdoptionMsg =
+    'Completed adoptions cannot be permanently deleted so post-adoption welfare records remain intact.';
+  const isPetAdopted =
+    String(pet.status || '').trim().toLowerCase() === 'adopted' ||
+    Boolean(pet.is_adopted);
+  if (isPetAdopted) {
+    return failure(res, 409, completedAdoptionMsg);
+  }
+
+  try {
+    const [completedApps] = await db.query(
+      "SELECT application_id FROM adoption_applications WHERE pet_id = ? AND LOWER(status) = 'completed' LIMIT 1",
+      [resolvedPetId],
+    );
+    if (completedApps.length) {
+      return failure(res, 409, completedAdoptionMsg);
     }
-    const [meetups] = await db.query('SELECT meetup_id FROM MeetupRequest WHERE pet_id=? LIMIT 1', [resolvedPetId]);
-    if (meetups.length) {
-      return failure(res, 409, 'This pet has meetup records; unpublish the listing instead');
+  } catch (err) {
+    if (err.code !== 'ER_NO_SUCH_TABLE' && err.code !== 'ER_BAD_FIELD_ERROR') {
+      throw err;
     }
   }
 
-  // Clean cascading deletion
+  for (const meetupTable of ['MeetupRequest', 'meetups']) {
+    try {
+      const [completedMeetups] = await db.query(
+        `SELECT meetup_id FROM ${meetupTable} WHERE pet_id = ? AND LOWER(status) IN ('completed', 'adopted') LIMIT 1`,
+        [resolvedPetId],
+      );
+      if (completedMeetups.length) {
+        return failure(res, 409, completedAdoptionMsg);
+      }
+    } catch (err) {
+      if (err.code !== 'ER_NO_SUCH_TABLE' && err.code !== 'ER_BAD_FIELD_ERROR') {
+        throw err;
+      }
+    }
+  }
+
+  // 2. Cascade-clean non-completed dependent rows in child-to-parent order
   const connection = await db.getConnection();
+  const execIgnoreMissing = async (sql, params) => {
+    try {
+      await connection.query(sql, params);
+    } catch (err) {
+      if (err.code !== 'ER_NO_SUCH_TABLE' && err.code !== 'ER_BAD_FIELD_ERROR') {
+        throw err;
+      }
+    }
+  };
+
   try {
     await connection.beginTransaction();
 
-    // 1. Unlink stray reports converted to this pet
-    try {
-      await connection.query('UPDATE stray_reports SET converted_pet_id = NULL WHERE converted_pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    // Unlink stray reports converted to this pet
+    await execIgnoreMissing(
+      'UPDATE stray_reports SET converted_pet_id = NULL WHERE converted_pet_id = ?',
+      [resolvedPetId],
+    );
 
-    // 2. Unlink messages
-    try {
-      await connection.query('UPDATE Message SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
-    try {
-      await connection.query('UPDATE messages SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    // Unlink chat messages referencing this pet
+    await execIgnoreMissing('UPDATE Message SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('UPDATE messages SET pet_id = NULL WHERE pet_id = ?', [resolvedPetId]);
 
-    // 3. Meetup verifications & Meetup requests
-    try {
-      await connection.query('DELETE FROM meetup_verifications WHERE meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)', [resolvedPetId]);
-    } catch (_) {}
-    try {
-      await connection.query('DELETE FROM MeetupRequest WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    // Delete notifications referencing this pet or its meetups/applications
+    await execIgnoreMissing(
+      `DELETE FROM notifications
+       WHERE (type IN ('pet', 'pet_match', 'pet_approved', 'pet_rejected') AND reference_id = ?)
+          OR (type = 'meetup' AND reference_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?))
+          OR (type = 'adoption' AND reference_id IN (SELECT application_id FROM adoption_applications WHERE pet_id = ?))`,
+      [resolvedPetId, resolvedPetId, resolvedPetId],
+    );
+    await execIgnoreMissing('DELETE FROM notifications WHERE pet_id = ?', [resolvedPetId]);
 
-    // 4. Adoption applications
-    try {
-      await connection.query('DELETE FROM adoption_applications WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
-    try {
-      await connection.query('DELETE FROM applications WHERE meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)', [resolvedPetId]);
-    } catch (_) {}
+    // Delete adoption records & meetup child tables before meetups/applications
+    await execIgnoreMissing(
+      `DELETE FROM adoptions
+       WHERE pet_id = ?
+          OR meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)
+          OR application_id IN (SELECT application_id FROM adoption_applications WHERE pet_id = ?)`,
+      [resolvedPetId, resolvedPetId, resolvedPetId],
+    );
 
-    // 5. Pet return requests
-    try {
-      await connection.query('DELETE FROM pet_return_requests WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    for (const childTable of [
+      'meetup_verifications',
+      'SecureMeetup',
+      'applications',
+      'payment_intents',
+      'transfer_payment_requests',
+      'payments',
+    ]) {
+      await execIgnoreMissing(
+        `DELETE FROM ${childTable} WHERE meetup_id IN (SELECT meetup_id FROM MeetupRequest WHERE pet_id = ?)`,
+        [resolvedPetId],
+      );
+    }
 
-    // 6. Welfare checkins
-    try {
-      await connection.query('DELETE FROM welfare_checkins WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    await execIgnoreMissing('DELETE FROM MeetupRequest WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('DELETE FROM meetups WHERE pet_id = ?', [resolvedPetId]);
 
-    // 7. Favorites
-    try {
-      await connection.query('DELETE FROM favorites WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
-    try {
-      await connection.query('DELETE FROM favourites WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    // Adoption applications
+    await execIgnoreMissing('DELETE FROM adoption_applications WHERE pet_id = ?', [resolvedPetId]);
 
-    // 8. Healthinfo
-    try {
-      await connection.query('DELETE FROM healthinfo WHERE pet_id = ?', [resolvedPetId]);
-    } catch (_) {}
+    // Pet return & rehoming records (child-to-parent)
+    await execIgnoreMissing(
+      'DELETE FROM return_request_photos WHERE request_id IN (SELECT request_id FROM pet_return_requests WHERE pet_id = ?)',
+      [resolvedPetId],
+    );
+    await execIgnoreMissing(
+      `DELETE FROM rehoming_listings
+       WHERE pet_id = ?
+          OR new_pet_id = ?
+          OR request_id IN (SELECT request_id FROM pet_return_requests WHERE pet_id = ?)`,
+      [resolvedPetId, resolvedPetId, resolvedPetId],
+    );
+    await execIgnoreMissing('DELETE FROM pet_return_requests WHERE pet_id = ?', [resolvedPetId]);
 
-    // 9. Delete pet record
+    // Welfare checkins & checkups
+    await execIgnoreMissing('DELETE FROM welfare_checkins WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('DELETE FROM adoption_checkups WHERE pet_id = ?', [resolvedPetId]);
+
+    // Favorites / Bookmarks
+    await execIgnoreMissing('DELETE FROM favorites WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('DELETE FROM favourites WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('DELETE FROM bookmarks WHERE pet_id = ?', [resolvedPetId]);
+
+    // Healthinfo & user reports
+    await execIgnoreMissing('DELETE FROM healthinfo WHERE pet_id = ?', [resolvedPetId]);
+    await execIgnoreMissing('DELETE FROM user_reports WHERE pet_id = ?', [resolvedPetId]);
+
+    // Delete pet record
     await connection.query('DELETE FROM pets WHERE pet_id = ?', [resolvedPetId]);
 
     await connection.commit();
-    return success(res, { pet_id: resolvedPetId, message: 'Pet deleted successfully' });
+
+    // 10. Safely remove local uploaded image file if present
+    const rawImageUrl = String(pet.image_url || '').trim();
+    if (rawImageUrl) {
+      let relPath = rawImageUrl;
+      if (/^https?:\/\//i.test(relPath)) {
+        try {
+          relPath = new URL(relPath).pathname;
+        } catch (_) {}
+      }
+      relPath = relPath.replace(/^\/+/, '');
+      if (relPath.startsWith('uploads/')) {
+        const uploadsDir = path.resolve(__dirname, '../../uploads');
+        const filePath = path.resolve(__dirname, '../../', relPath);
+        if (filePath.startsWith(uploadsDir + path.sep)) {
+          try {
+            await fs.promises.unlink(filePath);
+          } catch (unlinkErr) {
+            if (unlinkErr.code !== 'ENOENT') {
+              console.warn('Could not remove pet image file:', unlinkErr.message);
+            }
+          }
+        }
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      responseStatusCode: 200,
+      errorCode: 'PA0004',
+      message: 'Pet listing deleted successfully.',
+      data: { pet_id: resolvedPetId },
+    });
   } catch (err) {
     await connection.rollback();
     console.error('Failed to delete pet:', err);

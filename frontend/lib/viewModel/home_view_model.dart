@@ -179,14 +179,12 @@ class HomeViewModel extends BaseViewModel {
         }
       } else {
         // Adopter Mode: show all available pets EXCLUDING currentUser.id's pets
-        double lat = 31.5204;
-        double lng = 74.3587;
-        try {
-          final pos = await CurrentLocation().getCurrentPosition().timeout(const Duration(seconds: 2));
-          lat = pos.latitude;
-          lng = pos.longitude;
-        } catch (_) {}
-        var petRes = await _apiService.getPets(lat: lat, lng: lng);
+        final coords =
+            await locator<CurrentLocation>().resolveReferenceCoordinates();
+        var petRes = await _apiService.getPets(
+          lat: coords?.latitude,
+          lng: coords?.longitude,
+        );
         await _globalService.getfavourites();
         if (petRes.errorCode == "PA0004") {
           pets = (petRes.data as List)
@@ -282,6 +280,12 @@ class HomeViewModel extends BaseViewModel {
   int get tabIndex => _tabIndex;
   set tabIndex(int v) {
     _tabIndex = v;
+    notifyListeners();
+  }
+
+  void removePetById(String petId) {
+    pets?.removeWhere((p) => p.petId == petId);
+    filteredPets?.removeWhere((p) => p.petId == petId);
     notifyListeners();
   }
 

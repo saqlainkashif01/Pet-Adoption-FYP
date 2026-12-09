@@ -16,6 +16,7 @@ import 'package:petadoption/models/message.dart';
 import 'package:petadoption/models/pet_prediction_model.dart';
 import 'package:petadoption/models/request_models/animal_breed_request.dart';
 import 'package:petadoption/models/request_models/pet_request.dart';
+import 'package:petadoption/models/request_models/single_pet.dart';
 import 'package:petadoption/models/response_models/animal_Type.dart';
 import 'package:petadoption/models/response_models/get_disability.dart';
 import 'package:petadoption/models/response_models/health_info.dart';
@@ -25,6 +26,8 @@ import 'package:petadoption/services/global_service.dart';
 import 'package:petadoption/services/navigation_service.dart';
 import 'package:petadoption/services/pref_service.dart';
 import 'package:petadoption/viewModel/base_view_model.dart';
+import 'package:petadoption/viewModel/home_view_model.dart';
+import 'package:petadoption/viewModel/my_pets_view_model.dart';
 import 'package:petadoption/viewModel/startup_viewmodel.dart';
 import 'package:petadoption/views/modals/animalBreed_modal.dart';
 
@@ -110,7 +113,13 @@ class PetViewModel extends BaseViewModel {
 
   static const String uploadPhotoHelperText =
       'Upload a clear pet photo first to detect animal type';
-  static const String aiVerifiedCaption = 'Verified from photo by AI';
+  static const String aiHighConfidenceCaption =
+      'AI Visual Match • Tap a chip above to adjust';
+  static const String aiModerateConfidenceCaption =
+      'AI Visual Suggestion (Close match) • Confirm or tap a chip above';
+  static const String aiLowConfidenceCaption =
+      'Low visual certainty • Defaulted to Mixed / Local (tap a chip to override)';
+  static const String aiVerifiedCaption = aiHighConfidenceCaption;
   static const String birdLimitedCoverageMessage =
       'Limited bird species coverage from ImageNet; please select the bird variety manually below.';
   static const String unclearPhotoDialogMessage =
@@ -139,12 +148,67 @@ class PetViewModel extends BaseViewModel {
       selectedAnimalTypeId == null ||
       selectedAnimalTypeId!.trim().isEmpty;
 
+  /// Normalizes a raw confidence score (`0.0–1.0` or `0–100`) to `0.0–1.0`.
+  static double normalizeConfidenceScore(double? raw) {
+    if (raw == null || raw.isNaN) return 0.0;
+    if (raw > 1.0) return (raw / 100.0).clamp(0.0, 1.0);
+    return raw.clamp(0.0, 1.0);
+  }
+
+  /// Classifies sorted breed predictions into High, Moderate (split), or Low
+  /// confidence tiers based on `top1` score and `top1 - top2` margin.
+  static BreedConfidenceTier classifyConfidenceTier(
+    List<Map<String, dynamic>> matches, {
+    double? fallbackTopScore,
+  }) {
+    final top1 = matches.isNotEmpty
+        ? normalizeConfidenceScore((matches[0]['score'] as num?)?.toDouble())
+        : normalizeConfidenceScore(fallbackTopScore);
+    final top2 = matches.length > 1
+        ? normalizeConfidenceScore((matches[1]['score'] as num?)?.toDouble())
+        : 0.0;
+
+    if (top1 < PetDiscoveryService.lowBreedConfidenceThreshold) {
+      return BreedConfidenceTier.low;
+    }
+    if (top1 >= PetDiscoveryService.highBreedConfidenceThreshold &&
+        (top1 - top2) > PetDiscoveryService.splitBreedMarginThreshold) {
+      return BreedConfidenceTier.high;
+    }
+    return BreedConfidenceTier.moderate;
+  }
+
+  BreedConfidenceTier get breedConfidenceTier =>
+      classifyConfidenceTier(topVisualMatches);
+
+  String? get fallbackBreedChipLabel {
+    if (!hasPhoto || isBirdDetected || topVisualMatches.isEmpty) return null;
+    if (breedConfidenceTier == BreedConfidenceTier.high) return null;
+    final species = selectedAnimalTypeName?.trim().toLowerCase();
+    return species == 'cat' ? 'Domestic Shorthair' : 'Mixed Breed';
+  }
+
+  String? get visualMatchesSubtitle {
+    if (!hasPhoto || isBirdDetected || topVisualMatches.isEmpty) return null;
+    if (breedConfidenceTier == BreedConfidenceTier.moderate) {
+      return 'Visual traits shared across close matches — tap to confirm';
+    }
+    return null;
+  }
+
   String? get animalTypeHelperText {
     if (!hasPhoto) return uploadPhotoHelperText;
     if (isAnimalTypeLockedByAi ||
         (selectedAnimalTypeId != null &&
             selectedAnimalTypeId!.trim().isNotEmpty)) {
-      return aiVerifiedCaption;
+      if (topVisualMatches.isEmpty) {
+        return aiHighConfidenceCaption;
+      }
+      return switch (breedConfidenceTier) {
+        BreedConfidenceTier.high => aiHighConfidenceCaption,
+        BreedConfidenceTier.moderate => aiModerateConfidenceCaption,
+        BreedConfidenceTier.low => aiLowConfidenceCaption,
+      };
     }
     return uploadPhotoHelperText;
   }
@@ -457,18 +521,38 @@ class PetViewModel extends BaseViewModel {
     );
   }
 
-  /// Selects the initial breed for a verified pet photo. For birds, pre-fills
-  /// the detected bird variety only when #1 confidence is >= 70%; otherwise
-  /// leaves the breed empty so the donor selects it manually. When the top
-  /// single Dog/Cat breed score is below 50% (mixed or unlisted breed), prefers
-  /// `"Mixed Breed"` if available in [availableBreeds] before falling back to
-  /// the top match.
+  static BreedSelection _findPreferredMixedBreed(
+    List<BreedType> available,
+    List<String> preferredLabels,
+  ) {
+    for (final label in preferredLabels) {
+      final target = normalizeBreedName(label);
+      final exact = available.where((b) => normalizeBreedName(b.name) == target);
+      if (exact.isNotEmpty) {
+        final matched = exact.first;
+        return BreedSelection(
+          selectedBreedId: matched.breedId,
+          selectedBreedName: matched.name,
+        );
+      }
+    }
+    return findMatchingBreed(available, preferredLabels.first);
+  }
+
+  /// Selects the initial breed for a verified pet photo using confidence-tiered
+  /// rules:
+  /// - Birds: pre-fills detected variety only when #1 confidence >= 70%.
+  /// - Low confidence (`top1 < 40%`): pre-fills `'Domestic Shorthair'` (Cat)
+  ///   or `'Mixed Breed'` / `'Indie / Local Rescue'` (Dog).
+  /// - Moderate / split (`40% <= top1 < 70%` or `top1 - top2 <= 15%`):
+  ///   pre-fills `top1` (falling back to Domestic Shorthair / Mixed Breed).
+  /// - High confidence (`top1 >= 70%` and `top1 - top2 > 15%`): auto-fills `top1`.
   static BreedSelection selectInitialBreed(
     List<BreedType> availableBreeds,
     AiDetectionSummary detection,
   ) {
     if (detection.normalizedSpecies == 'bird') {
-      final score = detection.topScore ?? 0.0;
+      final score = normalizeConfidenceScore(detection.topScore);
       if (score >= PetDiscoveryService.birdAutoFillConfidenceThreshold &&
           detection.topBreedLabel != null &&
           detection.topBreedLabel!.isNotEmpty) {
@@ -476,17 +560,28 @@ class PetViewModel extends BaseViewModel {
       }
       return BreedSelection();
     }
-    if (detection.isMixedOrUnlisted) {
-      final mixedMatch = findMatchingBreed(availableBreeds, 'Mixed Breed');
-      if (mixedMatch.selectedBreedId != null ||
-          mixedMatch.selectedBreedName != null) {
-        return mixedMatch;
-      }
+
+    final tier = classifyConfidenceTier(
+      detection.topMatches,
+      fallbackTopScore: detection.topScore,
+    );
+    final mixedCandidates = detection.normalizedSpecies == 'cat'
+        ? const ['Domestic Shorthair', 'Mixed Breed']
+        : const ['Mixed Breed', 'Indie / Local Rescue', 'Local / Indie'];
+
+    if (tier == BreedConfidenceTier.low) {
+      return _findPreferredMixedBreed(availableBreeds, mixedCandidates);
     }
+
     if (detection.topBreedLabel != null &&
         detection.topBreedLabel!.isNotEmpty) {
       return findMatchingBreed(availableBreeds, detection.topBreedLabel!);
     }
+
+    if (tier == BreedConfidenceTier.moderate) {
+      return _findPreferredMixedBreed(availableBreeds, mixedCandidates);
+    }
+
     return BreedSelection();
   }
 
@@ -1015,8 +1110,9 @@ class PetViewModel extends BaseViewModel {
 
   Future<PetSubmissionResult> addPet(
     String name,
-    int age,
+    double age,
     String description, {
+    String? ageDisplay,
     double? latitude,
     double? longitude,
     String? locationLabel,
@@ -1079,6 +1175,7 @@ class PetViewModel extends BaseViewModel {
         breedId: selectedBreedId ?? '0',
         breed: selectedBreedName,
         age: age,
+        ageDisplay: ageDisplay,
         gender: gender,
         description: description,
         careProfile: careProfile,
@@ -1427,6 +1524,44 @@ class PetViewModel extends BaseViewModel {
     notifyListeners(); // now show the updated form
   }
 
+  bool isDeletingPet = false;
+
+  Future<({bool success, String message})> deletePetListing(
+      String petId) async {
+    final trimmedId = petId.trim();
+    if (trimmedId.isEmpty) {
+      return (success: false, message: 'Invalid pet listing ID.');
+    }
+    isDeletingPet = true;
+    notifyListeners();
+    try {
+      final res = await _apiService.deletePet(SinglePet(petId: trimmedId));
+      if (res.errorCode == 'PA0004') {
+        if (locator.isRegistered<MyPetsViewModel>()) {
+          locator<MyPetsViewModel>().removePetById(trimmedId);
+        }
+        if (locator.isRegistered<HomeViewModel>()) {
+          locator<HomeViewModel>().removePetById(trimmedId);
+        }
+        return (success: true, message: 'Pet listing deleted');
+      }
+      final errorMsg = extractApiErrorMessage(
+        res.data,
+        fallback: 'Could not delete pet listing.',
+      );
+      return (success: false, message: errorMsg);
+    } catch (e, s) {
+      _globalService.logError('Delete pet listing failed', e.toString(), s);
+      return (
+        success: false,
+        message: 'Could not delete pet listing. Please try again.',
+      );
+    } finally {
+      isDeletingPet = false;
+      notifyListeners();
+    }
+  }
+
   Future<void> setControllers() async {
     vaccinationController =
         TextEditingController(text: selectedVaccinationName);
@@ -1434,6 +1569,12 @@ class PetViewModel extends BaseViewModel {
     disabilityController = TextEditingController(text: selectedDisabilityName);
     notifyListeners();
   }
+}
+
+enum BreedConfidenceTier {
+  high,
+  moderate,
+  low,
 }
 
 class BreedSelection {
