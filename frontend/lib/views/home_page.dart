@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
+import 'package:petadoption/custom_widgets/special_needs_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/lifestyle_recommendations.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
@@ -456,7 +457,12 @@ class HomePage extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                                _buildNotificationBell(context, vm),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildNotificationBell(context, vm),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
@@ -1088,9 +1094,17 @@ class HomePage extends StatelessWidget {
                                 ),
                               ],
                               const SizedBox(height: 4),
-                              AdoptionFeeBadge(
-                                isFree: pet.isFreeAdoption,
-                                adoptionFeePkr: pet.adoptionFeePkr,
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                children: [
+                                  AdoptionFeeBadge(
+                                    isFree: pet.isFreeAdoption,
+                                    adoptionFeePkr: pet.adoptionFeePkr,
+                                  ),
+                                  if (pet.isSpecialNeeds)
+                                    const SpecialNeedsBadge(compact: true),
+                                ],
                               ),
                               if (isDonor) ...[
                                 const SizedBox(height: 4),

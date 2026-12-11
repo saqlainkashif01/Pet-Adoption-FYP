@@ -281,17 +281,24 @@ class HomeDrawer extends StatelessWidget {
                     },
                   ),
 
-                // 6. Meetups & Handover Schedule (All roles)
-                _buildDrawerOption(
-                  context: context,
-                  icon: Icons.handshake_outlined,
-                  title: 'Meetups & Handover Schedule',
-                  subtitle: 'Handover meetings & logistics',
-                  onTap: () {
-                    Navigator.pop(context);
-                    showMeetupsModalSheet(context, profileViewModel);
-                  },
-                ),
+                // 6. Adoption Pipeline (Adopter, Donor, NGO)
+                if (isAdopter || isDonor || isNgo)
+                  _buildDrawerOption(
+                    context: context,
+                    icon: Icons.assignment_turned_in_outlined,
+                    title: 'Adoption Pipeline',
+                    subtitle: 'Applications, Meetups & Handover',
+                    onTap: () {
+                      Navigator.pop(context);
+                      locator<NavigationService>().pushNamed(
+                        Routes.adoptionPipeline,
+                        data: {
+                          'initialTab': (isAdopter && !isNgo) ? 1 : 0,
+                        },
+                        args: TransitionType.slideRight,
+                      );
+                    },
+                  ),
 
                 // 7. Secure Meetup (All roles)
                 _buildDrawerOption(

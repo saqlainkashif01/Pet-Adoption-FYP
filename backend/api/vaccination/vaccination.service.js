@@ -14,7 +14,10 @@ module.exports = {
 
     getVaccinations: callBack => {
         pool.query(
-            `SELECT * FROM vaccinations`,
+            `SELECT v.*, COALESCE(at.type_name, 'General') AS animal
+             FROM vaccinations v
+             LEFT JOIN animaltypes at ON v.animal_id = at.type_id
+             ORDER BY v.animal_id IS NULL ASC, v.animal_id ASC, v.name ASC`,
             [],
             (err, results) => {
                 if (err) return callBack(err);
@@ -25,7 +28,10 @@ module.exports = {
 
     getVaccinationById: (id, callBack) => {
         pool.query(
-            `SELECT * FROM vaccinations WHERE vaccine_id = ?`,
+            `SELECT v.*, COALESCE(at.type_name, 'General') AS animal
+             FROM vaccinations v
+             LEFT JOIN animaltypes at ON v.animal_id = at.type_id
+             WHERE v.vaccine_id = ?`,
             [id],
             (err, results) => {
                 if (err) return callBack(err);

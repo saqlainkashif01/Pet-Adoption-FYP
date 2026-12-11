@@ -129,21 +129,54 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
       itemBuilder: (context, index) {
         final meetup = vm.fiteredMeetups![index];
 
-        final status = meetup.adopterVerificationStatus ?? "Pending";
+        final adminStatus = meetup.adminVerificationStatus ??
+            meetup.adopterVerificationStatus ??
+            "Pending";
         final paymentStatus = meetup.paymentStatus ?? "Not Paid";
-        final userVerStatus = (meetup.userVerification?.verificationStatus ??
+        final rawUserStatus = (meetup.userVerificationStatus ??
+                meetup.userVerification?.verificationStatus ??
                 meetup.adopterVerificationStatus ??
                 "")
             .trim()
             .toLowerCase();
-        final userVerificationStatus = userVerStatus == "approved"
+        final normalizedAdmin = adminStatus.trim().toLowerCase();
+        final isAdminApproved =
+            normalizedAdmin == "approved" || normalizedAdmin == "verified";
+        final userVerificationStatus = (isAdminApproved ||
+                rawUserStatus == "approved" ||
+                rawUserStatus == "done" ||
+                rawUserStatus == "verified")
             ? "Done"
-            : (userVerStatus == "pending"
+            : (rawUserStatus == "pending"
                 ? "Pending"
-                : (userVerStatus == "rejected" ? "Rejected" : "Not Done"));
-        final applicationVerificationStatus =
-            meetup.application?.verificationStatus ?? "Pending";
+                : (rawUserStatus == "rejected" ? "Rejected" : "Pending"));
+        final applicationStatus = meetup.applicationStatus ??
+            meetup.application?.verificationStatus ??
+            "Pending";
+
         final amount = meetup.paymentInfo?.amount ?? meetup.paymentAmount ?? 0;
+        final isFreeAdoption = amount <= 0 || meetup.isFreeAdoption;
+
+        final petName = (meetup.petName != null &&
+                meetup.petName!.trim().isNotEmpty)
+            ? meetup.petName!.trim()
+            : "Pet Adoption";
+        final adopterName = (meetup.adopterName != null &&
+                meetup.adopterName!.trim().isNotEmpty)
+            ? meetup.adopterName!.trim()
+            : (meetup.adopterEmail ?? "Adopter");
+        final donorName = (meetup.donorName != null &&
+                meetup.donorName!.trim().isNotEmpty)
+            ? meetup.donorName!.trim()
+            : (meetup.donorEmail ?? "Donor");
+
+        final meetupLabel =
+            "Meetup #${meetup.displayMeetupNumber ?? meetup.meetupId ?? (index + 1)}";
+        final applicationLabel = meetup.displayApplicationNumber != null
+            ? "Application #${meetup.displayApplicationNumber}"
+            : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
+                ? "Application #${meetup.applicationId}"
+                : "Application: N/A");
 
         return AdminCard(
           onTap: () {
@@ -152,12 +185,49 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      petName,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: AdminTheme.textPrimary,
+                        fontSize: 16,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AdminTheme.amberAccent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      meetupLabel,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: AdminTheme.amberAccent,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
               Text(
-                "Meetup #${meetup.displayMeetupNumber ?? (index + 1)}",
+                "Adopter: $adopterName • Donor: $donorName",
                 style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: AdminTheme.textPrimary,
-                    fontSize: 16),
+                  fontSize: 13,
+                  color: AdminTheme.textMuted,
+                  fontWeight: FontWeight.w500,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               if (meetup.time != null || meetup.createdAt != null) ...[
                 const SizedBox(height: 6),
@@ -185,30 +255,42 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
                 runSpacing: 8,
                 children: [
                   _buildStatusChip(
-                      "Admin Verification", status, Icons.verified_user),
-                  _buildStatusChip("Payment", paymentStatus,
-                      Icons.account_balance_wallet),
-                  _buildStatusChip("User Verification",
+                      "Application", applicationStatus, Icons.description),
+                  _buildStatusChip("Handover Verification",
                       userVerificationStatus, Icons.person),
-                  _buildStatusChip("Application",
-                      applicationVerificationStatus, Icons.description),
+                  _buildStatusChip("Admin Verification", adminStatus,
+                      Icons.verified_user),
+                  if (!isFreeAdoption && amount > 0)
+                    _buildStatusChip("Payment", paymentStatus,
+                        Icons.account_balance_wallet),
                 ],
               ),
               const SizedBox(height: 12),
-              Text(
-                "Payment Amount: ${_formatCurrency(amount)}",
-                style: const TextStyle(
-                    fontSize: 14, color: AdminTheme.textPrimary),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                meetup.displayApplicationNumber != null
-                    ? "Application #${meetup.displayApplicationNumber}"
-                    : (meetup.applicationId != null && meetup.applicationId!.isNotEmpty
-                        ? "Application #${meetup.applicationId}"
-                        : "Application: N/A"),
-                style: const TextStyle(
-                    fontSize: 14, color: AdminTheme.textMuted),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      isFreeAdoption
+                          ? "Adoption Type: Free Adoption"
+                          : "Care Fee: ${_formatCurrency(amount)}",
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AdminTheme.textPrimary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    applicationLabel,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AdminTheme.textMuted,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -218,11 +300,13 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
   }
 
   Widget _buildStatusChip(String label, String status, IconData icon) {
+    final normalized = status.trim().isEmpty ? "Pending" : status.trim();
     IconData displayIcon = icon;
     Color color;
 
-    switch (status.toLowerCase()) {
+    switch (normalized.toLowerCase()) {
       case "approved":
+      case "completed":
       case "verified":
       case "done":
       case "paid":
@@ -243,7 +327,7 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
     }
 
     return AdminStatusBadge(
-      label: "$label: ${status[0].toUpperCase()}${status.substring(1)}",
+      label: "$label: ${normalized[0].toUpperCase()}${normalized.substring(1)}",
       foregroundColor: color,
       backgroundColor: color.withValues(alpha: 0.12),
       icon: displayIcon,
@@ -411,9 +495,9 @@ class _MeetupVerificationAdminState extends State<MeetupVerificationAdmin> {
 
                       const SizedBox(height: 24),
 
-                      // User Verification Status
+                      // Handover Verification Status
                       const Text(
-                        "User Verification Status",
+                        "Handover Verification Status",
                         style: TextStyle(
                             fontWeight: FontWeight.w600, fontSize: 16),
                       ),

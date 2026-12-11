@@ -53,7 +53,29 @@ function parseMultipartFields(req, res, next) {
     if (lower === 'true' || lower === '1') req.body.is_free = true;
     else if (lower === 'false' || lower === '0') req.body.is_free = false;
   }
+  if (req.body && typeof req.body.is_special_needs === 'string') {
+    const lower = req.body.is_special_needs.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') req.body.is_special_needs = true;
+    else if (lower === 'false' || lower === '0') req.body.is_special_needs = false;
+  }
   return next();
+}
+
+function resolveSpecialNeeds(rawIsSpecialNeeds, rawDetails) {
+  const isSpecialNeeds = rawIsSpecialNeeds === true ||
+    rawIsSpecialNeeds === 1 ||
+    String(rawIsSpecialNeeds ?? '').trim().toLowerCase() === 'true' ||
+    String(rawIsSpecialNeeds ?? '').trim() === '1';
+
+  if (!isSpecialNeeds) {
+    return { is_special_needs: 0, special_needs_details: null };
+  }
+
+  const trimmedDetails = rawDetails != null ? String(rawDetails).trim() : '';
+  return {
+    is_special_needs: 1,
+    special_needs_details: trimmedDetails ? trimmedDetails.slice(0, 1000) : null,
+  };
 }
 
 function resolveAdoptionFee(rawIsFree, rawFee, rawReason) {
@@ -412,11 +434,14 @@ router.post('/', maybeUploadImage, parseMultipartFields, requireVerifiedDonor, a
   const ageResult = resolvePetAgeInput(body.age, body.age_display);
   if (ageResult.error) return failure(res, 400, ageResult.error);
 
+  const specialNeedsResult = resolveSpecialNeeds(body.is_special_needs, body.special_needs_details);
+
   const [result] = await db.query(`INSERT INTO pets
-    (donor_id,user_id,name,type_id,breed_id,breed,age,age_display,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label,is_free,adoption_fee_pkr,fee_reason)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
+    (donor_id,user_id,name,type_id,breed_id,breed,age,age_display,gender,description,image_url,category,is_approved,is_live,latitude,longitude,location_label,is_free,adoption_fee_pkr,fee_reason,is_special_needs,special_needs_details)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [donorId, donorId, body.name, typeId, resolvedBreedId, resolvedBreedName,
     ageResult.ageNumeric, ageResult.ageDisplay, body.gender, body.description || '', imageUrl, category, isAdmin(req) ? body.is_approved : 'Pending', body.is_live,
-    lat, lng, locLabel, feeResult.is_free, feeResult.adoption_fee_pkr, feeResult.fee_reason]);
+    lat, lng, locLabel, feeResult.is_free, feeResult.adoption_fee_pkr, feeResult.fee_reason,
+    specialNeedsResult.is_special_needs, specialNeedsResult.special_needs_details]);
   const breedConfidence = extractBreedConfidence(recognition, resolvedBreedName, body.breed_confidence);
   await db.query(
     'UPDATE pets SET care_profile=?,recognition=?,breed_confidence=? WHERE pet_id=?',
@@ -443,7 +468,7 @@ async function update(req, res) {
   const pet = await pets.find(id);
   if (!pet) return failure(res, 404, 'Pet not found');
   if (!canEdit(req, pet)) return failure(res, 403, 'Only donors and listing owners can update their own listings');
-  const allowed = ['name','age','age_display','description','image_url','status','is_live','care_profile','recognition','breed_confidence','latitude','longitude','location_label','is_free','adoption_fee_pkr','fee_reason'];
+  const allowed = ['name','age','age_display','description','image_url','status','is_live','care_profile','recognition','breed_confidence','latitude','longitude','location_label','is_free','adoption_fee_pkr','fee_reason','is_special_needs','special_needs_details'];
   if (isAdmin(req)) allowed.push('is_approved', 'rejection_reason');
   const rawBody = req.body || {};
 
@@ -680,6 +705,17 @@ async function update(req, res) {
       body.adoption_fee_pkr = feeResult.adoption_fee_pkr;
       body.fee_reason = feeResult.fee_reason;
     }
+  }
+  if (rawBody.is_special_needs !== undefined || rawBody.special_needs_details !== undefined) {
+    const effectiveFlag = body.is_special_needs !== undefined
+      ? body.is_special_needs
+      : Boolean(Number(pet.is_special_needs) !== 0 && pet.is_special_needs !== false);
+    const effectiveDetails = body.special_needs_details !== undefined
+      ? body.special_needs_details
+      : pet.special_needs_details;
+    const specialNeedsResult = resolveSpecialNeeds(effectiveFlag, effectiveDetails);
+    body.is_special_needs = specialNeedsResult.is_special_needs;
+    body.special_needs_details = specialNeedsResult.special_needs_details;
   }
   const entries = allowed.filter(key => body[key] !== undefined).map(key => [key, body[key]]);
   if (!entries.length) return failure(res, 400, 'No listing changes supplied');

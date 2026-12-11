@@ -39,13 +39,21 @@ const select = `SELECT p.*, p.type_id AS animal_id,
   u.verification_status AS owner_verification_status,
   COALESCE(
     p.adopted_by,
-    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1),
-    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+    (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1),
+    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1)
+  ) AS adopted_by_user_id,
+  COALESCE(
+    p.adopted_by,
+    (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1),
+    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1)
   ) AS adopted_by,
   COALESCE(
     p.adopted_by,
-    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1),
-    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+    (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+    (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1),
+    (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1)
   ) AS adopter_id,
   (SELECT COUNT(*) FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) IN ('pending', 'approved', 'completed')) AS active_applications_count
   FROM pets p LEFT JOIN animaltypes a ON a.type_id=p.type_id
@@ -90,6 +98,19 @@ function present(req, row) {
     ? String(row.fee_reason).trim()
     : null;
 
+  const isSpecialNeeds = row.is_special_needs == null
+    ? false
+    : Boolean(
+        Number(row.is_special_needs) !== 0 &&
+        row.is_special_needs !== false &&
+        String(row.is_special_needs).trim().toLowerCase() !== 'false'
+      );
+  const specialNeedsDetails = isSpecialNeeds &&
+    row.special_needs_details != null &&
+    String(row.special_needs_details).trim() !== ''
+    ? String(row.special_needs_details).trim()
+    : null;
+
   const parsedAgeNum =
     row.age != null && row.age !== '' && Number.isFinite(Number(row.age))
       ? Number(row.age)
@@ -132,6 +153,9 @@ function present(req, row) {
     is_free: isFree,
     adoption_fee_pkr: isFree ? 0 : adoptionFeePkr,
     fee_reason: feeReason,
+    is_special_needs: isSpecialNeeds,
+    special_needs_details: specialNeedsDetails,
+    adopted_by_user_id: row.adopted_by_user_id != null ? String(row.adopted_by_user_id) : (row.adopted_by != null ? String(row.adopted_by) : null),
     adopted_by: row.adopted_by != null ? String(row.adopted_by) : null,
     adopter_id: row.adopter_id != null ? String(row.adopter_id) : (row.adopted_by != null ? String(row.adopted_by) : null),
   };

@@ -17,6 +17,7 @@ async function setupAdoptionTables() {
         status VARCHAR(50) DEFAULT 'Pending Identity Verification',
         rejection_reason TEXT,
         compatibility_score DECIMAL(5,2) NULL,
+        compatibility_breakdown LONGTEXT NULL,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         INDEX idx_pet_adopter (pet_id, adopter_id),
@@ -25,6 +26,16 @@ async function setupAdoptionTables() {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     `);
     logger.info('adoption_applications table verified');
+
+    // Ensure compatibility_breakdown column exists on adoption_applications
+    try {
+      const [appCols] = await db.query('SHOW COLUMNS FROM adoption_applications');
+      const existingAppCols = new Set(appCols.map((c) => c.Field));
+      if (!existingAppCols.has('compatibility_breakdown')) {
+        await db.query('ALTER TABLE adoption_applications ADD COLUMN compatibility_breakdown LONGTEXT NULL AFTER compatibility_score');
+        logger.info('Added compatibility_breakdown column to adoption_applications table');
+      }
+    } catch (_) {}
 
     // 2. Ensure cnic_number in user_verifications
     const [uvCols] = await db.query('SHOW COLUMNS FROM user_verifications');

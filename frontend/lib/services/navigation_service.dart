@@ -22,10 +22,12 @@ import 'package:petadoption/models/response_models/meetup.dart';
 import 'package:petadoption/models/response_models/meetup_verification.dart';
 import 'package:petadoption/models/response_models/secure_meetup.dart';
 import 'package:petadoption/services/dialog_service.dart';
+import 'package:petadoption/viewModel/detail_view_model.dart';
 import 'package:petadoption/views/admin_views/admin.dart';
 import 'package:petadoption/views/admin_views/admin_meetup_ver_details.dart';
 import 'package:petadoption/views/admin_views/adopter_admin.dart';
 import 'package:petadoption/views/admin_views/application_view_admin.dart';
+import 'package:petadoption/views/adoption_pipeline_page.dart';
 import 'package:petadoption/views/admin_views/donor_admin.dart';
 import 'package:petadoption/views/admin_views/meetup_verification_admin.dart';
 import 'package:petadoption/views/admin_views/pet_admin.dart';
@@ -128,6 +130,7 @@ class Routes {
   static const String strayAdmin = "strayAdmin";
   static const String ngoAdmin = "ngoAdmin";
   static const String postAdoptionCheckups = "postAdoptionCheckups";
+  static const String adoptionPipeline = "adoptionPipeline";
   static const String welfareMonitor = "welfareMonitor";
   static const String myAdoptions = "myAdoptions";
   static const String myAdoptionsPage = "myAdoptionsPage";
@@ -430,6 +433,7 @@ class NavigationService {
               ? data.pet
               : (data is PetResponse ? data : null);
           if (pet != null) {
+            locator<DetailViewModel>().prepareForPet(pet, notify: false);
             showBarModalBottomSheet(
                 expand: true,
                 context: navigatorKey.currentContext!,
@@ -753,6 +757,27 @@ class RouteManager {
             pageBuilder: (BuildContext context, Animation<double> animation,
                 Animation<double> secondaryAnimation) {
               return const PostAdoptionCheckupScreen();
+            },
+            transitionsBuilder: (BuildContext context,
+                Animation<double> animation,
+                Animation<double> secondaryAnimation,
+                Widget child) {
+              return _transitionsBuilder(transition, animation, child);
+            },
+          );
+        }
+      case Routes.adoptionPipeline:
+        {
+          final argsMap = data is Map ? data : const {};
+          return PageRouteBuilder(
+            pageBuilder: (BuildContext context, Animation<double> animation,
+                Animation<double> secondaryAnimation) {
+              return AdoptionPipelinePage(
+                initialPetId: argsMap['petId']?.toString(),
+                initialPetName: argsMap['petName']?.toString(),
+                initialTabIndex:
+                    int.tryParse(argsMap['initialTab']?.toString() ?? '0') ?? 0,
+              );
             },
             transitionsBuilder: (BuildContext context,
                 Animation<double> animation,

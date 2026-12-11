@@ -13,15 +13,25 @@ module.exports = {
     },
 
     getAllDisabilities: (callBack) => {
-        pool.query(`SELECT * FROM Disability`, [], (err, results) => {
-            if (err) return callBack(err);
-            return callBack(null, results);
-        });
+        pool.query(
+            `SELECT d.*, COALESCE(at.type_name, 'General') AS animal
+             FROM Disability d
+             LEFT JOIN animaltypes at ON d.animal_id = at.type_id
+             ORDER BY d.animal_id IS NULL ASC, d.animal_id ASC, d.name ASC`,
+            [],
+            (err, results) => {
+                if (err) return callBack(err);
+                return callBack(null, results);
+            }
+        );
     },
 
     getDisabilityById: (id, callBack) => {
         pool.query(
-            `SELECT * FROM Disability WHERE disability_id = ?`,
+            `SELECT d.*, COALESCE(at.type_name, 'General') AS animal
+             FROM Disability d
+             LEFT JOIN animaltypes at ON d.animal_id = at.type_id
+             WHERE d.disability_id = ?`,
             [id],
             (err, results) => {
                 if (err) return callBack(err);
@@ -72,7 +82,11 @@ module.exports = {
 
     getDisabilitiesByAnimalId: (animal_id, callBack) => {
         pool.query(
-            `SELECT * FROM Disability WHERE animal_id = ?`,
+            `SELECT d.*, COALESCE(at.type_name, 'General') AS animal
+             FROM Disability d
+             LEFT JOIN animaltypes at ON d.animal_id = at.type_id
+             WHERE d.animal_id = ? OR d.animal_id IS NULL
+             ORDER BY d.animal_id IS NULL ASC, d.name ASC`,
             [animal_id],
             (err, results) => {
                 if (err) return callBack(err);

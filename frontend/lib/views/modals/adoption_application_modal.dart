@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../../custom_widgets/admin_ui.dart';
@@ -7,18 +8,22 @@ import '../../services/api_service.dart';
 import '../../services/dialog_service.dart';
 import '../../services/global_service.dart';
 import '../../services/navigation_service.dart';
+import '../../services/pet_discovery_service.dart';
+import '../../widgets/compatibility_breakdown_card.dart';
 import '../widgets/meetups_bottom_sheets.dart';
 
 class AdoptionApplicationModal extends StatefulWidget {
   final String petId;
   final String petName;
   final String? petImage;
+  final double? compatibilityScore;
 
   const AdoptionApplicationModal({
     super.key,
     required this.petId,
     required this.petName,
     this.petImage,
+    this.compatibilityScore,
   });
 
   @override
@@ -37,6 +42,8 @@ class _AdoptionApplicationModalState extends State<AdoptionApplicationModal> {
   String _household = 'No Other Pets or Kids';
 
   bool _submitting = false;
+  double? _compatibilityScore;
+  Map<String, dynamic>? _compatibilityBreakdown;
 
   final List<String> _professionChips = [
     'Student',
@@ -84,7 +91,26 @@ class _AdoptionApplicationModalState extends State<AdoptionApplicationModal> {
   @override
   void initState() {
     super.initState();
+    _compatibilityScore = widget.compatibilityScore;
     _checkRoleDefaults();
+    if (_compatibilityScore == null) {
+      _loadCompatibilityScore();
+    }
+  }
+
+  Future<void> _loadCompatibilityScore() async {
+    try {
+      final res = await PetDiscoveryService.petMatch(widget.petId);
+      if (res['questionnaire_required'] == true) return;
+      final match = res['match'];
+      if (match is Map<String, dynamic>) {
+        _compatibilityBreakdown = Map<String, dynamic>.from(match);
+        final rawScore = match['match_score'] ?? match['score'];
+        if (rawScore is num) {
+          _compatibilityScore = rawScore.toDouble();
+        }
+      }
+    } catch (_) {}
   }
 
   void _checkRoleDefaults() {
@@ -118,12 +144,18 @@ class _AdoptionApplicationModalState extends State<AdoptionApplicationModal> {
       final formattedExperience =
           '$_experience | Alone: $_aloneTime | Household: $_household';
 
+      if (_compatibilityScore == null) {
+        await _loadCompatibilityScore();
+      }
+
       final res = await api.applyForAdoption(
         petId: widget.petId,
         profession: _professionController.text.trim(),
         reason: _reasonController.text.trim(),
         experience: formattedExperience,
         livingEnvironment: _livingEnvironment,
+        compatibilityScore: _compatibilityScore,
+        compatibilityBreakdown: _compatibilityBreakdown,
       );
 
       if (res.errorCode == 'PA0004' && res.data is Map) {
@@ -668,11 +700,63 @@ class AdoptionReviewModal extends StatefulWidget {
 class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
   bool _busy = false;
   Meetup? _existingMeetup;
+  Map<String, dynamic>? _breakdownData;
+  bool _loadingBreakdown = false;
 
   @override
   void initState() {
     super.initState();
+    _initCompatibilityBreakdown();
     _loadExistingMeetup();
+  }
+
+  void _initCompatibilityBreakdown() {
+    final raw = widget.application['compatibility_breakdown'];
+    if (raw is Map<String, dynamic>) {
+      _breakdownData = Map<String, dynamic>.from(raw);
+      return;
+    }
+    if (raw is Map) {
+      _breakdownData = Map<String, dynamic>.from(raw);
+      return;
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          _breakdownData = Map<String, dynamic>.from(decoded);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    final petId = (widget.application['pet_id'] ?? '').toString().trim();
+    final adopterId = (widget.application['adopter_id'] ?? '').toString().trim();
+    if (petId.isNotEmpty && adopterId.isNotEmpty) {
+      _fetchApplicantBreakdown(petId, adopterId);
+    }
+  }
+
+  Future<void> _fetchApplicantBreakdown(String petId, String adopterId) async {
+    setState(() => _loadingBreakdown = true);
+    try {
+      final res = await PetDiscoveryService.petMatchForAdopter(
+        petId,
+        adopterId: adopterId,
+      );
+      if (!mounted) return;
+      final match = res['match'];
+      if (res['questionnaire_required'] != true && match is Map) {
+        setState(() {
+          _breakdownData = Map<String, dynamic>.from(match);
+        });
+      }
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _loadingBreakdown = false);
+      }
+    }
   }
 
   Future<void> _loadExistingMeetup() async {
@@ -873,7 +957,6 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
     final experience = app['experience'] ?? 'None mentioned';
     final livingEnv = app['living_environment'] ?? 'Standard';
     final rawStatus = (app['status'] ?? 'pending').toString();
-    final compatibility = app['compatibility_score'];
     final isAdopterNgo = (app['adopter_role'] ?? '').toString().toLowerCase() == 'ngo';
     final isKycVerified = app['is_kyc_verified'] == true || isAdopterNgo;
 
@@ -970,35 +1053,11 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
             ),
             const Divider(color: Color(0xFFFFE0B2), height: 24),
 
-            // 6-D Compatibility Score & KYC Badges
+            // KYC & Track Record Badges
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (compatibility != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8F5E9),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: const Color(0xFF81C784)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.auto_awesome, color: Color(0xFF2E7D32), size: 16),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Compatibility: $compatibility%',
-                          style: const TextStyle(
-                            color: Color(0xFF2E7D32),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
@@ -1095,7 +1154,16 @@ class _AdoptionReviewModalState extends State<AdoptionReviewModal> {
                 );
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+
+            if (_loadingBreakdown || _breakdownData != null)
+              CompatibilityBreakdownCard(
+                matchData: _breakdownData,
+                isLoading: _loadingBreakdown,
+                initiallyExpanded: true,
+              ),
+
+            const SizedBox(height: 8),
 
             // Info Card
             Container(

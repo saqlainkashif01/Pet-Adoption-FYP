@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:petadoption/custom_widgets/delete_pet_dialog.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import '../../custom_widgets/adoption_fee_section.dart';
+import '../../custom_widgets/special_needs_section.dart';
 import '../../custom_widgets/breed_recognition_panel.dart';
 import '../../custom_widgets/pet_care_summary.dart';
 import '../../custom_widgets/pet_location_map_card.dart';
@@ -74,16 +75,22 @@ class DetailModal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     DetailViewModel viewModel = context.watch<DetailViewModel>();
-    final activePet = viewModel.pet ?? pet;
+    final targetPetId = (pet.petId ?? '').trim();
+    final isCurrentPet = viewModel.isForPet(pet);
+    final activePet = isCurrentPet ? (viewModel.pet ?? pet) : pet;
+    final showLoading = !isCurrentPet ||
+        (viewModel.isLoading &&
+            targetPetId.isNotEmpty &&
+            viewModel.loadedDetailPetId != targetPetId);
 
     return StatefulWrapper(
       onInit: () async => await viewModel.getData(pet),
-      onDispose: () {},
+      onDispose: () => viewModel.resetIfMatches(pet.petId),
       child: Scaffold(
         key: scaffoldKey,
         backgroundColor: const Color(0xFFFFF5EB),
         extendBody: true,
-        body: (viewModel.isLoading && viewModel.pet == null)
+        body: showLoading
             ? const Center(
                 child: CupertinoActivityIndicator(
                   radius: 16,
@@ -317,6 +324,18 @@ class DetailModal extends StatelessWidget {
         pet.donorId == currentUserId;
     final double? distanceKm =
         isSelfListing ? null : locator<CurrentLocation>().distanceToPet(pet);
+    final targetPetId = (pet.petId ?? '').trim();
+    final isCurrentPet = viewModel.isForPet(pet);
+    final petHealth =
+        (isCurrentPet && viewModel.loadedHealthPetId == targetPetId)
+            ? viewModel.pethealth
+            : null;
+    final hasMatchingCompatibility =
+        isCurrentPet && viewModel.loadedMatchPetId == targetPetId;
+    final donorUser =
+        (isCurrentPet && viewModel.loadedUserPetId == targetPetId)
+            ? viewModel.user
+            : null;
 
     return SingleChildScrollView(
       padding: EdgeInsets.only(bottom: screenHeight * 0.02),
@@ -363,13 +382,13 @@ class DetailModal extends StatelessWidget {
                 ),
               ],
               Spacer(),
-              viewModel.pethealth != null
+              petHealth != null
                   ? Column(
                       children: [
                         ElevatedButton.icon(
                           onPressed: () {
-                            viewModel.pethealth!.isViewer = true;
-                            viewModel.gotoEdithealth(viewModel.pethealth!);
+                            petHealth.isViewer = true;
+                            viewModel.gotoEdithealth(petHealth);
                           },
                           icon: const Icon(
                             Icons.health_and_safety,
@@ -415,6 +434,7 @@ class DetailModal extends StatelessWidget {
                 adoptionFeePkr: pet.adoptionFeePkr,
                 fullLabel: true,
               ),
+              if (pet.isSpecialNeeds) const SpecialNeedsBadge(),
               if (!pet.isFreeAdoption &&
                   pet.feeReason != null &&
                   pet.feeReason!.trim().isNotEmpty)
@@ -608,12 +628,18 @@ class DetailModal extends StatelessWidget {
 
           SizedBox(height: screenHeight * 0.03),
 
+          if (pet.isSpecialNeeds) ...[
+            SpecialNeedsDetailsCard(details: pet.specialNeedsDetails),
+            const SizedBox(height: 16),
+          ],
+
           if (isAdopter)
             XaiCompatibilityCard(
               pet: pet,
-              matchData: viewModel.matchData,
-              isLoading: viewModel.matchLoading,
-              questionnaireRequired: viewModel.questionnaireRequired,
+              matchData: hasMatchingCompatibility ? viewModel.matchData : null,
+              isLoading: !isCurrentPet || viewModel.matchLoading,
+              questionnaireRequired:
+                  hasMatchingCompatibility && viewModel.questionnaireRequired,
               onRefresh: () {
                 if (pet.petId != null) {
                   viewModel.getCompatibility(pet.petId!);
@@ -674,7 +700,7 @@ class DetailModal extends StatelessWidget {
                       backgroundColor: Colors.grey[200],
                       child: ClipOval(
                         child: AppNetworkImage(
-                          imageUrl: viewModel.user?.profileImage ?? '',
+                          imageUrl: donorUser?.profileImage ?? '',
                           fit: BoxFit.cover,
                           width: screenWidth * 0.16,
                           height: screenWidth * 0.16,
@@ -696,7 +722,7 @@ class DetailModal extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            pet.ownerName ?? viewModel.user?.name ?? 'Pet owner',
+                            pet.ownerName ?? donorUser?.name ?? 'Pet owner',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -761,10 +787,11 @@ class DetailModal extends StatelessWidget {
                       winningAdopterId.isNotEmpty &&
                       winningAdopterId == currentUserId.trim();
 
-                  // 1. If pet.status == 'adopted': Show the disabled Already Adopted (or Adopted by You) status bar
+                  // 1. If pet.status == 'adopted': Show the disabled Adopted • Unavailable (or Adopted by You) status bar
                   if (isAdopted) {
-                    final statusText =
-                        isAdoptedByYou ? "Adopted by You" : "Already Adopted";
+                    final statusText = isAdoptedByYou
+                        ? "Adopted by You"
+                        : "Adopted • Unavailable";
                     final statusBgColor = isAdoptedByYou
                         ? Colors.green.shade50
                         : const Color(0xFFEFEBE9);

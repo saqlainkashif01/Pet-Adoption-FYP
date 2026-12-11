@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
+import 'package:petadoption/custom_widgets/special_needs_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
@@ -399,9 +400,17 @@ class _FavouritePageState extends State<FavouritePage> {
                       ),
                     ],
                     const SizedBox(height: 4),
-                    AdoptionFeeBadge(
-                      isFree: pet.isFreeAdoption,
-                      adoptionFeePkr: pet.adoptionFeePkr,
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        AdoptionFeeBadge(
+                          isFree: pet.isFreeAdoption,
+                          adoptionFeePkr: pet.adoptionFeePkr,
+                        ),
+                        if (pet.isSpecialNeeds)
+                          const SpecialNeedsBadge(compact: true),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(

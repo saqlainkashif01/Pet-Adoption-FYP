@@ -54,7 +54,7 @@ class MessageInfo {
       adopterId: json['adopter_id']?.toString(),
       role: json['role']?.toString(),
       petStatus: json['pet_status']?.toString(),
-      adoptedBy: json['adopted_by']?.toString() ?? json['adopter_id']?.toString(),
+      adoptedBy: (json['adopted_by_user_id'] ?? json['adopted_by'])?.toString(),
       unreadCount: int.tryParse(json['unread_count']?.toString() ?? '') ?? 0,
     );
   }

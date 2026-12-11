@@ -19,6 +19,8 @@ class SecureMeetup {
   String? submittedBy;
   String? approval;
   String? rejectionReason;
+  bool donorConfirmed;
+  bool adopterConfirmed;
 
   Meetup? meetupinfo;
 
@@ -38,7 +40,9 @@ class SecureMeetup {
       this.time,
       this.submittedBy,
       this.approval,
-      this.rejectionReason});
+      this.rejectionReason,
+      this.donorConfirmed = false,
+      this.adopterConfirmed = false});
 
   factory SecureMeetup.fromJson(Map<String, dynamic> json) {
     return SecureMeetup(
@@ -58,6 +62,12 @@ class SecureMeetup {
       submittedBy: json['submitted_by']?.toString(),
       approval: json['approval']?.toString(),
       rejectionReason: json['rejection_reason']?.toString(),
+      donorConfirmed: json['donor_confirmed'] == true ||
+          json['donor_confirmed'] == 1 ||
+          json['donor_confirmed']?.toString() == '1',
+      adopterConfirmed: json['adopter_confirmed'] == true ||
+          json['adopter_confirmed'] == 1 ||
+          json['adopter_confirmed']?.toString() == '1',
     );
   }
 
@@ -83,6 +93,8 @@ class SecureMeetup {
     if (submittedBy != null) data['submitted_by'] = submittedBy;
     if (approval != null) data['approval'] = approval;
     if (rejectionReason != null) data['rejection_reason'] = rejectionReason;
+    data['donor_confirmed'] = donorConfirmed ? 1 : 0;
+    data['adopter_confirmed'] = adopterConfirmed ? 1 : 0;
 
     return data;
   }

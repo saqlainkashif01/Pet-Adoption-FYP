@@ -1119,6 +1119,8 @@ class PetViewModel extends BaseViewModel {
     bool isFree = true,
     int adoptionFeePkr = 0,
     String? feeReason,
+    bool isSpecialNeeds = false,
+    String? specialNeedsDetails,
   }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
@@ -1188,6 +1190,8 @@ class PetViewModel extends BaseViewModel {
         isFree: isFree,
         adoptionFeePkr: isFree ? 0 : adoptionFeePkr,
         feeReason: isFree ? null : feeReason,
+        isSpecialNeeds: isSpecialNeeds,
+        specialNeedsDetails: isSpecialNeeds ? specialNeedsDetails : null,
       ));
 
       if (addpetRes.errorCode == "PA0004") {

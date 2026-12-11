@@ -56,9 +56,27 @@ router.get('/:petId', async (req, res) => {
     return failure(res, 404, 'Pet not found');
   }
 
+  const requestedAdopterId = (req.query.adopterId || req.query.adopter_id || '').toString().trim();
+  const targetUserId = requestedAdopterId || req.user.id;
+
+  if (requestedAdopterId && String(requestedAdopterId) !== String(req.user.id)) {
+    const petOwnerId = petRow.owner_id ?? petRow.user_id ?? petRow.donor_id;
+    const isAdmin = String(req.user.role || '').toLowerCase() === 'admin';
+    const isOwner = String(petOwnerId) === String(req.user.id);
+    if (!isAdmin && !isOwner) {
+      const [appRows] = await db.query(
+        'SELECT application_id FROM adoption_applications WHERE pet_id=? AND adopter_id=? AND donor_id=? LIMIT 1',
+        [petId, requestedAdopterId, req.user.id]
+      );
+      if (!appRows.length) {
+        return failure(res, 403, 'Not authorized to view this applicant compatibility breakdown');
+      }
+    }
+  }
+
   const [preferences] = await db.query(
     'SELECT * FROM adopter_preferences WHERE user_id=? AND is_completed=1 LIMIT 1',
-    [req.user.id]
+    [targetUserId]
   );
   if (!preferences.length) {
     return success(res, {
@@ -71,7 +89,7 @@ router.get('/:petId', async (req, res) => {
   const [favorites] = await db.query(
     'SELECT f.pet_id, p.category, COALESCE(a.type_name, p.category) AS animal, p.breed, p.care_profile ' +
       'FROM favorites f JOIN pets p ON f.pet_id=p.pet_id LEFT JOIN animaltypes a ON a.type_id=p.type_id WHERE f.user_id=?',
-    [req.user.id]
+    [targetUserId]
   );
 
   const matchResult = match(preferences[0], petRow, favorites);

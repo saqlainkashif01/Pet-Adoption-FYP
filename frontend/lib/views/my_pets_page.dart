@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/delete_pet_dialog.dart';
+import 'package:petadoption/custom_widgets/special_needs_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/locator.dart';
@@ -612,6 +613,8 @@ class _MyPetsPageState extends State<MyPetsPage> {
                                 ),
                               ),
                             ),
+                            if (pet.isSpecialNeeds)
+                              const SpecialNeedsBadge(compact: true),
                           ],
                         ),
                         const SizedBox(height: 6),
@@ -719,6 +722,30 @@ class _MyPetsPageState extends State<MyPetsPage> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 6, vertical: 2),
                       ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        locator<NavigationService>().pushNamed(
+                          Routes.adoptionPipeline,
+                          data: {
+                            'petId': pet.petId,
+                            'petName': pet.name,
+                            'initialTab': 0,
+                          },
+                          args: TransitionType.slideRight,
+                        );
+                      },
+                      icon: const Icon(Icons.assignment_outlined, size: 16),
+                      label: const Text('View Requests'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFE67E00),
+                        side: const BorderSide(color: Color(0xFFE67E00)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                      ),
+                    ),
                     OutlinedButton.icon(
                       onPressed: () => viewModel.openPetDetail(pet),
                       icon: const Icon(Icons.visibility, size: 16),

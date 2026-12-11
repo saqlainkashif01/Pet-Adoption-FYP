@@ -456,7 +456,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredVaccines = List.from(vaccines ?? []);
     } else {
       filteredVaccines = vaccines
-          ?.where((u) => u.animal!.toLowerCase().contains(name.toLowerCase()))
+          ?.where((u) => (u.animal ?? '').toLowerCase().contains(name.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -467,7 +467,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredVaccines = List.from(vaccines ?? []);
     } else {
       filteredVaccines = vaccines
-          ?.where((u) => u.name!.toLowerCase().contains(pattern.toLowerCase()))
+          ?.where((u) => (u.name ?? '').toLowerCase().contains(pattern.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -632,7 +632,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredDisease = List.from(diseases ?? []);
     } else {
       filteredDisease = diseases
-          ?.where((u) => u.name!.toLowerCase().contains(pattern.toLowerCase()))
+          ?.where((u) => (u.name ?? '').toLowerCase().contains(pattern.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -644,7 +644,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredDisease = List.from(diseases ?? []);
     } else {
       filteredDisease = diseases
-          ?.where((u) => u.animal!.toLowerCase().contains(name.toLowerCase()))
+          ?.where((u) => (u.animal ?? '').toLowerCase().contains(name.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -713,7 +713,8 @@ class GeneralConfigViewModel extends BaseViewModel {
       ));
       loading(false);
       if (updateRes.errorCode == "PA0004") {
-        await getVaccinations();
+        await _dialogService.showSuccess(text: "Disease Updated Successfully");
+        await getDiseases();
         showSearch = true;
         notifyListeners();
       } else {
@@ -807,7 +808,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredDisability = List.from(disabilities ?? []);
     } else {
       filteredDisability = disabilities
-          ?.where((u) => u.name!.toLowerCase().contains(pattern.toLowerCase()))
+          ?.where((u) => (u.name ?? '').toLowerCase().contains(pattern.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -819,7 +820,7 @@ class GeneralConfigViewModel extends BaseViewModel {
       filteredDisability = List.from(disabilities ?? []);
     } else {
       filteredDisability = disabilities
-          ?.where((u) => u.animal!.toLowerCase().contains(name.toLowerCase()))
+          ?.where((u) => (u.animal ?? '').toLowerCase().contains(name.toLowerCase()))
           .toList();
     }
     notifyListeners();
@@ -890,7 +891,8 @@ class GeneralConfigViewModel extends BaseViewModel {
       ));
       loading(false);
       if (updateRes.errorCode == "PA0004") {
-        await getVaccinations();
+        await _dialogService.showSuccess(text: "Disability Updated Successfully");
+        await getDisabilities();
         showSearch = true;
         notifyListeners();
       } else {
@@ -913,7 +915,7 @@ class GeneralConfigViewModel extends BaseViewModel {
         loading(false);
         if (deleteRes.errorCode == "PA0004") {
           _dialogService.showSuccess(text: "Deleted Disability SuccessFully");
-          await getDiseases();
+          await getDisabilities();
           showSearch = true;
           notifyListeners();
         } else {

@@ -5,7 +5,6 @@ import 'package:petadoption/models/request_models/application_model.dart';
 import 'package:petadoption/models/response_models/meetup.dart';
 import 'package:petadoption/models/response_models/meetup_verification.dart';
 import 'package:petadoption/models/response_models/payment.dart';
-import 'package:petadoption/models/response_models/secure_meetup.dart';
 import 'package:petadoption/models/response_models/user_verification.dart';
 import 'package:petadoption/services/api_service.dart';
 import 'package:petadoption/services/dialog_service.dart';
@@ -202,30 +201,41 @@ class MeetupVerificationViewModel extends BaseViewModel {
     final numMatch = RegExp(r'\d+').stringMatch(q);
 
     fiteredMeetups = verifymeetups!.where((meetup) {
-      final meetsVerification = verificationStatusFilter == null ||
-          (meetup.adopterVerificationStatus?.toLowerCase() ==
-              verificationStatusFilter);
-
-      final meetsPayment = paymentStatusFilter == null ||
-          (meetup.paymentStatus?.toLowerCase() == paymentStatusFilter);
-
-      final userVerStatus = (meetup.userVerification?.verificationStatus ??
+      final adminStatus = (meetup.adminVerificationStatus ??
               meetup.adopterVerificationStatus ??
               "")
           .trim()
           .toLowerCase();
-      final userVerificationStatus = userVerStatus == "approved"
-          ? "done"
-          : (userVerStatus == "pending"
-              ? "pending"
-              : (userVerStatus == "rejected" ? "rejected" : "not done"));
+      final meetsVerification = verificationStatusFilter == null ||
+          adminStatus == verificationStatusFilter;
+
+      final meetsPayment = paymentStatusFilter == null ||
+          (meetup.paymentStatus?.toLowerCase() == paymentStatusFilter);
+
+      final rawUserStatus = (meetup.userVerificationStatus ??
+              meetup.userVerification?.verificationStatus ??
+              meetup.adopterVerificationStatus ??
+              "")
+          .trim()
+          .toLowerCase();
+      final userVerificationStatus =
+          (rawUserStatus == "approved" ||
+                  rawUserStatus == "done" ||
+                  rawUserStatus == "verified")
+              ? "done"
+              : (rawUserStatus == "pending"
+                  ? "pending"
+                  : (rawUserStatus == "rejected" ? "rejected" : "not done"));
       final meetsUserVerification = userVerificationStatusFilter == null ||
           userVerificationStatus == userVerificationStatusFilter ||
           (userVerificationStatusFilter == "not done" &&
               userVerificationStatus != "done");
 
-      final applicationVerificationStatus =
-          meetup.application?.verificationStatus?.toLowerCase() ?? "pending";
+      final applicationVerificationStatus = (meetup.applicationStatus ??
+              meetup.application?.verificationStatus ??
+              "pending")
+          .trim()
+          .toLowerCase();
       final meetsApplicationVerification =
           applicationVerificationStatusFilter == null ||
               applicationVerificationStatus ==
@@ -253,6 +263,11 @@ class MeetupVerificationViewModel extends BaseViewModel {
 
       final meetsUser =
           (meetup.userEmail?.toLowerCase().contains(q) ?? false) ||
+          (meetup.adopterEmail?.toLowerCase().contains(q) ?? false) ||
+          (meetup.donorEmail?.toLowerCase().contains(q) ?? false) ||
+          (meetup.adopterName?.toLowerCase().contains(q) ?? false) ||
+          (meetup.donorName?.toLowerCase().contains(q) ?? false) ||
+          (meetup.petName?.toLowerCase().contains(q) ?? false) ||
           (meetup.userVerification?.userId
                   .toString()
                   .toLowerCase()
@@ -284,20 +299,32 @@ class MeetupVerificationViewModel extends BaseViewModel {
         data: meetup, args: TransitionType.slideBottom);
   }
 
-  Future<void> updateMeetupVerification(MeetupVerification meetup) async {
-    var res = await _apiService.updateMeetupVerification(meetup);
-    if (res.errorCode == "PA0004") {
-      if (meetup.application?.verificationStatus.toString().toLowerCase() ==
-              "approved" ||
-          meetup.paymentId != null) {
-        var res = await _apiService.addSecureMeetup(SecureMeetup(
-            meetupId: meetup.meetupId,
-            approval: meetup.adopterVerificationStatus));
-        if (res.errorCode == "PA0004") {
-          debugPrint("Secure Meetup Status");
+  Future<({bool success, String message})> updateMeetupVerification(
+      MeetupVerification meetup) async {
+    try {
+      loading(true, loadingText: "Updating verification status...");
+      final res = await _apiService.updateMeetupVerification(meetup);
+      if (res.errorCode == "PA0004") {
+        String msg = "Meetup verification status updated.";
+        if (res.data is Map && res.data['message'] != null) {
+          msg = res.data['message'].toString();
         }
-        debugPrint("Update verifictation Status");
+        await getMeetupVerifications();
+        return (success: true, message: msg);
       }
+      String errMsg = "Failed to update verification status.";
+      if (res.data is Map && res.data['message'] != null) {
+        errMsg = res.data['message'].toString();
+      } else if (res.data is String && res.data.toString().isNotEmpty) {
+        errMsg = res.data.toString();
+      } else if (res.error != null && res.error!.isNotEmpty) {
+        errMsg = res.error!;
+      }
+      return (success: false, message: errMsg);
+    } catch (e) {
+      return (success: false, message: "Error updating verification: $e");
+    } finally {
+      loading(false);
     }
   }
 

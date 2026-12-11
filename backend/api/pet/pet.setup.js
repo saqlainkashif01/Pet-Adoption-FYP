@@ -97,9 +97,38 @@ async function setupPetBreedConfidenceColumn() {
   }
 }
 
+async function setupPetSpecialNeedsColumns() {
+  try {
+    const columnsToAdd = [
+      {
+        name: 'is_special_needs',
+        ddl: 'ALTER TABLE pets ADD COLUMN is_special_needs TINYINT(1) NOT NULL DEFAULT 0',
+      },
+      {
+        name: 'special_needs_details',
+        ddl: 'ALTER TABLE pets ADD COLUMN special_needs_details TEXT NULL',
+      },
+    ];
+    for (const col of columnsToAdd) {
+      const [rows] = await db.query(
+        `SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pets' AND COLUMN_NAME = ? LIMIT 1`,
+        [col.name]
+      );
+      if (!rows.length) {
+        await db.query(col.ddl);
+        logger.info(`Added ${col.name} column to pets table`);
+      }
+    }
+  } catch (error) {
+    logger.error('Failed to setup pet special needs columns:', error);
+  }
+}
+
 module.exports = {
   setupPetGeolocationColumns,
   setupPetAdoptionFeeColumns,
   setupPetAgeColumns,
   setupPetBreedConfidenceColumn,
+  setupPetSpecialNeedsColumns,
 };

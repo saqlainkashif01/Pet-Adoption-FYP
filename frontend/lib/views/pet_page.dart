@@ -4,6 +4,7 @@ import 'package:petadoption/helpers/local_image.dart';
 import 'package:petadoption/services/global_service.dart';
 import '../custom_widgets/pet_care_fields.dart';
 import '../custom_widgets/adoption_fee_section.dart';
+import '../custom_widgets/special_needs_section.dart';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -45,7 +46,9 @@ class _PetPageState extends State<PetPage> {
   late TextEditingController genderController;
   late TextEditingController descriptionController;
   late TextEditingController _feeController;
+  late TextEditingController _specialNeedsDetailsController;
   bool? _isFree;
+  bool _isSpecialNeeds = false;
   PetAgeUnit _selectedAgeUnit = PetAgeUnit.years;
   double? _selectedLatitude;
   double? _selectedLongitude;
@@ -61,6 +64,7 @@ class _PetPageState extends State<PetPage> {
     genderController = TextEditingController();
     descriptionController = TextEditingController();
     _feeController = TextEditingController();
+    _specialNeedsDetailsController = TextEditingController();
 
     nameController.addListener(_onDraftTextChanged);
     ageController.addListener(_onDraftTextChanged);
@@ -117,8 +121,10 @@ class _PetPageState extends State<PetPage> {
     ageController.clear();
     descriptionController.clear();
     _feeController.clear();
+    _specialNeedsDetailsController.clear();
     setState(() {
       _isFree = null;
+      _isSpecialNeeds = false;
       _selectedAgeUnit = PetAgeUnit.years;
     });
     _isApplyingDraft = false;
@@ -155,6 +161,7 @@ class _PetPageState extends State<PetPage> {
     genderController.dispose();
     descriptionController.dispose();
     _feeController.dispose();
+    _specialNeedsDetailsController.dispose();
     super.dispose();
   }
 
@@ -868,6 +875,15 @@ class _PetPageState extends State<PetPage> {
             },
           ),
           const SizedBox(height: 8),
+          SpecialNeedsSection(
+            isSpecialNeeds: _isSpecialNeeds,
+            enabled: !viewModel.isSubmitting,
+            detailsController: _specialNeedsDetailsController,
+            onToggleChanged: (value) {
+              setState(() => _isSpecialNeeds = value);
+            },
+          ),
+          const SizedBox(height: 8),
           PetLocationPickerField(
             initialLatitude: _selectedLatitude,
             initialLongitude: _selectedLongitude,
@@ -952,6 +968,10 @@ class _PetPageState extends State<PetPage> {
       locationLabel: _selectedLocationLabel,
       isFree: isFree,
       adoptionFeePkr: parsedFee,
+      isSpecialNeeds: _isSpecialNeeds,
+      specialNeedsDetails: _isSpecialNeeds
+          ? _specialNeedsDetailsController.text.trim()
+          : null,
     );
 
     if (!mounted) return;

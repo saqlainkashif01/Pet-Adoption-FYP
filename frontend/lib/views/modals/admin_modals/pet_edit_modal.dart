@@ -10,6 +10,7 @@ import 'package:petadoption/custom_widgets/default_text_input.dart';
 import 'package:petadoption/custom_widgets/pet_age_input_field.dart';
 import 'package:petadoption/helpers/pet_age_formatter.dart';
 import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
+import 'package:petadoption/custom_widgets/special_needs_section.dart';
 import 'package:petadoption/custom_widgets/pet_care_fields.dart';
 import 'package:petadoption/custom_widgets/pet_location_picker_field.dart';
 import 'package:petadoption/models/response_models/pet_response.dart';
@@ -49,7 +50,9 @@ class _PetEditModalState extends State<PetEditModal> {
   late TextEditingController animalTypeController;
   late TextEditingController rejectionReason;
   late TextEditingController _feeController;
+  late TextEditingController _specialNeedsDetailsController;
   bool? _isFree;
+  bool _isSpecialNeeds = false;
   PetAgeUnit _selectedAgeUnit = PetAgeUnit.years;
   double? _selectedLatitude;
   double? _selectedLongitude;
@@ -97,6 +100,10 @@ class _PetEditModalState extends State<PetEditModal> {
           ? widget.pet.adoptionFeePkr.toString()
           : '',
     );
+    _isSpecialNeeds = widget.pet.isSpecialNeeds;
+    _specialNeedsDetailsController = TextEditingController(
+      text: widget.pet.specialNeedsDetails ?? '',
+    );
   }
 
   void _resetSpeciesAndBreedValidation(PetAdminViewModel viewModel) {
@@ -116,6 +123,7 @@ class _PetEditModalState extends State<PetEditModal> {
     animalTypeController.dispose();
     rejectionReason.dispose();
     _feeController.dispose();
+    _specialNeedsDetailsController.dispose();
     super.dispose();
   }
 
@@ -388,6 +396,15 @@ class _PetEditModalState extends State<PetEditModal> {
                     _feeController.clear();
                   }
                 });
+              },
+            ),
+            const SizedBox(height: 8),
+            SpecialNeedsSection(
+              isSpecialNeeds: _isSpecialNeeds,
+              enabled: !viewModel.isSubmitting,
+              detailsController: _specialNeedsDetailsController,
+              onToggleChanged: (value) {
+                setState(() => _isSpecialNeeds = value);
               },
             ),
             const SizedBox(height: 8),
@@ -705,6 +722,10 @@ class _PetEditModalState extends State<PetEditModal> {
       isFree: viewModel.isEdit ? isFree : null,
       adoptionFeePkr: viewModel.isEdit ? parsedFee : null,
       careProfile: viewModel.isEdit ? _careProfile : null,
+      isSpecialNeeds: viewModel.isEdit ? _isSpecialNeeds : null,
+      specialNeedsDetails: viewModel.isEdit
+          ? (_isSpecialNeeds ? _specialNeedsDetailsController.text.trim() : '')
+          : null,
     );
 
     if (!mounted) return;

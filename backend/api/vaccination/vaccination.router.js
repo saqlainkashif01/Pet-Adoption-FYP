@@ -7,7 +7,16 @@ const { create, findAll, findOne, update, remove,bulkInsert } = require("./vacci
 router.post("/", checkToken,create);
 router.get("/", checkToken, findAll);
 router.get('/animal/:id', checkToken, async (req, res) => {
-  const [rows] = await require('../../config/database').promise().query('SELECT * FROM vaccinations WHERE animal_id=?', [req.params.id]);
+  const [rows] = await require('../../config/database')
+    .promise()
+    .query(
+      `SELECT v.*, COALESCE(at.type_name, 'General') AS animal
+       FROM vaccinations v
+       LEFT JOIN animaltypes at ON v.animal_id = at.type_id
+       WHERE v.animal_id = ? OR v.animal_id IS NULL
+       ORDER BY v.animal_id IS NULL ASC, v.name ASC`,
+      [req.params.id]
+    );
   return require('../common/response').success(res, rows);
 });
 router.get("/:id", checkToken, findOne);

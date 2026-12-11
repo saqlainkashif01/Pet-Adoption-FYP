@@ -22,6 +22,8 @@ class PetRequest {
   final bool isFree;
   final int adoptionFeePkr;
   final String? feeReason;
+  final bool isSpecialNeeds;
+  final String? specialNeedsDetails;
 
   String? petId;
 
@@ -48,6 +50,8 @@ class PetRequest {
     this.isFree = true,
     this.adoptionFeePkr = 0,
     this.feeReason,
+    this.isSpecialNeeds = false,
+    this.specialNeedsDetails,
   });
 
   factory PetRequest.fromJson(Map<String, dynamic> json) {
@@ -81,6 +85,11 @@ class PetRequest {
           ? (json['adoption_fee_pkr'] as num).toInt()
           : (int.tryParse(json['adoption_fee_pkr']?.toString() ?? '') ?? 0),
       feeReason: json['fee_reason']?.toString(),
+      isSpecialNeeds: json['is_special_needs'] == true ||
+          json['is_special_needs'] == 1 ||
+          json['is_special_needs']?.toString().toLowerCase() == 'true' ||
+          json['is_special_needs']?.toString() == '1',
+      specialNeedsDetails: json['special_needs_details']?.toString(),
     );
   }
 
@@ -106,6 +115,11 @@ class PetRequest {
       'adoption_fee_pkr': isFree ? 0 : adoptionFeePkr,
       if (!isFree && feeReason != null && feeReason!.trim().isNotEmpty)
         'fee_reason': feeReason!.trim(),
+      'is_special_needs': isSpecialNeeds,
+      if (isSpecialNeeds &&
+          specialNeedsDetails != null &&
+          specialNeedsDetails!.trim().isNotEmpty)
+        'special_needs_details': specialNeedsDetails!.trim(),
     };
   }
 }

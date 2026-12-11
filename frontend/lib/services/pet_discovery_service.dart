@@ -265,6 +265,17 @@ class PetDiscoveryService {
   static Future<Map<String, dynamic>> petMatch(String petId) async =>
       _decode(await _http.getData('api/recommendations/$petId'));
 
+  static Future<Map<String, dynamic>> petMatchForAdopter(
+    String petId, {
+    String? adopterId,
+  }) async {
+    final trimmed = adopterId?.trim() ?? '';
+    final query = trimmed.isNotEmpty
+        ? '?adopterId=${Uri.encodeQueryComponent(trimmed)}'
+        : '';
+    return _decode(await _http.getData('api/compatibility/$petId$query'));
+  }
+
   static Future<Map<String, dynamic>> recognize(dynamic fileOrPath) async {
     final XFile pickedFile = fileOrPath is XFile
         ? fileOrPath

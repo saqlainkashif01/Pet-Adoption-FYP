@@ -725,7 +725,11 @@ class ProfileViewModel extends BaseViewModel {
                     res.time ??= m.time;
                     securemeets.add(res);
                   } else if ((m.addVerification ?? "").toLowerCase() == "applied" ||
-                      m.verificationmeetup != null) {
+                      m.verificationmeetup != null ||
+                      (m.status ?? "").toLowerCase() == "scheduled" ||
+                      (m.status ?? "").toLowerCase() == "confirmed" ||
+                      (m.isAcceptedByDonor == true &&
+                          m.isAcceptedByAdopter == true)) {
                     final pendingSecure = SecureMeetup(
                       meetupId: m.meetupId,
                       approval: "Pending",

@@ -50,22 +50,43 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
 
   String get role => locator<GlobalService>().activeRole.toLowerCase();
 
-  List<dynamic> get _filteredRows {
-    if (role != 'admin') return rows;
-    return rows.where((item) {
-      final row = Map<String, dynamic>.from(item as Map);
-      final status = (row['status'] ?? 'Requested').toString().toLowerCase();
-      if (_statusFilter == 'Pending' &&
-          !['requested', 'submitted', 'pending'].contains(status)) {
-        return false;
-      }
-      if (_statusFilter == 'Approved' &&
-          !['verified', 'approved', 'paid'].contains(status)) {
-        return false;
-      }
-      if (_statusFilter == 'Rejected' && status != 'rejected') {
-        return false;
-      }
+  List<Map<String, dynamic>> get _paidRows {
+    return rows
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .where((row) {
+      final amt = num.tryParse(row['amount']?.toString() ?? '0') ?? 0;
+      final isFree =
+          row['pet_is_free'] == 1 || row['pet_is_free'] == true;
+      return amt > 0 && !isFree;
+    }).toList();
+  }
+
+  int _countForFilter(String filter) {
+    final list = _paidRows;
+    if (filter == 'All') return list.length;
+    return list.where((row) => _matchesStatusFilter(row, filter)).length;
+  }
+
+  bool _matchesStatusFilter(Map<String, dynamic> row, String filter) {
+    final status = (row['status'] ?? 'Requested').toString().toLowerCase().trim();
+    switch (filter) {
+      case 'Pending':
+        return ['requested', 'submitted', 'pending'].contains(status);
+      case 'Verified':
+      case 'Approved':
+        return ['verified', 'approved', 'paid'].contains(status);
+      case 'Rejected':
+      case 'Cancelled':
+        return ['rejected', 'cancelled'].contains(status);
+      default:
+        return true;
+    }
+  }
+
+  List<Map<String, dynamic>> get _filteredRows {
+    return _paidRows.where((row) {
+      if (!_matchesStatusFilter(row, _statusFilter)) return false;
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
         final petName = (row['pet_name'] ?? '').toString().toLowerCase();
@@ -1186,402 +1207,676 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
     );
   }
 
-  Widget _buildPaymentCard(Map<String, dynamic> row) {
+  String _formatTimestamp(dynamic raw) {
+    final s = (raw ?? '').toString().trim();
+    if (s.isEmpty) return 'N/A';
+    final dt = DateTime.tryParse(s)?.toLocal();
+    if (dt == null) return s;
+    final y = dt.year.toString().padLeft(4, '0');
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    return '$y-$m-$d $hh:$mm';
+  }
+
+  Widget _buildFilterChipsRow() {
+    const filters = ['All', 'Pending', 'Verified', 'Rejected'];
+    return SizedBox(
+      height: 46,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        itemCount: filters.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final f = filters[index];
+          final selected = _statusFilter == f;
+          final count = _countForFilter(f);
+          return ChoiceChip(
+            label: Text('$f ($count)'),
+            selected: selected,
+            selectedColor: const Color(0xFF3D1B00),
+            backgroundColor: Colors.white,
+            side: BorderSide(
+              color: selected
+                  ? const Color(0xFF3D1B00)
+                  : const Color(0xFF3D1B00).withValues(alpha: 0.16),
+            ),
+            labelStyle: TextStyle(
+              color: selected ? Colors.white : const Color(0xFF3D1B00),
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+            onSelected: (_) => setState(() => _statusFilter = f),
+          );
+        },
+      ),
+    );
+  }
+
+  void _showPaymentDetailsSheet(Map<String, dynamic> row) {
     final petName = (row['pet_name'] ?? '').toString().trim();
     final status = (row['status'] ?? 'Requested').toString();
     final amount = row['amount'] ?? 0;
     final method = row['method'];
     final receiptUrl = row['receipt_url'];
+    final timestamp = row['reviewed_at'] ?? row['submitted_at'] ?? row['created_at'];
 
-    return AdminCard(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Header Row: Pet thumbnail avatar on left, status badge on right
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: cream,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: amber.withOpacity(0.28), width: 1.5),
-                ),
-                child: const Icon(Icons.pets_rounded, color: espresso, size: 22),
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.78,
+          minChildSize: 0.5,
+          maxChildSize: 0.94,
+          expand: false,
+          builder: (_, scrollCtrl) {
+            return Container(
+              decoration: const BoxDecoration(
+                color: Color(0xFFFAF6F0),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      petName.isNotEmpty ? petName : 'Adoption Payment',
-                      style: const TextStyle(
-                        color: espresso,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              child: Column(
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3D1B00).withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(2),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Request #${row['request_id'] ?? ''}',
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              _buildStatusBadge(status),
-            ],
-          ),
-          const SizedBox(height: 14),
-
-          // 2. Amount & Transfer Method Banner
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: cream.withOpacity(0.65),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: amber.withOpacity(0.22)),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Adoption / Care Fee',
-                      style: TextStyle(
-                        color: textMuted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'PKR $amount',
-                      style: const TextStyle(
-                        color: espresso,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.2,
-                      ),
-                    ),
-                  ],
-                ),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFE5E7EB)),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_methodIcon(method), size: 14, color: espresso),
-                      const SizedBox(width: 5),
-                      Text(
-                        _methodLabel(method),
-                        style: const TextStyle(
-                          color: espresso,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                petName.isNotEmpty
+                                    ? petName
+                                    : 'Adoption Payment',
+                                style: const TextStyle(
+                                  color: Color(0xFF3D1B00),
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Text(
+                                'Request #${row['request_id'] ?? ''}',
+                                style: const TextStyle(
+                                  color: textMuted,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                        _buildStatusBadge(status),
+                        IconButton(
+                          icon: const Icon(Icons.close_rounded,
+                              color: Color(0xFF3D1B00)),
+                          onPressed: () => Navigator.pop(sheetCtx),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView(
+                      controller: scrollCtrl,
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                      children: [
+                        // Amount & Method Summary
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFE67E00)
+                                  .withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Adoption / Care Fee',
+                                    style: TextStyle(
+                                      color: textMuted,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'PKR $amount',
+                                    style: const TextStyle(
+                                      color: Color(0xFF3D1B00),
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFAF6F0),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                      color: const Color(0xFFE5E7EB)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(_methodIcon(method),
+                                        size: 15,
+                                        color: const Color(0xFF3D1B00)),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      _methodLabel(method),
+                                      style: const TextStyle(
+                                        color: Color(0xFF3D1B00),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
 
-          // 3. Metadata Rows: Donor / Adopter details
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFAFAF9),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE7E5E4)),
-            ),
+                        // Full Transaction Metadata
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFF3D1B00)
+                                  .withValues(alpha: 0.10),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _detailRow(
+                                'Payer',
+                                (row['adopter_name'] ??
+                                        row['adopter_email'] ??
+                                        'Adopter')
+                                    .toString(),
+                              ),
+                              _detailRow(
+                                'Recipient',
+                                (row['donor_name'] ??
+                                        row['donor_email'] ??
+                                        'Donor / Shelter')
+                                    .toString(),
+                              ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Divider(
+                                    height: 1, color: Color(0xFFE7E5E4)),
+                              ),
+                              _detailRow('Account Title',
+                                  row['account_title'] ?? 'N/A'),
+                              _detailRow(
+                                  'Provider', row['bank_name'] ?? 'N/A'),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: _detailRow('Account #',
+                                        row['account_number'] ?? 'N/A'),
+                                  ),
+                                  if (row['account_number'] != null)
+                                    InkWell(
+                                      onTap: () {
+                                        Clipboard.setData(ClipboardData(
+                                            text: row['account_number']
+                                                .toString()));
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          const SnackBar(
+                                            content:
+                                                Text('Account number copied'),
+                                            duration: Duration(seconds: 2),
+                                          ),
+                                        );
+                                      },
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                            horizontal: 4, vertical: 2),
+                                        child: Icon(Icons.copy_rounded,
+                                            size: 15,
+                                            color: Color(0xFFE67E00)),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              if ((row['instructions'] ?? '')
+                                  .toString()
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                _detailRow(
+                                    'Note', row['instructions'].toString()),
+                              ],
+                              if (row['transaction_reference'] != null) ...[
+                                const SizedBox(height: 4),
+                                _detailRow('Ref ID',
+                                    row['transaction_reference'].toString()),
+                              ],
+                              const SizedBox(height: 4),
+                              _detailRow('Timestamp',
+                                  _formatTimestamp(timestamp)),
+                            ],
+                          ),
+                        ),
+
+                        if (row['rejection_reason'] != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: statusRedBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: statusRedBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(Icons.error_outline_rounded,
+                                    color: statusRed, size: 16),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Rejection reason: ${row['rejection_reason']}',
+                                    style: const TextStyle(
+                                      color: statusRed,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        if (receiptUrl != null) ...[
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Payment Screenshot / Proof',
+                            style: TextStyle(
+                              color: Color(0xFF3D1B00),
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          InkWell(
+                            onTap: () => _showFullReceipt(
+                              receiptUrl,
+                              reference:
+                                  row['transaction_reference']?.toString(),
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              height: 190,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF3F4F6),
+                                borderRadius: BorderRadius.circular(12),
+                                border:
+                                    Border.all(color: const Color(0xFFE5E7EB)),
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: AppNetworkImage(
+                                      imageUrl: receiptUrl,
+                                      width: double.infinity,
+                                      height: 190,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: 8,
+                                    bottom: 8,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black
+                                            .withValues(alpha: 0.68),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: const Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.zoom_in_rounded,
+                                              color: Colors.white, size: 14),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'View Full Slip',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+
+                        if (status == 'Submitted') ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: statusAmberBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: statusAmberBorder),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.hourglass_bottom_rounded,
+                                    color: statusAmber, size: 16),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Evidence submitted. Payment stays under review until an administrator checks it.',
+                                    style: TextStyle(
+                                      color: statusAmber,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        if (status == 'Verified') ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: statusGreenBg,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: statusGreenBorder),
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.check_circle_rounded,
+                                    color: statusGreen, size: 16),
+                                SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Payment verified and confirmed by administrator.',
+                                    style: TextStyle(
+                                      color: statusGreen,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
+                        if (role == 'adopter' &&
+                            ['Requested', 'Rejected'].contains(status)) ...[
+                          const SizedBox(height: 16),
+                          _buildPrimaryButton(
+                            text: status == 'Rejected'
+                                ? 'Re-upload Payment Receipt'
+                                : 'Submit Payment Receipt',
+                            icon: Icons.upload_file_rounded,
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    Navigator.pop(sheetCtx);
+                                    submit(row);
+                                  },
+                          ),
+                        ],
+
+                        if (role == 'admin' && status == 'Submitted') ...[
+                          const SizedBox(height: 16),
+                          _buildPrimaryButton(
+                            text: 'Verify / Approve Payment',
+                            icon: Icons.verified_user_rounded,
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    Navigator.pop(sheetCtx);
+                                    await review(row, true);
+                                  },
+                          ),
+                          const SizedBox(height: 8),
+                          _buildSecondaryButton(
+                            text: 'Reject / Cancel Evidence',
+                            icon: Icons.close_rounded,
+                            color: statusRed,
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    Navigator.pop(sheetCtx);
+                                    await review(row, false);
+                                  },
+                          ),
+                        ] else if (role == 'admin' &&
+                            status == 'Requested') ...[
+                          const SizedBox(height: 14),
+                          const Text(
+                            'Waiting for adopter to upload payment receipt before admin verification.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildPaymentCard(Map<String, dynamic> row) {
+    final petName = (row['pet_name'] ?? '').toString().trim();
+    final status = (row['status'] ?? 'Requested').toString();
+    final amount = row['amount'] ?? 0;
+    final method = row['method'];
+    final payer = (row['adopter_name'] ?? 'Adopter').toString();
+    final recipient = (row['donor_name'] ?? 'Donor').toString();
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: const Color(0xFF3D1B00).withValues(alpha: 0.10),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF3D1B00).withValues(alpha: 0.04),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _showPaymentDetailsSheet(row),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // 1. Header Row: Pet avatar, Pet Name + Request #id, Status Pill
                 Row(
                   children: [
-                    const Icon(Icons.people_outline_rounded,
-                        size: 15, color: espresso),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        role == 'adopter'
-                            ? 'Recipient: ${row['donor_name']}'
-                            : role == 'donor'
-                                ? 'Payer: ${row['adopter_name']}'
-                                : 'Recipient: ${row['donor_name']}  •  Payer: ${row['adopter_name']}',
-                        style: const TextStyle(
-                          color: espresso,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF6F0),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: const Color(0xFFE67E00).withValues(alpha: 0.35),
                         ),
-                        overflow: TextOverflow.ellipsis,
+                      ),
+                      child: const Icon(
+                        Icons.pets_rounded,
+                        color: Color(0xFF3D1B00),
+                        size: 20,
                       ),
                     ),
-                  ],
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Divider(height: 1, color: Color(0xFFE7E5E4)),
-                ),
-                _detailRow('Account Title', row['account_title'] ?? 'N/A'),
-                _detailRow('Provider', row['bank_name'] ?? 'N/A'),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: _detailRow(
-                          'Account #', row['account_number'] ?? 'N/A'),
-                    ),
-                    if (row['account_number'] != null)
-                      InkWell(
-                        onTap: () {
-                          Clipboard.setData(ClipboardData(
-                              text: row['account_number'].toString()));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Account number copied'),
-                              duration: Duration(seconds: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            petName.isNotEmpty ? petName : 'Adoption Payment',
+                            style: const TextStyle(
+                              color: Color(0xFF3D1B00),
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.bold,
                             ),
-                          );
-                        },
-                        borderRadius: BorderRadius.circular(6),
-                        child: const Padding(
-                          padding:
-                              EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                          child: Icon(Icons.copy_rounded,
-                              size: 14, color: amber),
-                        ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            'Request #${row['request_id'] ?? ''}',
+                            style: const TextStyle(
+                              color: textMuted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildStatusBadge(status),
                   ],
                 ),
-                if ((row['instructions'] ?? '').toString().isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  _detailRow('Note', row['instructions'].toString()),
-                ],
-                if (row['transaction_reference'] != null) ...[
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      const Icon(Icons.tag_rounded, size: 14, color: amber),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Ref ID: ${row['transaction_reference']}',
-                        style: const TextStyle(
-                          color: espresso,
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          fontFamily: 'monospace',
+                const SizedBox(height: 10),
+
+                // 2. Body Row: Care Fee + Method Pill + Payer -> Recipient
+                Row(
+                  children: [
+                    Text(
+                      'PKR $amount',
+                      style: const TextStyle(
+                        color: Color(0xFF3D1B00),
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAF6F0),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color:
+                              const Color(0xFF3D1B00).withValues(alpha: 0.12),
                         ),
                       ),
-                    ],
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_methodIcon(method),
+                              size: 12, color: const Color(0xFF3D1B00)),
+                          const SizedBox(width: 4),
+                          Text(
+                            _methodLabel(method),
+                            style: const TextStyle(
+                              color: Color(0xFF3D1B00),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(),
+                    const Text(
+                      'Tap to view details',
+                      style: TextStyle(
+                        color: Color(0xFFE67E00),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: Color(0xFFE67E00),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$payer → $recipient',
+                  style: const TextStyle(
+                    color: textMuted,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
-                ],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
-
-          // Rejection warning if present
-          if (row['rejection_reason'] != null) ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: statusRedBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: statusRedBorder),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.error_outline_rounded,
-                      color: statusRed, size: 16),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Rejection reason: ${row['rejection_reason']}',
-                      style: const TextStyle(
-                        color: statusRed,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // 4. Receipt Preview: Rounded thumbnail expanding cleanly on tap
-          if (receiptUrl != null) ...[
-            const SizedBox(height: 14),
-            InkWell(
-              onTap: () => _showFullReceipt(
-                receiptUrl,
-                reference: row['transaction_reference']?.toString(),
-              ),
-              borderRadius: BorderRadius.circular(12),
-              child: Container(
-                height: 150,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3F4F6),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE5E7EB)),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: AppNetworkImage(
-                        imageUrl: receiptUrl,
-                        width: double.infinity,
-                        height: 150,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    Positioned(
-                      right: 8,
-                      bottom: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withOpacity(0.68),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.zoom_in_rounded,
-                                color: Colors.white, size: 14),
-                            SizedBox(width: 4),
-                            Text(
-                              'View Slip',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-
-          // Status Information Banner
-          if (status == 'Submitted') ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: statusAmberBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: statusAmberBorder),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.hourglass_bottom_rounded,
-                      color: statusAmber, size: 16),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Evidence submitted. Payment stays under review until an administrator checks it.',
-                      style: TextStyle(
-                        color: statusAmber,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          if (status == 'Verified') ...[
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: statusGreenBg,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: statusGreenBorder),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.check_circle_rounded,
-                      color: statusGreen, size: 16),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Payment verified and confirmed by administrator.',
-                      style: TextStyle(
-                        color: statusGreen,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-
-          // 5. Action Buttons
-          if (role == 'adopter' && ['Requested', 'Rejected'].contains(status)) ...[
-            const SizedBox(height: 16),
-            _buildPrimaryButton(
-              text: status == 'Rejected'
-                  ? 'Re-upload Payment Receipt'
-                  : 'Submit Payment Receipt',
-              icon: Icons.upload_file_rounded,
-              onPressed: busy ? null : () => submit(row),
-            ),
-          ],
-
-          if (role == 'admin' && status == 'Submitted') ...[
-            const SizedBox(height: 16),
-            _buildPrimaryButton(
-              text: 'Approve Payment',
-              icon: Icons.verified_user_rounded,
-              onPressed: busy ? null : () => review(row, true),
-            ),
-            const SizedBox(height: 8),
-            _buildSecondaryButton(
-              text: 'Reject Evidence',
-              icon: Icons.close_rounded,
-              color: statusRed,
-              onPressed: busy ? null : () => review(row, false),
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
@@ -1701,12 +1996,8 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
               onClear: () => setState(() => _searchQuery = ''),
               hintText: 'Search by pet, request ID, or user...',
             ),
-            AdminFilterChips(
-              options: const ['All', 'Pending', 'Approved', 'Rejected'],
-              selected: _statusFilter,
-              onSelected: (val) => setState(() => _statusFilter = val),
-            ),
           ],
+          _buildFilterChipsRow(),
           if (busy)
             const LinearProgressIndicator(
               backgroundColor: cream,
@@ -1828,8 +2119,7 @@ class _TransferPaymentsPageState extends State<TransferPaymentsPage> {
                             _buildEmptyState()
                           else
                             for (final row in displayedRows)
-                              _buildPaymentCard(
-                                  Map<String, dynamic>.from(row as Map)),
+                              _buildPaymentCard(row),
                         ],
                       ),
                     ),

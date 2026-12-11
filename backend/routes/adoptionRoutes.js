@@ -4,6 +4,8 @@ const logger = require('../config/logger');
 const { success, failure, fileUrl } = require('../api/common/response');
 const { attachAdopterTrustSummaries } = require('../api/common/adopter_trust');
 const { checkToken } = require('../api/auth/token_validation');
+const petsStore = require('../api/pet/pet.store');
+const { match: computePetMatch } = require('../api/recommendation/matching');
 
 // Authenticated router
 router.use(checkToken);
@@ -70,6 +72,61 @@ async function normalizeAppStatusIfNeeded(appId, currentStatus, isVerified) {
     return 'pending';
   }
   return currentStatus;
+}
+
+/**
+ * Compute 6-D weighted cosine similarity + favorite affinity match for (adopterId, petId).
+ */
+async function computeApplicantCompatibility(adopterId, petId) {
+  try {
+    const [adopterPrefs] = await db.query(
+      'SELECT * FROM adopter_preferences WHERE user_id = ? AND is_completed = 1 LIMIT 1',
+      [adopterId]
+    );
+    if (!adopterPrefs.length) return null;
+    const petRow = await petsStore.find(petId);
+    if (!petRow) return null;
+    const [favorites] = await db.query(
+      'SELECT f.pet_id, p.category, COALESCE(a.type_name, p.category) AS animal, p.breed, p.care_profile ' +
+        'FROM favorites f JOIN pets p ON f.pet_id = p.pet_id LEFT JOIN animaltypes a ON a.type_id = p.type_id WHERE f.user_id = ?',
+      [adopterId]
+    );
+    return computePetMatch(adopterPrefs[0], petRow, favorites);
+  } catch (_) {
+    return null;
+  }
+}
+
+function parseBreakdownJson(raw) {
+  if (!raw) return null;
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function resolveApplicationCompatibility(app) {
+  let breakdown = parseBreakdownJson(app.compatibility_breakdown);
+  let score = app.compatibility_score;
+  if (!breakdown) {
+    const computed = await computeApplicantCompatibility(app.adopter_id, app.pet_id);
+    if (computed) {
+      breakdown = computed;
+      if (score === null || score === undefined) {
+        const num = Number(computed.match_score ?? computed.score);
+        if (Number.isFinite(num)) {
+          score = Math.round(num * 100) / 100;
+        }
+      }
+    }
+  }
+  return {
+    compatibility_score: score,
+    compatibility_breakdown: breakdown,
+  };
 }
 
 /**
@@ -511,7 +568,15 @@ router.post(['/', '/apply'], async (req, res) => {
 
     // Verify target pet's status is still 'available' (and has no completed adoption record)
     if (isAdopted || petStatusLower === 'adopted') {
-      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+      return failure(res, 400, 'This pet has already been adopted.');
+    }
+
+    const [completedAdoptions] = await db.query(
+      'SELECT adoption_id FROM adoptions WHERE pet_id = ? LIMIT 1',
+      [petId]
+    );
+    if (completedAdoptions.length > 0) {
+      return failure(res, 400, 'This pet has already been adopted.');
     }
 
     // Check if pet has a completed adoption record in meetuprequest or adoption_applications
@@ -520,7 +585,7 @@ router.post(['/', '/apply'], async (req, res) => {
       [petId]
     );
     if (completedMeetups.length > 0) {
-      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+      return failure(res, 400, 'This pet has already been adopted.');
     }
 
     const [completedApps] = await db.query(
@@ -533,11 +598,11 @@ router.post(['/', '/apply'], async (req, res) => {
     }
 
     if (completedApps.length > 0) {
-      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+      return failure(res, 400, 'This pet has already been adopted.');
     }
 
     if (petStatusLower !== 'available' && petStatusLower !== '') {
-      return failure(res, 400, 'This pet has already been adopted and is no longer accepting applications.');
+      return failure(res, 400, 'This pet has already been adopted.');
     }
 
     // 2. Block duplicate active applications for the same (adopter_id, pet_id)
@@ -579,31 +644,42 @@ router.post(['/', '/apply'], async (req, res) => {
     // If Adopter is Admin-verified or Applicant is a registered NGO/Shelter -> 'pending'
     const initialStatus = isKycVerified ? 'pending' : 'pending_verification';
 
-    // 4. Calculate / capture 6-D compatibility score if available
+    // 4. Capture passed compatibility_score & breakdown or compute via the 6-D weighted cosine matcher
     let compatibilityScore = null;
-    try {
-      const [adopterPrefs] = await db.query(
-        'SELECT * FROM adopter_preferences WHERE user_id = ? LIMIT 1',
-        [adopterId]
-      );
-      if (adopterPrefs.length) {
-        // Simple 6-D baseline compatibility heuristic
-        let score = 75;
-        if (adopterPrefs[0].housing_type && livingEnvironment) {
-          if (livingEnvironment.toLowerCase().includes('yard') || livingEnvironment.toLowerCase().includes('house')) {
-            score += 15;
+    const rawPassedScore = req.body.compatibility_score ?? req.body.compatibilityScore;
+    if (rawPassedScore !== undefined && rawPassedScore !== null && String(rawPassedScore).trim() !== '') {
+      const parsedScore = Number(rawPassedScore);
+      if (Number.isFinite(parsedScore) && parsedScore >= 0 && parsedScore <= 100) {
+        compatibilityScore = Math.round(parsedScore * 100) / 100;
+      }
+    }
+
+    let compatibilityBreakdown = parseBreakdownJson(
+      req.body.compatibility_breakdown ?? req.body.compatibilityBreakdown
+    );
+
+    if (compatibilityScore === null || !compatibilityBreakdown) {
+      const matchResult = await computeApplicantCompatibility(adopterId, petId);
+      if (matchResult) {
+        if (!compatibilityBreakdown) {
+          compatibilityBreakdown = matchResult;
+        }
+        if (compatibilityScore === null) {
+          const computed = Number(matchResult.match_score ?? matchResult.score);
+          if (Number.isFinite(computed)) {
+            compatibilityScore = Math.round(computed * 100) / 100;
           }
         }
-        if (experience && experience.length > 20) score += 10;
-        compatibilityScore = Math.min(score, 98);
       }
-    } catch (_) {}
+    }
+
+    const serializedBreakdown = compatibilityBreakdown ? JSON.stringify(compatibilityBreakdown) : null;
 
     // 5. Insert into adoption_applications
     const [result] = await db.query(
       `INSERT INTO adoption_applications
-       (adopter_id, donor_id, pet_id, profession, reason, experience, living_environment, status, compatibility_score)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (adopter_id, donor_id, pet_id, profession, reason, experience, living_environment, status, compatibility_score, compatibility_breakdown)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         adopterId,
         donorId,
@@ -614,10 +690,22 @@ router.post(['/', '/apply'], async (req, res) => {
         livingEnvironment,
         initialStatus,
         compatibilityScore,
+        serializedBreakdown,
       ]
     );
 
     const applicationId = result.insertId;
+
+    // Unhide any hidden conversation between adopter and donor for this pet
+    try {
+      const petKey = `pet:${petId}`;
+      await db.query(
+        `DELETE FROM hidden_conversations
+         WHERE ((user_id = ? AND other_user_id = ?) OR (user_id = ? AND other_user_id = ?))
+           AND (pet_key = ? OR pet_key = 'direct')`,
+        [adopterId, donorId, donorId, adopterId, petKey]
+      );
+    } catch (_) {}
 
     // Sync into applications table for backward compatibility
     try {
@@ -680,6 +768,7 @@ router.post(['/', '/apply'], async (req, res) => {
         living_environment: livingEnvironment,
         status: initialStatus,
         compatibility_score: compatibilityScore,
+        compatibility_breakdown: compatibilityBreakdown,
         is_kyc_verified: isKycVerified,
         kyc_prompt_required: !isKycVerified,
       },
@@ -714,6 +803,12 @@ router.get('/applications', async (req, res) => {
               WHERE m.pet_id = a.pet_id AND m.donor_id = a.donor_id AND m.adopter_id = a.adopter_id
                 AND LOWER(COALESCE(m.status, 'proposed')) NOT IN ('declined', 'cancelled', 'rejected')
               ORDER BY m.meetup_id DESC LIMIT 1) AS existing_meetup_id,
+             (SELECT COALESCE(mv.payment_status, m.payment_status)
+              FROM MeetupRequest m
+              LEFT JOIN meetup_verifications mv ON mv.meetup_id = m.meetup_id
+              WHERE m.pet_id = a.pet_id AND m.donor_id = a.donor_id AND m.adopter_id = a.adopter_id
+                AND LOWER(COALESCE(m.status, 'proposed')) NOT IN ('declined', 'cancelled', 'rejected')
+              ORDER BY m.meetup_id DESC LIMIT 1) AS payment_status,
              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
              adopter.verification_status AS adopter_user_verification_status,
              adopter.profile_image AS adopter_profile_image,
@@ -730,13 +825,14 @@ router.get('/applications', async (req, res) => {
     `;
     const params = [];
 
+    const scopeAll = String(req.query.scope || '').toLowerCase() === 'all';
     if (!isAdminUser) {
-      if (userRole === 'donor') {
-        sql += ' WHERE a.donor_id = ?';
-        params.push(userId);
-      } else if (userRole === 'ngo') {
+      if (scopeAll || userRole === 'ngo') {
         sql += ' WHERE (a.donor_id = ? OR a.adopter_id = ?)';
         params.push(userId, userId);
+      } else if (userRole === 'donor') {
+        sql += ' WHERE a.donor_id = ?';
+        params.push(userId);
       } else {
         sql += ' WHERE a.adopter_id = ?';
         params.push(userId);
@@ -746,16 +842,59 @@ router.get('/applications', async (req, res) => {
     sql += ' ORDER BY a.application_id DESC';
 
     const [rows] = await db.query(sql, params);
+
+    const candidateMeetupIds = rows
+      .filter((r) => String(r.status || '').trim().toLowerCase() !== 'completed' && r.existing_meetup_id)
+      .map((r) => r.existing_meetup_id);
+    const confirmedSecByMeetup = new Map();
+    if (candidateMeetupIds.length) {
+      try {
+        const [secRows] = await db.query(
+          'SELECT meetup_id, donor_confirmed, adopter_confirmed, approval FROM SecureMeetup WHERE meetup_id IN (?) ORDER BY secure_meetup_id DESC',
+          [candidateMeetupIds]
+        );
+        for (const s of secRows) {
+          if (!confirmedSecByMeetup.has(String(s.meetup_id))) {
+            confirmedSecByMeetup.set(String(s.meetup_id), s);
+          }
+        }
+      } catch (_) {}
+    }
+
     const enrichedRows = await attachAdopterTrustSummaries(db, rows, 'adopter_id');
     const data = await Promise.all(enrichedRows.map(async (r) => {
       const isVerified = isApplicantVerified(
         { role: r.adopter_role, verification_status: r.adopter_user_verification_status },
         { verification_status: r.adopter_kyc_status }
       );
-      const normalizedStatus = await normalizeAppStatusIfNeeded(r.application_id, r.status, isVerified);
+      let normalizedStatus = await normalizeAppStatusIfNeeded(r.application_id, r.status, isVerified);
+      let petStatus = r.pet_status;
+      let isAdopted = r.is_adopted;
+
+      if (String(normalizedStatus || '').toLowerCase() !== 'completed' && r.existing_meetup_id) {
+        const sec = confirmedSecByMeetup.get(String(r.existing_meetup_id));
+        const secConfirmed = Boolean(sec) &&
+          ((Boolean(sec.donor_confirmed) && Boolean(sec.adopter_confirmed)) ||
+            String(sec.approval || '').trim().toLowerCase() === 'approved');
+        if (secConfirmed) {
+          const { isPaymentVerifiedForMeetup, finalizeAdoptionForMeetup } = require('../api/meetup/adoption.service');
+          const payCheck = await isPaymentVerifiedForMeetup(r.existing_meetup_id);
+          if (payCheck.isFreePet || payCheck.paymentApproved) {
+            await finalizeAdoptionForMeetup(r.existing_meetup_id);
+            normalizedStatus = 'Completed';
+            petStatus = 'Adopted';
+            isAdopted = 1;
+          }
+        }
+      }
+
+      const compat = await resolveApplicationCompatibility(r);
 
       return {
         ...r,
+        ...compat,
+        pet_status: petStatus,
+        is_adopted: isAdopted,
         status: normalizedStatus,
         pet_image: r.pet_image ? fileUrl(req, r.pet_image) : null,
         adopter_profile_image: r.adopter_profile_image ? fileUrl(req, r.adopter_profile_image) : null,
@@ -820,9 +959,11 @@ router.get('/application/:id', async (req, res) => {
       { verification_status: app.adopter_kyc_status }
     );
     const normalizedStatus = await normalizeAppStatusIfNeeded(app.application_id, app.status, isVerified);
+    const compat = await resolveApplicationCompatibility(app);
 
     return success(res, {
       ...app,
+      ...compat,
       status: normalizedStatus,
       pet_image: app.pet_image ? fileUrl(req, app.pet_image) : null,
       adopter_profile_image: app.adopter_profile_image ? fileUrl(req, app.adopter_profile_image) : null,
@@ -912,10 +1053,10 @@ router.post('/application/:id/review', async (req, res) => {
       );
     }
 
-    // Update adoption_applications
+    // Update adoption_applications strictly for this application_id and pet_id
     await db.query(
-      'UPDATE adoption_applications SET status = ?, rejection_reason = ? WHERE application_id = ?',
-      [normalizedStatus, normalizedStatus === 'Rejected' ? reason : null, applicationId]
+      'UPDATE adoption_applications SET status = ?, rejection_reason = ? WHERE application_id = ? AND pet_id = ?',
+      [normalizedStatus, normalizedStatus === 'Rejected' ? reason : null, applicationId, app.pet_id]
     );
 
     // Sync with applications table if exists
@@ -1038,6 +1179,12 @@ router.get('/for-pet/:pet_id', async (req, res) => {
   try {
     const petId = req.params.pet_id;
     const userId = req.user.id;
+    const otherUserId = (
+      req.query.other_user_id ||
+      req.query.otherUserId ||
+      req.query.adopter_id ||
+      ''
+    ).toString().trim();
 
     // Resolve pet owner to determine if requester is donor
     const [pets] = await db.query(
@@ -1048,10 +1195,21 @@ router.get('/for-pet/:pet_id', async (req, res) => {
     const petOwnerId = pet.owner_id ?? pet.user_id ?? pet.donor_id;
     const isDonor = String(userId) === String(petOwnerId);
 
-    // If donor, fetch the most recent active application for this pet; if adopter, fetch user's application
+    // Scope strictly to the chat participants:
+    // pet_id = ? AND ((adopter_id = ? AND donor_id = ?) OR (adopter_id = ? AND donor_id = ?))
+    if (isDonor && !otherUserId) {
+      return success(res, null);
+    }
+
     let query = `
       SELECT a.*,
              p.user_id AS pet_user_id, p.donor_id AS pet_donor_id,
+             p.status AS pet_status, p.is_adopted AS pet_is_adopted,
+             COALESCE(
+               p.adopted_by,
+               (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+               (SELECT aa.adopter_id FROM adoption_applications aa WHERE aa.pet_id = p.pet_id AND LOWER(aa.status) = 'completed' ORDER BY aa.application_id DESC LIMIT 1)
+             ) AS adopted_by_user_id,
              adopter.name AS adopter_name, adopter.email AS adopter_email, adopter.role AS adopter_role,
              adopter.verification_status AS adopter_user_verification_status,
              COALESCE(adopter.trust_status, 'trusted') AS adopter_trust_status,
@@ -1067,7 +1225,10 @@ router.get('/for-pet/:pet_id', async (req, res) => {
     `;
     const params = [petId];
 
-    if (!isDonor) {
+    if (otherUserId) {
+      query += ' AND ((a.adopter_id = ? AND a.donor_id = ?) OR (a.adopter_id = ? AND a.donor_id = ?))';
+      params.push(userId, otherUserId, otherUserId, userId);
+    } else {
       query += ' AND a.adopter_id = ?';
       params.push(userId);
     }
@@ -1088,9 +1249,11 @@ router.get('/for-pet/:pet_id', async (req, res) => {
       { verification_status: app.adopter_kyc_status }
     );
     const normalizedStatus = await normalizeAppStatusIfNeeded(app.application_id, app.status, isVerified);
+    const compat = await resolveApplicationCompatibility(app);
 
     return success(res, {
       ...app,
+      ...compat,
       status: normalizedStatus,
       is_kyc_verified: isVerified,
     });

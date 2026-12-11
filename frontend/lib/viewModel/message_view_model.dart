@@ -16,11 +16,13 @@ import '../models/request_models/delete_user.dart';
 import '../models/request_models/receiver_model.dart';
 import '../models/request_models/single_pet.dart';
 import '../models/response_models/meetup.dart';
+import '../models/response_models/secure_meetup.dart';
 import '../models/response_models/pet_response.dart';
 import '../services/dialog_service.dart';
 import '../services/navigation_service.dart';
 import '../views/modals/meetup_modal.dart';
 import '../views/modals/adoption_application_modal.dart';
+import '../views/widgets/meetups_bottom_sheets.dart';
 
 class MessageViewModel extends BaseViewModel {
   NavigationService get _navigationService => locator<NavigationService>();
@@ -344,6 +346,54 @@ class MessageViewModel extends BaseViewModel {
     } catch (e, s) {
       debugPrint("Error ${e.toString()} Stack ${s.toString()}");
     }
+  }
+
+  Future<void> openMeetupStatusSheet(BuildContext context) async {
+    await showMeetupStatusSheet(
+      context,
+      meetup: meets,
+      application: activeAdoptionApplication,
+      isDonor: _meetupModel.isDonor && !_meetupModel.isAdopter,
+      onUpdated: () async {
+        await drawerLogic();
+      },
+    );
+  }
+
+  Future<void> openSecureMeetupHandover() async {
+    final activeMeetup = meets;
+    if (activeMeetup == null ||
+        activeMeetup.meetupId == null ||
+        activeMeetup.meetupId!.trim().isEmpty) {
+      await addmeetupModal();
+      return;
+    }
+
+    SecureMeetup secure = SecureMeetup(
+      meetupId: activeMeetup.meetupId,
+      approval: 'Pending',
+      location: activeMeetup.location,
+      latitude: activeMeetup.latitude,
+      longitude: activeMeetup.longitude,
+      time: activeMeetup.time,
+    );
+
+    try {
+      final res = await _apiService.getSecureMeetupsByMeetupID(
+          SecureMeetup(meetupId: activeMeetup.meetupId));
+      if (res.errorCode == 'PA0004' && res.data is Map<String, dynamic>) {
+        secure = SecureMeetup.fromJson(res.data as Map<String, dynamic>);
+      }
+    } catch (_) {}
+
+    secure.meetupinfo = activeMeetup;
+    secure.location ??= activeMeetup.location;
+    secure.latitude ??= activeMeetup.latitude;
+    secure.longitude ??= activeMeetup.longitude;
+    secure.time ??= activeMeetup.time;
+
+    await _meetupModel.gotoEditSecure(secure);
+    await drawerLogic();
   }
 
   Future<void> addmeetupModal() async {
@@ -774,6 +824,11 @@ class MessageViewModel extends BaseViewModel {
         receiverId == null) {
       return false;
     }
+    if (isChatLockedForAdoption) {
+      _dialogService.showBeautifulToast(
+          'This pet has been adopted. Conversation is closed.');
+      return false;
+    }
     if (msg.content!.trim().length > 5000) {
       _dialogService
           .showBeautifulToast('Use at most 5000 characters per message.');
@@ -812,6 +867,46 @@ class MessageViewModel extends BaseViewModel {
   List<String> listItems = [];
   Map<String, dynamic>? activeAdoptionApplication;
 
+  bool get isPetAdopted {
+    final statusRaw =
+        (activePet?.status ?? currentInfo?.petStatus ?? '').trim().toLowerCase();
+    return statusRaw == 'adopted' ||
+        activePet?.isAdopted == true ||
+        activePet?.isAdoptedClean == true;
+  }
+
+  bool get isWinningAdopterChat {
+    if (!isPetAdopted) return false;
+    final currentUserId =
+        (user?.userId ?? senderId ?? _globalService.getuser()?.userId ?? '')
+            .trim();
+    final otherUserId = (receiverId ?? currentInfo?.userId ?? '').trim();
+    final petOwnerId = (activePet?.donorId ?? currentInfo?.donorId ?? '').trim();
+    final app = activeAdoptionApplication;
+    final appStatus = (app?['status']?.toString() ?? '').trim().toLowerCase();
+    final appAdopterId = (app?['adopter_id']?.toString() ?? '').trim();
+    final appDonorId = (app?['donor_id']?.toString() ?? '').trim();
+    final isDonor = (currentUserId.isNotEmpty &&
+            petOwnerId.isNotEmpty &&
+            petOwnerId == currentUserId) ||
+        (currentUserId.isNotEmpty &&
+            appDonorId.isNotEmpty &&
+            appDonorId == currentUserId) ||
+        (meets != null && (meets!.donorId ?? '').trim() == currentUserId);
+    final adoptedByUserId = (activePet?.adoptedBy ??
+            activePet?.adopterId ??
+            currentInfo?.adoptedBy ??
+            app?['adopted_by_user_id']?.toString() ??
+            (appStatus == 'completed' ? appAdopterId : null) ??
+            '')
+        .trim();
+    if (adoptedByUserId.isEmpty) return false;
+    if (isDonor) return adoptedByUserId == otherUserId;
+    return currentUserId.isNotEmpty && adoptedByUserId == currentUserId;
+  }
+
+  bool get isChatLockedForAdoption => isPetAdopted && !isWinningAdopterChat;
+
   Future<void> fetchActivePet() async {
     if (activePetId == null || activePetId!.trim().isEmpty) {
       activePet = null;
@@ -829,20 +924,45 @@ class MessageViewModel extends BaseViewModel {
   }
 
   Future<void> fetchActiveAdoptionApplication() async {
-    if (activePetId == null || activePetId!.isEmpty) {
+    final petId = activePetId?.trim() ?? '';
+    if (petId.isEmpty) {
       activeAdoptionApplication = null;
       return;
     }
+    final currentUserId =
+        (user?.userId ?? senderId ?? _globalService.getuser()?.userId ?? '')
+            .trim();
+    final otherUserId = (receiverId ?? currentInfo?.userId ?? '').trim();
     try {
-      final res = await _apiService.getAdoptionApplicationForPet(activePetId!);
+      final res = await _apiService.getAdoptionApplicationForPet(
+        petId,
+        otherUserId: otherUserId.isNotEmpty ? otherUserId : null,
+      );
       if (res.errorCode == 'PA0004' && res.data is Map) {
-        activeAdoptionApplication = Map<String, dynamic>.from(res.data as Map);
+        final data = Map<String, dynamic>.from(res.data as Map);
+        final appPetId = (data['pet_id']?.toString() ?? '').trim();
+        final appAdopterId = (data['adopter_id']?.toString() ?? '').trim();
+        final appDonorId = (data['donor_id']?.toString() ?? '').trim();
+        final matchesPet = appPetId == petId;
+        final matchesParticipantPair = appAdopterId.isNotEmpty &&
+            ((otherUserId.isNotEmpty &&
+                    currentUserId.isNotEmpty &&
+                    ((appAdopterId == otherUserId &&
+                            appDonorId == currentUserId) ||
+                        (appAdopterId == currentUserId &&
+                            appDonorId == otherUserId))) ||
+                (otherUserId.isEmpty &&
+                    currentUserId.isNotEmpty &&
+                    appAdopterId == currentUserId));
+        activeAdoptionApplication =
+            (matchesPet && matchesParticipantPair) ? data : null;
       } else {
         activeAdoptionApplication = null;
       }
     } catch (_) {
       activeAdoptionApplication = null;
     }
+    notifyListeners();
   }
 
   void onMenuItemTap(String item, [BuildContext? context]) {
@@ -851,8 +971,10 @@ class MessageViewModel extends BaseViewModel {
       case "schedule meetup":
       case "add meetup":
       case "update meetup":
-      case "confirm meetup":
         addmeetupModal();
+        break;
+      case "confirm meetup":
+        if (context != null) openMeetupStatusSheet(context);
         break;
       case "apply for adoption":
         final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
@@ -916,12 +1038,49 @@ class MessageViewModel extends BaseViewModel {
       return;
     }
     if (!context.mounted) return;
+    final appForModal = Map<String, dynamic>.from(activeAdoptionApplication!);
+    final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
+        (activePet?.isAdopted == true) ||
+        (activePet?.isAdoptedClean == true) ||
+        (currentInfo?.petStatus?.toLowerCase() == 'adopted');
+    if (isPetAdopted) {
+      final currentUserId =
+          (user?.userId ?? senderId ?? _globalService.getuser()?.userId ?? '')
+              .trim();
+      final otherUserId = (receiverId ?? currentInfo?.userId ?? '').trim();
+      final petOwnerId =
+          (activePet?.donorId ?? currentInfo?.donorId ?? '').trim();
+      final isDonor = currentUserId.isNotEmpty &&
+          petOwnerId.isNotEmpty &&
+          petOwnerId == currentUserId;
+      final appStatus =
+          (appForModal['status']?.toString() ?? '').trim().toLowerCase();
+      final appAdopterId =
+          (appForModal['adopter_id']?.toString() ?? '').trim();
+      final adoptedByUserId = (activePet?.adoptedBy ??
+              activePet?.adopterId ??
+              currentInfo?.adoptedBy ??
+              appForModal['adopted_by_user_id']?.toString() ??
+              (appStatus == 'completed' ? appAdopterId : null) ??
+              '')
+          .trim();
+      final isWinningAdopter = adoptedByUserId.isNotEmpty &&
+          ((isDonor && adoptedByUserId == otherUserId) ||
+              (!isDonor &&
+                  currentUserId.isNotEmpty &&
+                  adoptedByUserId == currentUserId));
+      if (!isWinningAdopter &&
+          !['rejected', 'withdrawn', 'cancelled', 'closed / not selected']
+              .contains(appStatus)) {
+        appForModal['status'] = 'Closed / Not Selected';
+      }
+    }
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => AdoptionReviewModal(
-        application: activeAdoptionApplication!,
+        application: appForModal,
         petOwnerId: activePet?.donorId,
         onReviewed: () async {
           await fetchActiveAdoptionApplication();
@@ -1216,6 +1375,11 @@ class MessageViewModel extends BaseViewModel {
           .toLowerCase()
           .trim();
 
+      final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
+          (activePet?.isAdopted == true) ||
+          (activePet?.isAdoptedClean == true) ||
+          (currentInfo?.petStatus?.toLowerCase() == 'adopted');
+
       if (_meetupModel.isDonor) {
         _meetupModel.isAdopter = false;
         _meetupModel.isDonor = true;
@@ -1224,20 +1388,18 @@ class MessageViewModel extends BaseViewModel {
           listItems.add("Review Application");
         }
 
-        if (meets == null) {
-          if (appStatus == 'approved') {
-            listItems.add("Schedule Meetup");
-            _meetupModel.isLock();
+        if (!isPetAdopted) {
+          if (meets == null) {
+            if (appStatus == 'approved') {
+              listItems.add("Schedule Meetup");
+              _meetupModel.isLock();
+            }
+          } else {
+            listItems.add("Update Meetup");
           }
-        } else {
-          listItems.add("Update Meetup");
         }
       } else {
         await addAdopterActions();
-
-        final isPetAdopted = (activePet?.status?.toLowerCase() == 'adopted') ||
-            (activePet?.isAdopted == true) ||
-            (activePet?.isAdoptedClean == true);
 
         if (activePetId != null && activePetId!.isNotEmpty) {
           if (!isPetAdopted) {
@@ -1251,7 +1413,7 @@ class MessageViewModel extends BaseViewModel {
           }
         }
 
-        if (meets != null) {
+        if (!isPetAdopted && meets != null) {
           checkRole();
           listItems.add("Confirm Meetup");
         }

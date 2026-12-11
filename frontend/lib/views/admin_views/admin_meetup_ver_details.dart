@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/admin_ui.dart';
+import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/helpers/locator.dart';
 import 'package:petadoption/models/response_models/meetup_verification.dart';
 import 'package:petadoption/viewModel/admin_view_models/meetup_verification_model.dart';
 
-bool _isSelected = false;
 MeetupVerificationViewModel get _ver => locator<MeetupVerificationViewModel>();
 
 class MeetupVerificationDetailPage extends StatefulWidget {
@@ -24,6 +24,7 @@ class MeetupVerificationDetailPage extends StatefulWidget {
 class _MeetupVerificationDetailPageState
     extends State<MeetupVerificationDetailPage> {
   late String currentStatus;
+  String? _submittingStatus;
 
   final Color darkBrown = const Color(0xFF4E342E);
   final Color lightBrown = const Color(0xFFD7CCC8);
@@ -47,11 +48,13 @@ class _MeetupVerificationDetailPageState
   }
 
   Widget _buildStatusChip(String label, String status, IconData icon) {
+    final normalized = status.trim().isEmpty ? "Pending" : status.trim();
     IconData displayIcon = icon;
     Color color;
 
-    switch (status.toLowerCase()) {
+    switch (normalized.toLowerCase()) {
       case "approved":
+      case "completed":
       case "verified":
       case "done":
       case "paid":
@@ -74,7 +77,7 @@ class _MeetupVerificationDetailPageState
     return Chip(
       avatar: Icon(displayIcon, color: Colors.white, size: 18),
       label: Text(
-        "$label: ${status[0].toUpperCase()}${status.substring(1)}",
+        "$label: ${normalized[0].toUpperCase()}${normalized.substring(1)}",
         style: const TextStyle(color: Colors.white, fontSize: 13),
       ),
       backgroundColor: color,
@@ -85,131 +88,113 @@ class _MeetupVerificationDetailPageState
     );
   }
 
-  void _showStatusChangeDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          backgroundColor: const Color(0xFF3E2723), // Dark brown background
-          title: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Colors.brown.shade800,
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.4),
-                      blurRadius: 8,
-                      offset: const Offset(0, 4),
-                    )
-                  ],
-                ),
-                padding: const EdgeInsets.all(12),
-                child: const Icon(
-                  Icons.pets,
-                  size: 32,
-                  color: Color(0xFFFFCC80),
-                ),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                "Change Verification Status",
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 18,
-                ),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _buildStatusOption("pending"),
-              _buildStatusOption("approved"),
-              _buildStatusOption("rejected"),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(ctx).pop();
-              },
-              child: const Text(
-                "Cancel",
-                style: TextStyle(color: Colors.white70),
-              ),
-            ),
-          ],
-        );
-      },
+  Future<void> _submitDecision(String targetStatus) async {
+    if (_submittingStatus != null) return;
+    final prevAdmin = widget.meetupVerification.adminVerificationStatus;
+    final prevAdopter = widget.meetupVerification.adopterVerificationStatus;
+
+    setState(() {
+      _submittingStatus = targetStatus;
+      widget.meetupVerification.adminVerificationStatus = targetStatus;
+      widget.meetupVerification.adopterVerificationStatus = targetStatus;
+    });
+
+    final result =
+        await _ver.updateMeetupVerification(widget.meetupVerification);
+    if (!mounted) return;
+
+    setState(() {
+      _submittingStatus = null;
+      if (result.success) {
+        currentStatus = targetStatus.toLowerCase();
+      } else {
+        widget.meetupVerification.adminVerificationStatus = prevAdmin;
+        widget.meetupVerification.adopterVerificationStatus = prevAdopter;
+      }
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.message),
+        backgroundColor:
+            result.success ? Colors.green.shade700 : Colors.red.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 
-  Widget _buildStatusOption(String status) {
-    // Elegant 3-tone brown color palette
-    final Map<String, Color> primaryColors = {
-      "approved": const Color(0xFFA1887F), // Light brown
-      "rejected": const Color(0xFF8D6E63), // Medium brown
-      "pending": const Color(0xFF6D4C41), // Dark brown
-    };
+  Widget _buildAdminStatusBanner(String adminStatus) {
+    final normalized = adminStatus.trim().toLowerCase();
+    final isApproved = normalized == 'approved' || normalized == 'verified';
+    final isRejected = normalized == 'rejected';
+    final Color statusColor = isApproved
+        ? const Color(0xFF2E7D32)
+        : (isRejected ? const Color(0xFFC62828) : const Color(0xFFEF6C00));
+    final Color statusBg = isApproved
+        ? const Color(0xFFE8F5E9)
+        : (isRejected ? const Color(0xFFFFEBEE) : const Color(0xFFFFF3E0));
+    final IconData statusIcon = isApproved
+        ? Icons.check_circle_rounded
+        : (isRejected ? Icons.cancel_rounded : Icons.hourglass_bottom_rounded);
+    final String label = isApproved
+        ? 'Approved'
+        : (isRejected ? 'Rejected' : 'Pending');
 
-    final Map<String, IconData> icons = {
-      "approved": Icons.check_circle,
-      "rejected": Icons.cancel,
-      "pending": Icons.hourglass_bottom,
-    };
-
-    final color = primaryColors[status] ?? primaryColors["pending"]!;
-    final icon = icons[status] ?? icons["pending"]!;
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () {
-        setState(() {
-          currentStatus = status;
-          widget.meetupVerification.adopterVerificationStatus =
-              status[0].toUpperCase() + status.substring(1);
-        });
-        Navigator.of(context).pop();
-      },
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color, width: 1.5),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: color, size: 28),
-            const SizedBox(width: 14),
-            Text(
-              status[0].toUpperCase() + status.substring(1),
+    return AdminCard(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: statusBg,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(statusIcon, color: statusColor, size: 22),
+          ),
+          const SizedBox(width: 14),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Admin Verification Status',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AdminTheme.textMuted,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Final Review Decision',
+                  style: TextStyle(
+                    fontSize: 15,
+                    color: AdminTheme.textPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+              color: statusBg,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: statusColor.withValues(alpha: 0.35)),
+            ),
+            child: Text(
+              label,
               style: TextStyle(
-                fontSize: 18,
+                color: statusColor,
                 fontWeight: FontWeight.bold,
-                color: color,
+                fontSize: 13,
               ),
             ),
-            const Spacer(),
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: color,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -279,20 +264,29 @@ class _MeetupVerificationDetailPageState
 
     final adminStatus = currentStatus;
     final paymentStatus = meetup.paymentStatus ?? "Not Paid";
-    final userVerStatus = (meetup.userVerification?.verificationStatus ??
+    final rawUserStatus = (meetup.userVerificationStatus ??
+            meetup.userVerification?.verificationStatus ??
             meetup.adopterVerificationStatus ??
             "")
         .trim()
         .toLowerCase();
-    final userVerificationStatus = userVerStatus == "approved"
+    final normalizedAdmin = adminStatus.trim().toLowerCase();
+    final isAdminApproved =
+        normalizedAdmin == "approved" || normalizedAdmin == "verified";
+    final userVerificationStatus = (isAdminApproved ||
+            rawUserStatus == "approved" ||
+            rawUserStatus == "done" ||
+            rawUserStatus == "verified")
         ? "Done"
-        : (userVerStatus == "pending"
+        : (rawUserStatus == "pending"
             ? "Pending"
-            : (userVerStatus == "rejected" ? "Rejected" : "Not Done"));
-    final applicationVerificationStatus =
-        meetup.application?.verificationStatus ?? "Pending";
+            : (rawUserStatus == "rejected" ? "Rejected" : "Pending"));
+    final applicationVerificationStatus = meetup.applicationStatus ??
+        meetup.application?.verificationStatus ??
+        "Pending";
 
     final amount = meetup.paymentInfo?.amount ?? meetup.paymentAmount ?? 0;
+    final isFreeAdoption = amount <= 0 || meetup.isFreeAdoption;
 
     return Scaffold(
       backgroundColor: AdminTheme.bgCream,
@@ -305,25 +299,45 @@ class _MeetupVerificationDetailPageState
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  _buildAdminStatusBanner(adminStatus),
+
                   // Status Chips row
                   Wrap(
                     spacing: 14,
                     runSpacing: 10,
                     children: [
-                      _buildStatusChip("Admin Verification", adminStatus,
-                          Icons.verified_user),
-                      _buildStatusChip("Payment", paymentStatus,
-                          Icons.account_balance_wallet),
-                      _buildStatusChip("User Verification",
-                          userVerificationStatus, Icons.person),
                       _buildStatusChip("Application",
                           applicationVerificationStatus, Icons.description),
+                      _buildStatusChip("Handover Verification",
+                          userVerificationStatus, Icons.person),
+                      _buildStatusChip(
+                          "Donor Confirmed",
+                          meetup.donorConfirmed ? "Done" : "Pending",
+                          Icons.volunteer_activism),
+                      _buildStatusChip(
+                          "Adopter Confirmed",
+                          meetup.adopterConfirmed ? "Done" : "Pending",
+                          Icons.how_to_reg),
+                      _buildStatusChip("Admin Verification", adminStatus,
+                          Icons.verified_user),
+                      if (!isFreeAdoption && amount > 0)
+                        _buildStatusChip("Payment", paymentStatus,
+                            Icons.account_balance_wallet),
                     ],
                   ),
 
                   const SizedBox(height: 28),
 
                   _sectionCard("Verification Info", [
+                    if (meetup.petName != null && meetup.petName!.isNotEmpty)
+                      _infoRow(Icons.pets, "Pet", meetup.petName!),
+                    if (meetup.adopterName != null &&
+                        meetup.adopterName!.isNotEmpty)
+                      _infoRow(Icons.person, "Adopter", meetup.adopterName!),
+                    if (meetup.donorName != null &&
+                        meetup.donorName!.isNotEmpty)
+                      _infoRow(
+                          Icons.volunteer_activism, "Donor", meetup.donorName!),
                     _infoRow(
                       Icons.confirmation_num,
                       "Meetup ID",
@@ -353,9 +367,13 @@ class _MeetupVerificationDetailPageState
                   ]),
 
                   _sectionCard("Payment Info", [
-                    _infoRow(Icons.payment, "Payment Status", paymentStatus),
-                    _infoRow(
-                        Icons.account_balance_wallet, "Amount", _formatCurrency(amount)),
+                    if (isFreeAdoption)
+                      _infoRow(Icons.favorite, "Adoption Type", "Free Adoption")
+                    else ...[
+                      _infoRow(Icons.payment, "Payment Status", paymentStatus),
+                      _infoRow(Icons.account_balance_wallet, "Care Fee",
+                          _formatCurrency(amount)),
+                    ],
                   ]),
 
                   _sectionCard("Application Info", [
@@ -403,42 +421,125 @@ class _MeetupVerificationDetailPageState
                     ),
                   ]),
 
-                  const SizedBox(height: 40),
-
-                  Center(
-                    child: ChoiceChip(
-                      label: const Text(
-                        "Change Admin Verification Status",
+                  _sectionCard("Handover Photos & Audit Details", [
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        _buildStatusChip(
+                            "Donor Confirmed",
+                            meetup.donorConfirmed ? "Done" : "Pending",
+                            Icons.volunteer_activism),
+                        _buildStatusChip(
+                            "Adopter Confirmed",
+                            meetup.adopterConfirmed ? "Done" : "Pending",
+                            Icons.how_to_reg),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (meetup.securePhoneNumber != null &&
+                        meetup.securePhoneNumber!.trim().isNotEmpty)
+                      _infoRow(Icons.phone, "Contact Phone",
+                          meetup.securePhoneNumber!),
+                    if ((meetup.meetupLocation ?? meetup.secureCurrentAddress) !=
+                            null &&
+                        (meetup.meetupLocation ?? meetup.secureCurrentAddress)!
+                            .trim()
+                            .isNotEmpty)
+                      _infoRow(
+                          Icons.location_on,
+                          "Verified Meetup Location",
+                          (meetup.meetupLocation ??
+                                  meetup.secureCurrentAddress)!
+                              .trim()),
+                    if (meetup.latitude != null &&
+                        meetup.longitude != null &&
+                        meetup.latitude!.trim().isNotEmpty &&
+                        meetup.longitude!.trim().isNotEmpty)
+                      _infoRow(Icons.gps_fixed, "GPS Coordinates",
+                          "${meetup.latitude}, ${meetup.longitude}"),
+                    if (meetup.proofPicUrl != null &&
+                        meetup.proofPicUrl!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      const Text(
+                        "Handover Proof Photo",
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AdminTheme.textPrimary,
                         ),
                       ),
-                      avatar: const Icon(
-                        Icons
-                            .security, // secure icon, you can also use Icons.lock, Icons.shield
-                        size: 20,
-                        color: Colors.white,
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AppNetworkImage(
+                          imageUrl: meetup.proofPicUrl!,
+                          height: 180,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
                       ),
-                      selectedColor: const Color.fromARGB(255, 116, 65, 28),
-                      backgroundColor: const Color.fromARGB(255, 74, 35, 5),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                    ] else
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          "No handover proof photo uploaded yet.",
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: AdminTheme.textMuted,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
                       ),
-                      selected:
-                          _isSelected, // a boolean to manage selection state
-                      onSelected: (bool selected) {
-                        // update your selection state and show dialog
+                    if (meetup.adopterIdFrontUrl != null &&
+                        meetup.adopterIdFrontUrl!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        "Adopter CNIC Front",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AdminTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AppNetworkImage(
+                          imageUrl: meetup.adopterIdFrontUrl!,
+                          height: 150,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ],
+                    if (meetup.adopterIdBackUrl != null &&
+                        meetup.adopterIdBackUrl!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        "Adopter CNIC Back",
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                          color: AdminTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AppNetworkImage(
+                          imageUrl: meetup.adopterIdBackUrl!,
+                          height: 150,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ],
+                  ]),
 
-                        _showStatusChangeDialog();
-                      },
-                    ),
-                  ),
+                  const SizedBox(height: 24),
 
-                  _buildUpdate()
+                  _buildActionButtons(userVerificationStatus == "Done"),
                 ],
               ),
             ),
@@ -448,32 +549,115 @@ class _MeetupVerificationDetailPageState
     );
   }
 
-  Widget _buildUpdate() {
-    return Padding(
-      padding: const EdgeInsets.all(8.0),
-      child: Center(
-        child: SizedBox(
-          height: 38,
-          child: ElevatedButton.icon(
-            onPressed: () {
-              _ver.updateMeetupVerification(widget.meetupVerification);
-            },
-            icon: const Icon(Icons.pets, size: 18),
-            label: const Text(
-              'Update Item',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AdminTheme.espressoDark,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
+  Widget _buildActionButtons(bool isHandoverDone) {
+    final isSubmitting = _submittingStatus != null;
+    final isApproving = _submittingStatus == 'Approved';
+    final isRejecting = _submittingStatus == 'Rejected';
+
+    return AdminCard(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isHandoverDone)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded,
+                      size: 16, color: Colors.orange.shade800),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Handover Verification must be Done before approving.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.orange.shade900,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              elevation: 0,
             ),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: ElevatedButton.icon(
+                  onPressed: (!isHandoverDone || isSubmitting)
+                      ? null
+                      : () => _submitDecision('Approved'),
+                  icon: isApproving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.check_circle_outline_rounded,
+                          size: 19),
+                  label: Text(
+                    isApproving ? 'Approving...' : 'Approve Verification',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.grey.shade300,
+                    disabledForegroundColor: Colors.grey.shade600,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    elevation: 0,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 2,
+                child: OutlinedButton.icon(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => _submitDecision('Rejected'),
+                  icon: isRejecting
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.red.shade700,
+                          ),
+                        )
+                      : const Icon(Icons.cancel_outlined, size: 19),
+                  label: Text(
+                    isRejecting ? 'Rejecting...' : 'Reject',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    backgroundColor: const Color(0xFFFFEBEE),
+                    side: BorderSide(color: Colors.red.shade300, width: 1.2),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ),
+        ],
       ),
     );
   }

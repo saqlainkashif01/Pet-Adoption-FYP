@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:petadoption/custom_widgets/stateful_wrapper.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
+import 'package:petadoption/models/response_models/secure_meetup.dart';
 import 'package:petadoption/viewModel/admin_view_models/secureMeetup_admin_view_model.dart';
 import 'package:petadoption/views/widgets/meetups_bottom_sheets.dart';
 import 'package:provider/provider.dart';
@@ -91,6 +92,60 @@ class MeetupModal extends StatelessWidget {
                         _detailRow(
                             'Status', (meet.status ?? 'proposed').toUpperCase()),
                         const SizedBox(height: 16),
+                        if (!meet.isCompleted &&
+                            ((meet.status ?? '').toLowerCase() == 'scheduled' ||
+                                (meet.status ?? '').toLowerCase() ==
+                                    'confirmed' ||
+                                (meet.isAcceptedByDonor == true &&
+                                    meet.isAcceptedByAdopter == true))) ...[
+                          ElevatedButton.icon(
+                            onPressed: () async {
+                              SecureMeetup secure = SecureMeetup(
+                                meetupId: meet.meetupId,
+                                approval: 'Pending',
+                                location: meet.location,
+                                latitude: meet.latitude,
+                                longitude: meet.longitude,
+                                time: meet.time,
+                              );
+                              if (meet.meetupId != null &&
+                                  meet.meetupId!.trim().isNotEmpty) {
+                                try {
+                                  final res = await locator<IAPIService>()
+                                      .getSecureMeetupsByMeetupID(
+                                          SecureMeetup(meetupId: meet.meetupId));
+                                  if (res.errorCode == 'PA0004' &&
+                                      res.data is Map<String, dynamic>) {
+                                    secure = SecureMeetup.fromJson(
+                                        res.data as Map<String, dynamic>);
+                                  }
+                                } catch (_) {}
+                              }
+                              secure.meetupinfo = meet;
+                              secure.location ??= meet.location;
+                              secure.latitude ??= meet.latitude;
+                              secure.longitude ??= meet.longitude;
+                              secure.time ??= meet.time;
+                              if (!context.mounted) return;
+                              Navigator.pop(context);
+                              await viewModel.gotoEditSecure(secure);
+                            },
+                            icon: const Icon(Icons.verified_user_outlined),
+                            label: const Text(
+                              'Proceed to Secure Meetup / Handover',
+                              style: TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF3D1B00),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
                         if (isDonor && !meet.isCompleted)
                           ElevatedButton.icon(
                             onPressed: () {

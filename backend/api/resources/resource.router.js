@@ -2,6 +2,153 @@ const express = require('express');
 const db = require('../../config/database').promise();
 const { checkToken } = require('../auth/token_validation');
 const { success, failure, isAdmin } = require('../common/response');
+const { ensureMeetupVerificationColumns, ensureSecureMeetupColumns, evaluateMeetupStatus, checkAndAutoCompleteAdoption } = require('../meetup/adoption.service');
+
+const MEETUP_VERIFICATION_SELECT = `
+  SELECT COALESCE(mv.meetup_id, m.meetup_id) AS meetup_id,
+         mv.adopter_verification_status,
+         mv.admin_verification_status,
+         mv.payment_status,
+         mv.application_id,
+         mv.payment_id,
+         mv.verification_id,
+         mv.payment_amount,
+         m.time,
+         m.location,
+         m.latitude AS meetup_latitude,
+         m.longitude AS meetup_longitude,
+         m.pet_id,
+         m.adopter_id,
+         m.donor_id,
+         m.status AS meetup_status,
+         m.is_accepted_by_donor,
+         m.is_accepted_by_adopter,
+         m.payment_status AS meetup_payment_status,
+         m.payment_amount AS meetup_payment_amount,
+         p.name AS pet_name,
+         p.is_free AS pet_is_free,
+         p.adoption_fee_pkr AS pet_adoption_fee_pkr,
+         adopter.name AS adopter_name,
+         adopter.email AS adopter_email,
+         donor.name AS donor_name,
+         donor.email AS donor_email,
+         COALESCE(aa.application_id, mv.application_id) AS resolved_application_id,
+         COALESCE(aa.status, app.verification_status) AS raw_application_status,
+         uv.verification_status AS kyc_verification_status,
+         sm.secure_meetup_id,
+         sm.approval AS secure_meetup_approval,
+         sm.proof_pic_url AS secure_meetup_proof_pic_url,
+         sm.adopter_id_front_url AS secure_adopter_id_front_url,
+         sm.adopter_id_back_url AS secure_adopter_id_back_url,
+         sm.phone_number AS secure_phone_number,
+         sm.current_address AS secure_current_address,
+         sm.donor_confirmed AS donor_confirmed,
+         sm.adopter_confirmed AS adopter_confirmed,
+         sm.latitude AS secure_latitude,
+         sm.longitude AS secure_longitude
+  FROM MeetupRequest m
+  INNER JOIN pets p ON p.pet_id = m.pet_id
+  INNER JOIN users adopter ON adopter.user_id = m.adopter_id
+  INNER JOIN users donor ON donor.user_id = m.donor_id
+  LEFT JOIN meetup_verifications mv ON mv.meetup_id = m.meetup_id
+  LEFT JOIN adoption_applications aa
+    ON aa.application_id = COALESCE(
+      (SELECT aa_id.application_id FROM adoption_applications aa_id WHERE aa_id.application_id = mv.application_id LIMIT 1),
+      (SELECT aa_pair.application_id FROM adoption_applications aa_pair WHERE aa_pair.pet_id = m.pet_id AND aa_pair.adopter_id = m.adopter_id ORDER BY aa_pair.application_id DESC LIMIT 1)
+    )
+  LEFT JOIN applications app ON app.application_id = mv.application_id
+  LEFT JOIN user_verifications uv ON uv.user_id = m.adopter_id
+  LEFT JOIN SecureMeetup sm ON sm.secure_meetup_id = (
+    SELECT sm2.secure_meetup_id FROM SecureMeetup sm2 WHERE sm2.meetup_id = m.meetup_id ORDER BY sm2.secure_meetup_id DESC LIMIT 1
+  )
+`;
+
+function enrichMeetupVerificationRow(row) {
+  const hasPet = row.pet_id != null;
+  const isFreePet = hasPet && (
+    Number(row.pet_is_free) === 1 ||
+    row.pet_is_free === true ||
+    Number(row.pet_adoption_fee_pkr || 0) <= 0
+  );
+  const numericMvAmount = Number(row.payment_amount ?? row.meetup_payment_amount ?? 0);
+  const rawPaymentAmount = isFreePet
+    ? 0
+    : (numericMvAmount > 0 ? numericMvAmount : Number(row.pet_adoption_fee_pkr || 0));
+  const paymentAmount = Number.isFinite(rawPaymentAmount) && rawPaymentAmount > 0 ? rawPaymentAmount : 0;
+  const rawPayStatus = String(row.payment_status || row.meetup_payment_status || '').trim();
+  const isFreeAdoption = paymentAmount <= 0 || rawPayStatus.toLowerCase() === 'waived';
+
+  const rawAppStatus = String(row.raw_application_status || '').trim();
+  const applicationStatus = rawAppStatus
+    ? rawAppStatus.charAt(0).toUpperCase() + rawAppStatus.slice(1)
+    : 'Pending';
+
+  const meetupStatus = String(row.meetup_status || '').trim().toLowerCase();
+  const secureApproval = String(row.secure_meetup_approval || '').trim().toLowerCase();
+  const donorConfirmed = Boolean(row.donor_confirmed);
+  const adopterConfirmed = Boolean(row.adopter_confirmed);
+  const dualConfirmed = donorConfirmed && adopterConfirmed;
+  const rawAdopterStatus = String(row.adopter_verification_status || '').trim().toLowerCase();
+  const rawAdminStatus = String(row.admin_verification_status || '').trim().toLowerCase();
+
+  // Stage 1 & 2: Scheduled/confirmed meetups stay Pending until both Donor & Adopter confirm handover.
+  // Stage 3: Dual-party handover confirmed -> Handover Verification = Done.
+  const userHandoverDone =
+    meetupStatus === 'completed' ||
+    dualConfirmed ||
+    ['approved', 'valid'].includes(secureApproval) ||
+    ['approved', 'verified', 'valid', 'done'].includes(rawAdopterStatus);
+
+  const userVerificationStatus = userHandoverDone
+    ? 'Done'
+    : (rawAdopterStatus === 'rejected' ? 'Rejected' : 'Pending');
+
+  // Stage 4: Admin Verification remains Pending until Admin explicitly approves (or meetup is completed).
+  const adminVerificationStatus =
+    rawAdminStatus === 'rejected'
+      ? 'Rejected'
+      : (['approved', 'verified'].includes(rawAdminStatus) || meetupStatus === 'completed'
+          ? 'Approved'
+          : 'Pending');
+
+  const resolvedAppId = row.resolved_application_id ?? row.application_id ?? null;
+  const effectivePaymentStatus =
+    isFreeAdoption && (!rawPayStatus || ['pending', 'not paid'].includes(rawPayStatus.toLowerCase()))
+      ? 'waived'
+      : (rawPayStatus || 'Pending');
+
+  return {
+    ...row,
+    application_id: resolvedAppId,
+    applicationId: resolvedAppId,
+    payment_amount: paymentAmount,
+    paymentAmount,
+    payment_status: effectivePaymentStatus,
+    isFreeAdoption,
+    is_free_adoption: isFreeAdoption,
+    petName: row.pet_name || 'Unknown Pet',
+    adopterName: row.adopter_name || row.adopter_email || 'Unknown Adopter',
+    donorName: row.donor_name || row.donor_email || 'Unknown Donor',
+    applicationStatus,
+    application_status: applicationStatus,
+    userVerificationStatus,
+    user_verification_status: userVerificationStatus,
+    adminVerificationStatus,
+    admin_verification_status: adminVerificationStatus,
+    adopter_verification_status: adminVerificationStatus,
+    secure_meetup_id: row.secure_meetup_id ?? null,
+    secure_meetup_approval: row.secure_meetup_approval ?? null,
+    secure_meetup_proof_pic_url: row.secure_meetup_proof_pic_url ?? null,
+    secure_adopter_id_front_url: row.secure_adopter_id_front_url ?? null,
+    secure_adopter_id_back_url: row.secure_adopter_id_back_url ?? null,
+    secure_phone_number: row.secure_phone_number ?? null,
+    secure_current_address: row.secure_current_address ?? null,
+    donor_confirmed: donorConfirmed,
+    adopter_confirmed: adopterConfirmed,
+    secure_latitude: row.secure_latitude ?? row.meetup_latitude ?? null,
+    secure_longitude: row.secure_longitude ?? row.meetup_longitude ?? null,
+  };
+}
 
 module.exports = function resourceRouter({ table, id, fields, required = [], upsert = false, meetup = false, adminWrite = false }) {
   const router = express.Router();
@@ -42,7 +189,8 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
       if (!rows.length) { failure(res,404,'Meetup not found'); return false; }
       if (!isAdmin(req) && String(rows[0].adopter_id) !== String(req.user.id) && ['application_id','verification_id','payment_id'].some(key => data[key] != null)) { failure(res,403,'Only the adopter can link verification records'); return false; }
       for (const [key,target,targetId] of [['application_id','applications','application_id'],['verification_id','user_verifications','verification_id'],['payment_id','payments','payment_id']]) {
-        if (data[key] == null) continue;
+        if (data[key] == null || data[key] === '') continue;
+        if (isAdmin(req)) continue;
         const [linked] = await db.query(`SELECT * FROM ${target} WHERE ${targetId}=?`,[data[key]]);
         if (!linked.length || String(linked[0].user_id) !== String(rows[0].adopter_id) || (linked[0].meetup_id != null && String(linked[0].meetup_id) !== String(data.meetup_id))) {
           failure(res,400,'Linked record does not belong to this adopter and meetup'); return false;
@@ -75,11 +223,14 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
              ORDER BY a.application_id DESC`;
     }
     if (table === 'meetup_verifications') {
-      sql = `SELECT mv.*, m.time, m.location, m.pet_id FROM meetup_verifications mv LEFT JOIN MeetupRequest m ON m.meetup_id=mv.meetup_id ORDER BY mv.meetup_id DESC`;
+      await ensureMeetupVerificationColumns(db);
+      await ensureSecureMeetupColumns(db);
+      sql = `${MEETUP_VERIFICATION_SELECT} ORDER BY m.meetup_id DESC`;
     }
     const [rows] = await db.query(sql);
     const result = [];
-    for (const row of rows) {
+    for (const rawRow of rows) {
+      const row = table === 'meetup_verifications' ? enrichMeetupVerificationRow(rawRow) : rawRow;
       if (await permitted(req, row)) {
         if (table === 'applications') {
           const isVerified =
@@ -110,12 +261,15 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
   router.get('/:id', async (req, res) => {
     let sql = `SELECT * FROM ${table} WHERE ${id}=?`;
     if (table === 'meetup_verifications') {
-      sql = `SELECT mv.*, m.time, m.location, m.pet_id FROM meetup_verifications mv LEFT JOIN MeetupRequest m ON m.meetup_id=mv.meetup_id WHERE mv.meetup_id=?`;
+      await ensureMeetupVerificationColumns(db);
+      await ensureSecureMeetupColumns(db);
+      sql = `${MEETUP_VERIFICATION_SELECT} WHERE m.meetup_id=?`;
     }
     const [rows] = await db.query(sql, [req.params.id]);
     if (!rows.length) return failure(res, 404, 'Record not found');
-    if (!await permitted(req, rows[0])) return failure(res, 403, 'This record is private');
-    return success(res, rows[0]);
+    const row = table === 'meetup_verifications' ? enrichMeetupVerificationRow(rows[0]) : rows[0];
+    if (!await permitted(req, row)) return failure(res, 403, 'This record is private');
+    return success(res, row);
   });
   router.post('/', async (req, res) => {
     const data = Object.fromEntries(fields.filter(key => !['cnic_pic','proof_of_residence'].includes(key) && req.body[key] !== undefined).map(key => [key, req.body[key]]));
@@ -149,11 +303,64 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
     return success(res, rows[0], 201);
   });
   router.put('/:id', async (req, res) => {
-    const [rows] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [req.params.id]);
+    let mvCols = null;
+    let resolvedMeetupId = req.params.id;
+    if (table === 'meetup_verifications') {
+      await ensureMeetupVerificationColumns(db);
+      try {
+        const [colRows] = await db.query('SHOW COLUMNS FROM meetup_verifications');
+        mvCols = new Set(colRows.map((c) => c.Field));
+      } catch (_) {}
+    }
+    let [rows] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [req.params.id]);
+    if (!rows.length && table === 'meetup_verifications') {
+      const [byVer] = await db.query('SELECT * FROM meetup_verifications WHERE verification_id = ? LIMIT 1', [req.params.id]);
+      if (byVer.length) {
+        rows = byVer;
+        resolvedMeetupId = byVer[0].meetup_id;
+      } else if (req.body.meetup_id) {
+        resolvedMeetupId = req.body.meetup_id;
+        [rows] = await db.query('SELECT * FROM meetup_verifications WHERE meetup_id = ? LIMIT 1', [resolvedMeetupId]);
+      }
+    } else if (rows.length && table === 'meetup_verifications') {
+      resolvedMeetupId = rows[0].meetup_id;
+    }
+    if (!rows.length && table === 'meetup_verifications') {
+      const [mRows] = await db.query(
+        'SELECT m.meetup_id, p.is_free, p.adoption_fee_pkr FROM MeetupRequest m LEFT JOIN pets p ON p.pet_id = m.pet_id WHERE m.meetup_id = ? LIMIT 1',
+        [resolvedMeetupId]
+      );
+      if (mRows.length) {
+        const isFreePet = Number(mRows[0].is_free) === 1 || mRows[0].is_free === true || Number(mRows[0].adoption_fee_pkr || 0) <= 0;
+        const feePkr = isFreePet ? 0 : Math.max(0, Math.trunc(Number(mRows[0].adoption_fee_pkr || 0)));
+        const insCols = ['meetup_id'];
+        const insVals = [resolvedMeetupId];
+        if (!mvCols || mvCols.has('adopter_verification_status')) { insCols.push('adopter_verification_status'); insVals.push('Pending'); }
+        if (!mvCols || mvCols.has('admin_verification_status')) { insCols.push('admin_verification_status'); insVals.push('Pending'); }
+        if (!mvCols || mvCols.has('payment_status')) { insCols.push('payment_status'); insVals.push(isFreePet ? 'waived' : 'Pending'); }
+        if (!mvCols || mvCols.has('payment_amount')) { insCols.push('payment_amount'); insVals.push(feePkr); }
+        await db.query(
+          `INSERT INTO meetup_verifications (${insCols.join(', ')})
+           VALUES (${insCols.map(() => '?').join(', ')})
+           ON DUPLICATE KEY UPDATE meetup_id = meetup_id`,
+          insVals
+        );
+        [rows] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [resolvedMeetupId]);
+      }
+    }
     if (!rows.length) return failure(res, 404, 'Record not found');
     if (!await permitted(req, rows[0], true)) return failure(res, 403, 'You can only update your own record');
     const allowed = fields.filter(key => ![id, 'user_id', 'meetup_id','cnic_pic','proof_of_residence','payment_status'].includes(key) && req.body[key] !== undefined);
-    const keys = isAdmin(req) ? allowed : allowed.filter(key => !['verification_status','adopter_verification_status','payment_status','payment_id'].includes(key));
+    if (table === 'meetup_verifications' && isAdmin(req) && req.body.admin_verification_status !== undefined && !allowed.includes('admin_verification_status')) {
+      allowed.push('admin_verification_status');
+    }
+    let keys = isAdmin(req) ? allowed : allowed.filter(key => !['verification_status','adopter_verification_status','admin_verification_status','payment_status','payment_id'].includes(key));
+    if (table === 'meetup_verifications') {
+      keys = keys.filter(key => !['application_id', 'verification_id', 'payment_id'].includes(key) || (req.body[key] !== null && req.body[key] !== ''));
+      if (mvCols) {
+        keys = keys.filter(key => mvCols.has(key));
+      }
+    }
     if (!keys.length) return failure(res, 400, 'No changes supplied');
     if (table === 'applications' && !isAdmin(req)) {
       req.body.verification_status = 'Pending';
@@ -161,12 +368,49 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
     }
     if (table === 'meetup_verifications' && !isAdmin(req)) {
       req.body.adopter_verification_status = 'Pending';
-      keys.push('adopter_verification_status');
+      if (!keys.includes('adopter_verification_status')) keys.push('adopter_verification_status');
+    }
+    let approvedEval = null;
+    if (table === 'meetup_verifications' && isAdmin(req)) {
+      const requestedAdmin = req.body.admin_verification_status ?? req.body.adopter_verification_status;
+      if (requestedAdmin != null) {
+        if (!['Pending', 'Approved', 'Rejected'].includes(requestedAdmin)) {
+          return failure(res, 400, 'Invalid verification status');
+        }
+        if (requestedAdmin === 'Approved') {
+          approvedEval = await evaluateMeetupStatus(resolvedMeetupId);
+          if (!approvedEval) return failure(res, 404, 'Meetup not found');
+          if (!approvedEval.handoverConfirmed) {
+            return failure(res, 400, 'Cannot approve yet: Handover Verification must be Done first.');
+          }
+          if (!approvedEval.isFreePet && !approvedEval.paymentApproved) {
+            return failure(res, 400, 'Cannot approve yet: Payment confirmation is required for paid adoptions.');
+          }
+          req.body.adopter_verification_status = 'Approved';
+          if ((!mvCols || mvCols.has('adopter_verification_status')) && !keys.includes('adopter_verification_status')) {
+            keys.push('adopter_verification_status');
+          }
+          try {
+            await db.query("UPDATE SecureMeetup SET approval = 'Approved' WHERE meetup_id = ?", [resolvedMeetupId]);
+          } catch (_) {}
+        } else if (req.body.adopter_verification_status !== undefined && !req.body.admin_verification_status) {
+          // Admin UI sends adopter_verification_status; do not overwrite Done handover if rejecting/pending
+          const idx = keys.indexOf('adopter_verification_status');
+          if (idx !== -1 && String(rows[0].adopter_verification_status || '').toLowerCase() === 'approved') {
+            keys.splice(idx, 1);
+          }
+        }
+        req.body.admin_verification_status = requestedAdmin;
+        if ((!mvCols || mvCols.has('admin_verification_status')) && !keys.includes('admin_verification_status')) {
+          keys.push('admin_verification_status');
+        }
+      }
     }
     const changes = Object.fromEntries(keys.map(key => [key,req.body[key]]));
     if (!await validLinks(req,res,{ ...rows[0],...changes, payment_status: changes.payment_status })) return;
-    await db.query(`UPDATE ${table} SET ${keys.map(key => `${key}=?`).join(',')} WHERE ${id}=?`, [...keys.map(key => req.body[key]), req.params.id]);
-    const [updated] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [req.params.id]);
+    const targetId = table === 'meetup_verifications' ? resolvedMeetupId : req.params.id;
+    await db.query(`UPDATE ${table} SET ${keys.map(key => `${key}=?`).join(',')} WHERE ${id}=?`, [...keys.map(key => req.body[key]), targetId]);
+    const [updated] = await db.query(`SELECT * FROM ${table} WHERE ${id}=?`, [targetId]);
 
     if (table === 'applications' && req.body.verification_status && updated[0]?.user_id) {
       try {
@@ -193,12 +437,51 @@ module.exports = function resourceRouter({ table, id, fields, required = [], ups
         }
       } catch (_) {}
     }
+    let autoResult = null;
     try {
-      const meetupId = table === 'meetup_verifications' ? req.params.id : updated[0]?.meetup_id;
+      const meetupId = table === 'meetup_verifications' ? resolvedMeetupId : updated[0]?.meetup_id;
       if (meetupId) {
-        await require('../meetup/adoption.service').checkAndAutoCompleteAdoption(meetupId);
+        autoResult = await checkAndAutoCompleteAdoption(meetupId);
       }
     } catch (_) {}
+    if (table === 'meetup_verifications' && req.body.admin_verification_status === 'Approved') {
+      try {
+        const mInfo = approvedEval?.meetup || autoResult?.meetup;
+        await db.query("UPDATE MeetupRequest SET status = 'completed' WHERE meetup_id = ?", [resolvedMeetupId]);
+        if (mInfo?.pet_id) {
+          await db.query("UPDATE pets SET status = 'Adopted' WHERE pet_id = ?", [mInfo.pet_id]);
+          await db.query(
+            "UPDATE adoption_applications SET status = 'Completed' WHERE pet_id = ? AND adopter_id = ?",
+            [mInfo.pet_id, mInfo.adopter_id]
+          );
+          const { recordCompletedAdoption } = require('../meetup/adoption.service');
+          await recordCompletedAdoption(db, mInfo, approvedEval?.applicationId ?? autoResult?.applicationId ?? null);
+        }
+      } catch (_) {}
+    }
+    if (table === 'meetup_verifications') {
+      let enriched = updated[0];
+      try {
+        const [enrichedRows] = await db.query(`${MEETUP_VERIFICATION_SELECT} WHERE m.meetup_id=?`, [resolvedMeetupId]);
+        if (enrichedRows.length) enriched = enrichMeetupVerificationRow(enrichedRows[0]);
+      } catch (_) {}
+      const awaitingPayment = Boolean(autoResult && !autoResult.isFreePet && !autoResult.paymentApproved && autoResult.handoverConfirmed);
+      const msg = awaitingPayment
+        ? 'Handover verification is done, but payment confirmation is still required before marking the pet as Adopted.'
+        : 'Meetup verification updated';
+      return res.status(200).json({
+        success: true,
+        responseStatusCode: 200,
+        errorCode: 'PA0004',
+        message: msg,
+        data: {
+          ...enriched,
+          adoption_completed: Boolean(autoResult?.completed),
+          awaiting_payment: awaitingPayment,
+          message: msg,
+        },
+      });
+    }
     return success(res, updated[0]);
   });
   router.delete('/:id', async (req, res) => {

@@ -42,6 +42,8 @@ class PetResponse {
   bool isFree;
   int adoptionFeePkr;
   String? feeReason;
+  bool isSpecialNeeds;
+  String? specialNeedsDetails;
   double? breedConfidence;
   int activeApplicationsCount;
   bool hasActiveApplications;
@@ -118,6 +120,8 @@ class PetResponse {
     this.isFree = true,
     this.adoptionFeePkr = 0,
     this.feeReason,
+    this.isSpecialNeeds = false,
+    this.specialNeedsDetails,
     this.breedConfidence,
     this.activeApplicationsCount = 0,
     this.hasActiveApplications = false,
@@ -135,6 +139,13 @@ class PetResponse {
             json['is_free']?.toString().toLowerCase() == 'true');
     final normalizedFee = parsedIsFree ? 0 : (parsedFee > 0 ? parsedFee : 0);
     final rawReason = json['fee_reason']?.toString().trim();
+
+    final parsedIsSpecialNeeds = json['is_special_needs'] == true ||
+        json['is_special_needs'] == 1 ||
+        json['is_special_needs']?.toString().toLowerCase() == '1' ||
+        json['is_special_needs']?.toString().toLowerCase() == 'true';
+    final rawSpecialNeedsDetails =
+        json['special_needs_details']?.toString().trim();
 
     Map<String, dynamic> parsedCareProfile = {};
     final rawCare = json['care_profile'];
@@ -231,11 +242,23 @@ class PetResponse {
         shelterVerified: json['shelter_verified'] == true ||
             json['shelter_verified'] == 1 ||
             json['shelter_verified']?.toString().toLowerCase() == 'true',
-        adoptedBy: json['adopted_by']?.toString() ?? json['adopter_id']?.toString(),
-        adopterId: json['adopter_id']?.toString() ?? json['adopted_by']?.toString(),
+        adoptedBy: (json['adopted_by_user_id'] ??
+                json['adopted_by'] ??
+                json['adopter_id'])
+            ?.toString(),
+        adopterId: (json['adopted_by_user_id'] ??
+                json['adopter_id'] ??
+                json['adopted_by'])
+            ?.toString(),
         isFree: parsedIsFree,
         adoptionFeePkr: normalizedFee,
         feeReason: parsedIsFree || rawReason == null || rawReason.isEmpty ? null : rawReason,
+        isSpecialNeeds: parsedIsSpecialNeeds,
+        specialNeedsDetails: parsedIsSpecialNeeds &&
+                rawSpecialNeedsDetails != null &&
+                rawSpecialNeedsDetails.isNotEmpty
+            ? rawSpecialNeedsDetails
+            : null,
         breedConfidence: parsedBreedConfidence,
         activeApplicationsCount: parsedActiveAppsCount,
         hasActiveApplications: parsedHasActiveApps);
@@ -279,6 +302,12 @@ class PetResponse {
     data['is_free'] = isFree;
     data['adoption_fee_pkr'] = isFree ? 0 : adoptionFeePkr;
     data['fee_reason'] = isFree ? null : feeReason;
+    data['is_special_needs'] = isSpecialNeeds;
+    data['special_needs_details'] = isSpecialNeeds
+        ? (specialNeedsDetails?.trim().isNotEmpty == true
+            ? specialNeedsDetails!.trim()
+            : '')
+        : '';
     if (breedConfidence != null) data['breed_confidence'] = breedConfidence;
     data['active_applications_count'] = activeApplicationsCount;
     data['has_active_applications'] = hasActiveApplications;

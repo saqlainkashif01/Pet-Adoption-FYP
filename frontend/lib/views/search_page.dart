@@ -4,6 +4,7 @@
 import 'package:petadoption/custom_widgets/app_back_button.dart';
 import 'package:petadoption/custom_widgets/app_network_image.dart';
 import 'package:petadoption/custom_widgets/adoption_fee_section.dart';
+import 'package:petadoption/custom_widgets/special_needs_section.dart';
 import 'package:petadoption/custom_widgets/mode_switch_prompt.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -563,9 +564,17 @@ class _PetCard extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 4),
-                    AdoptionFeeBadge(
-                      isFree: pet.isFreeAdoption,
-                      adoptionFeePkr: pet.adoptionFeePkr,
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        AdoptionFeeBadge(
+                          isFree: pet.isFreeAdoption,
+                          adoptionFeePkr: pet.adoptionFeePkr,
+                        ),
+                        if (pet.isSpecialNeeds)
+                          const SpecialNeedsBadge(compact: true),
+                      ],
                     ),
                     Text('Owner: ${pet.ownerName ?? "Pet owner"}',maxLines:1,
                       overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),

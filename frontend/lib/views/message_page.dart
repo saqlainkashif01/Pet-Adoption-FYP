@@ -433,13 +433,45 @@ class _MessagePageState extends State<MessagePage> {
     );
   }
 
+  String _formatMeetupTime(String? rawTime) {
+    if (rawTime == null || rawTime.trim().isEmpty) return 'Time TBD';
+    final parsed = DateTime.tryParse(rawTime.trim())?.toLocal();
+    if (parsed == null) return rawTime.trim();
+    return DateFormat('EEE, MMM d • h:mm a').format(parsed);
+  }
+
   Widget _buildPetActionBar(BuildContext context, MessageViewModel viewModel) {
     final pet = viewModel.activePet;
     final petName = pet?.name ?? viewModel.currentInfo?.petName ?? 'Pet';
     final petImage = pet?.image ?? viewModel.currentInfo?.petImage;
-    final app = viewModel.activeAdoptionApplication;
+    final rawApp = viewModel.activeAdoptionApplication;
     final currentUserId =
         (viewModel.user?.userId ?? viewModel.senderId ?? '').trim();
+    final otherUserId =
+        (viewModel.receiverId ?? viewModel.currentInfo?.userId ?? '').trim();
+    final activePetId =
+        (viewModel.activePetId ?? viewModel.currentInfo?.petId ?? '').trim();
+    final petOwnerId =
+        (pet?.donorId ?? viewModel.currentInfo?.donorId ?? '').trim();
+    final isMyPetListing = currentUserId.isNotEmpty &&
+        petOwnerId.isNotEmpty &&
+        petOwnerId == currentUserId;
+    final rawAppPetId = (rawApp?['pet_id']?.toString() ?? '').trim();
+    final rawAppAdopterId = (rawApp?['adopter_id']?.toString() ?? '').trim();
+    final rawAppDonorId = (rawApp?['donor_id']?.toString() ?? '').trim();
+    final resolvedDonorId =
+        rawAppDonorId.isNotEmpty ? rawAppDonorId : petOwnerId;
+    final bool matchesThreadApp = rawApp != null &&
+        activePetId.isNotEmpty &&
+        rawAppPetId == activePetId &&
+        rawAppAdopterId.isNotEmpty &&
+        currentUserId.isNotEmpty &&
+        otherUserId.isNotEmpty &&
+        ((rawAppAdopterId == otherUserId &&
+                resolvedDonorId == currentUserId) ||
+            (rawAppAdopterId == currentUserId &&
+                resolvedDonorId == otherUserId));
+    final app = matchesThreadApp ? rawApp : null;
 
     final petStatusRaw =
         (pet?.status ?? viewModel.currentInfo?.petStatus ?? '')
@@ -449,17 +481,17 @@ class _MessagePageState extends State<MessagePage> {
         pet?.isAdopted == true ||
         pet?.isAdoptedClean == true;
 
-    final adoptedBy = (pet?.adoptedBy ??
-            pet?.adopterId ??
-            viewModel.currentInfo?.adoptedBy ??
-            viewModel.currentInfo?.adopterId ??
-            '')
-        .trim();
-    final appStatus = (app?['status']?.toString() ?? '').toLowerCase();
+    final appStatus = (app?['status']?.toString() ?? '').trim().toLowerCase();
     final appAdopterId = (app?['adopter_id']?.toString() ?? '').trim();
     final appDonorId = (app?['donor_id']?.toString() ?? '').trim();
-    final petOwnerId =
-        (pet?.donorId ?? viewModel.currentInfo?.donorId ?? '').trim();
+
+    final adoptedByUserId = (pet?.adoptedBy ??
+            pet?.adopterId ??
+            viewModel.currentInfo?.adoptedBy ??
+            app?['adopted_by_user_id']?.toString() ??
+            (appStatus == 'completed' ? appAdopterId : null) ??
+            '')
+        .trim();
 
     final isSentByMe =
         app != null && currentUserId.isNotEmpty && appAdopterId == currentUserId;
@@ -467,9 +499,6 @@ class _MessagePageState extends State<MessagePage> {
         !isSentByMe &&
         currentUserId.isNotEmpty &&
         (appDonorId == currentUserId || petOwnerId == currentUserId);
-    final isMyPetListing = currentUserId.isNotEmpty &&
-        petOwnerId.isNotEmpty &&
-        petOwnerId == currentUserId;
     final isAppPending = app != null && appStatus.contains('pending');
     final isAppApproved = app != null && appStatus.trim() == 'approved';
     final isApplicantVerified = app != null &&
@@ -478,60 +507,134 @@ class _MessagePageState extends State<MessagePage> {
     final canApproveOnCard =
         isReceivedForMyPet && isAppPending && isApplicantVerified;
     final activeMeetup = viewModel.meets;
-    final hasMeetupForThisApp = activeMeetup != null &&
-        (activeMeetup.petId?.toString().trim() ?? '') ==
-            (viewModel.activePetId?.trim() ?? '') &&
-        (activeMeetup.adopterId?.toString().trim() ?? '') == appAdopterId &&
-        !['declined', 'cancelled']
-            .contains((activeMeetup.status ?? 'proposed').toLowerCase().trim());
+    final meetupPetId = (activeMeetup?.petId?.toString() ?? '').trim();
+    final meetupDonorId = (activeMeetup?.donorId?.toString() ?? '').trim();
+    final meetupAdopterId = (activeMeetup?.adopterId?.toString() ?? '').trim();
+    final meetupStatus = (activeMeetup?.status ?? '').trim().toLowerCase();
 
-    final bool isAdoptedByYou = isAdopted &&
+    final bool matchesThreadMeetup = activeMeetup != null &&
+        activePetId.isNotEmpty &&
+        meetupPetId == activePetId &&
         currentUserId.isNotEmpty &&
-        ((adoptedBy.isNotEmpty && adoptedBy == currentUserId) ||
-            (appAdopterId == currentUserId &&
-                (appStatus == 'approved' || appStatus == 'completed')));
+        otherUserId.isNotEmpty &&
+        ((meetupAdopterId == currentUserId && meetupDonorId == otherUserId) ||
+            (meetupAdopterId == otherUserId && meetupDonorId == currentUserId));
+
+    final bool isDonorOwner = isMyPetListing ||
+        isReceivedForMyPet ||
+        (matchesThreadMeetup && meetupDonorId == currentUserId);
+
+    final bool isWinningAdopterChat = isAdopted &&
+        adoptedByUserId.isNotEmpty &&
+        ((isDonorOwner && adoptedByUserId == otherUserId) ||
+            (!isDonorOwner &&
+                currentUserId.isNotEmpty &&
+                adoptedByUserId == currentUserId));
+
+    final bool allowMeetupCard = !isAdopted || isWinningAdopterChat;
+    const activeMeetupStatuses = {
+      'proposed',
+      'scheduled',
+      'confirmed',
+      'reschedule_requested',
+      'in_progress',
+    };
+    final bool hasActiveMeetup = allowMeetupCard &&
+        matchesThreadMeetup &&
+        activeMeetupStatuses.contains(meetupStatus);
+    final bool isScheduledOrConfirmedMeetup = allowMeetupCard &&
+        matchesThreadMeetup &&
+        (meetupStatus == 'scheduled' ||
+            meetupStatus == 'confirmed' ||
+            meetupStatus == 'in_progress');
+
+    final hasMeetupForThisApp = allowMeetupCard &&
+        matchesThreadMeetup &&
+        !['declined', 'cancelled'].contains(
+            (activeMeetup.status ?? 'proposed').toLowerCase().trim());
+
+    final bool isApprovedAdopter = !isDonorOwner &&
+        (isWinningAdopterChat ||
+            (!isAdopted &&
+                ((isSentByMe &&
+                        (appStatus == 'approved' || appStatus == 'completed')) ||
+                    (matchesThreadMeetup &&
+                        meetupAdopterId == currentUserId))));
+
+    String firstNonEmpty(List<String?> candidates, String fallback) {
+      for (final c in candidates) {
+        if (c != null && c.trim().isNotEmpty) return c.trim();
+      }
+      return fallback;
+    }
+
+    final adopterDisplayName = firstNonEmpty([
+      activeMeetup?.adopterName,
+      app?['adopter_name']?.toString(),
+      isDonorOwner ? viewModel.reciverInfo?.name : viewModel.user?.name,
+    ], 'the adopter');
+
+    final donorDisplayName = firstNonEmpty([
+      activeMeetup?.donorName,
+      app?['donor_name']?.toString(),
+      !isDonorOwner ? viewModel.reciverInfo?.name : null,
+    ], 'the donor');
+
+    final bool isHandoverCompleted =
+        !isScheduledOrConfirmedMeetup && isWinningAdopterChat;
 
     Color statusColor = const Color(0xFFFF7700);
     String statusLabel = 'In Discussion';
     Widget? actionWidget;
 
-    if (isAdopted) {
-      if (isAdoptedByYou) {
-        statusLabel = 'Adopted by You';
-        statusColor = Colors.green.shade700;
-        // Replace Apply for Adoption with disabled "Adopted" pill
-        actionWidget = Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            color: Colors.green.shade50,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: Colors.green.shade300,
-              width: 1,
-            ),
+    if (isScheduledOrConfirmedMeetup) {
+      if (isDonorOwner) {
+        statusLabel = 'Meetup Scheduled';
+        statusColor = const Color(0xFFE67E00);
+      } else if (isApprovedAdopter) {
+        statusLabel = 'Meetup Confirmed';
+        statusColor = const Color(0xFFE67E00);
+      } else {
+        statusLabel = 'Meetup Scheduled';
+        statusColor = const Color(0xFFE67E00);
+      }
+    } else if (hasActiveMeetup) {
+      if (meetupStatus == 'reschedule_requested') {
+        statusLabel = 'Reschedule Requested';
+        statusColor = const Color(0xFFD97706);
+      } else {
+        statusLabel = 'Meetup Proposed';
+        statusColor = const Color(0xFFE67E00);
+      }
+      if (app != null) {
+        actionWidget = ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF3D1B00),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            minimumSize: Size.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.check_circle, size: 14, color: Colors.green.shade700),
-              const SizedBox(width: 4),
-              Text(
-                'Adopted',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.green.shade800,
-                ),
-              ),
-            ],
+          onPressed: () => viewModel.reviewApplicationModal(context),
+          icon: Icon(
+            isReceivedForMyPet ? Icons.rate_review : Icons.assignment_outlined,
+            size: 14,
+          ),
+          label: const Text(
+            'View Application',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
           ),
         );
-      } else {
-        statusLabel = 'Already Adopted';
-        statusColor = const Color(0xFF8D6E63);
-        // Remove Apply for Adoption button completely
-        actionWidget = null;
       }
+    } else if (isHandoverCompleted) {
+      statusLabel = 'Adopted • Handover Complete';
+      statusColor = Colors.green.shade700;
+    } else if (isAdopted) {
+      statusLabel = 'Adopted • No Longer Available';
+      statusColor = const Color(0xFF8D6E63);
+      actionWidget = null;
     } else {
       String actionText = 'Apply for Adoption';
       IconData actionIcon = Icons.pets;
@@ -603,7 +706,10 @@ class _MessagePageState extends State<MessagePage> {
       );
     }
 
-    final showAdoptedBannerNote = isAdopted && !isAdoptedByYou;
+    final showAdoptedBannerNote = isAdopted &&
+        !isWinningAdopterChat &&
+        !isScheduledOrConfirmedMeetup &&
+        !isHandoverCompleted;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -705,7 +811,226 @@ class _MessagePageState extends State<MessagePage> {
               ],
             ],
           ),
-          if (!isAdopted && isReceivedForMyPet && isAppPending) ...[
+          if (isScheduledOrConfirmedMeetup) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF6F0),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFFE67E00).withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.event_available,
+                          size: 16, color: Color(0xFFE67E00)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          isDonorOwner
+                              ? 'Adoption in progress with $adopterDisplayName — ready for handover verification'
+                              : isApprovedAdopter
+                                  ? 'Scheduled with $donorDisplayName — confirm handover at meetup'
+                                  : 'Scheduled Meetup & Handover',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF3D1B00),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${_formatMeetupTime(activeMeetup.time)} • ${(activeMeetup.location ?? '').trim().isNotEmpty ? activeMeetup.location!.trim() : 'Location TBD'}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Color(0xFF3D1B00),
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFE67E00),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () => viewModel.openSecureMeetupHandover(),
+                          icon: const Icon(Icons.verified_user_outlined,
+                              size: 14),
+                          label: Text(
+                            isDonorOwner
+                                ? 'Verify Handover'
+                                : 'Verify Handover',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      if (app != null) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF3D1B00),
+                              side: const BorderSide(color: Color(0xFF3D1B00)),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () =>
+                                viewModel.reviewApplicationModal(context),
+                            icon: Icon(
+                              isDonorOwner
+                                  ? Icons.rate_review
+                                  : Icons.assignment_outlined,
+                              size: 14,
+                            ),
+                            label: const Text(
+                              'View Application',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (isHandoverCompleted) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFAF6F0),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Colors.green.shade600.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.check_circle,
+                          size: 16, color: Colors.green.shade700),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'Successfully placed with $adopterDisplayName. Post-adoption welfare check-ins are active.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF3D1B00),
+                            height: 1.3,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (app != null) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF3D1B00),
+                              side: const BorderSide(color: Color(0xFF3D1B00)),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () =>
+                                viewModel.reviewApplicationModal(context),
+                            icon: Icon(
+                              isDonorOwner
+                                  ? Icons.rate_review
+                                  : Icons.assignment_outlined,
+                              size: 14,
+                            ),
+                            label: const Text(
+                              'View Application',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFE67E00),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () {
+                            locator<NavigationService>().pushNamed(
+                              isDonorOwner
+                                  ? Routes.welfareMonitor
+                                  : Routes.postAdoptionCheckups,
+                              data: null,
+                              args: TransitionType.slideRight,
+                            );
+                          },
+                          icon: const Icon(Icons.health_and_safety_outlined,
+                              size: 14),
+                          label: const Text(
+                            'Check-In Progress',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (!isAdopted && !hasActiveMeetup && isReceivedForMyPet && isAppPending) ...[
             const SizedBox(height: 8),
             Row(
               children: [
@@ -763,7 +1088,10 @@ class _MessagePageState extends State<MessagePage> {
               ],
             ),
           ],
-          if (!isAdopted && isReceivedForMyPet && isAppApproved) ...[
+          if (!isAdopted &&
+              !isScheduledOrConfirmedMeetup &&
+              isReceivedForMyPet &&
+              isAppApproved) ...[
             const SizedBox(height: 8),
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
@@ -812,7 +1140,10 @@ class _MessagePageState extends State<MessagePage> {
               ),
             ),
           ],
-          if (!isAdopted && isSentByMe && isAppApproved) ...[
+          if (!isAdopted &&
+              !isScheduledOrConfirmedMeetup &&
+              isSentByMe &&
+              isAppApproved) ...[
             const SizedBox(height: 8),
             if (!hasMeetupForThisApp)
               Container(
@@ -874,30 +1205,101 @@ class _MessagePageState extends State<MessagePage> {
           if (showAdoptedBannerNote)
             Container(
               margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF3ECE7),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: const Color(0xFFD7CCC8),
                   width: 0.8,
                 ),
               ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: const [
-                  Icon(Icons.info_outline, size: 14, color: Color(0xFF8D6E63)),
-                  SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'This pet has already found a forever home and is no longer accepting applications.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF5D4037),
-                        fontWeight: FontWeight.w500,
-                        height: 1.3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.info_outline,
+                          size: 15, color: Color(0xFF8D6E63)),
+                      SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          'This pet has already been adopted by another family and is no longer available.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF5D4037),
+                            fontWeight: FontWeight.w500,
+                            height: 1.3,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (app != null) ...[
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: const Color(0xFF5D4037),
+                              side: const BorderSide(color: Color(0xFF8D6E63)),
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () =>
+                                viewModel.reviewApplicationModal(context),
+                            icon: Icon(
+                              isDonorOwner
+                                  ? Icons.rate_review
+                                  : Icons.assignment_outlined,
+                              size: 14,
+                            ),
+                            label: const Text(
+                              'View Application',
+                              style: TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF5D1F00),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () {
+                            locator<NavigationService>().pushNamedAndRemoveUntil(
+                              Routes.home,
+                              args: TransitionType.slideLeft,
+                            );
+                          },
+                          icon: const Icon(Icons.pets, size: 14),
+                          label: const Text(
+                            'Browse Similar Pets',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.bold),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1106,49 +1508,82 @@ class _MessagePageState extends State<MessagePage> {
   }
 
   Widget _buildInputBar(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black12,
-              blurRadius: 5,
+    return Consumer<MessageViewModel>(
+      builder: (context, viewModel, _) {
+        if (viewModel.isChatLockedForAdoption) {
+          return Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3ECE7),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: const Color(0xFFD7CCC8)),
             ),
-          ],
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _messageController,
-                focusNode: _focusNode,
-                enabled: true,
-                readOnly: false,
-                maxLines: null, // allow multi‑line input
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                decoration: const InputDecoration(
-                  hintText: "Type your message...",
-                  border: InputBorder.none,
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline, size: 16, color: Color(0xFF5D4037)),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'This pet has been adopted. Conversation is closed.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF5D4037),
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
+              ],
             ),
-            Selector<MessageViewModel, bool>(
-              selector: (_, vm) => vm.sendingMessage,
-              builder: (context, sendingMessage, _) => IconButton(
-                icon: const Icon(Icons.send,
-                    color: Color.fromARGB(255, 55, 20, 7)),
-                tooltip: 'Send message',
-                onPressed: sendingMessage ? null : _sendCurrentMessage,
-              ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black12,
+                  blurRadius: 5,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _messageController,
+                    focusNode: _focusNode,
+                    enabled: true,
+                    readOnly: false,
+                    maxLines: null, // allow multi‑line input
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    decoration: const InputDecoration(
+                      hintText: "Type your message...",
+                      border: InputBorder.none,
+                    ),
+                  ),
+                ),
+                Selector<MessageViewModel, bool>(
+                  selector: (_, vm) => vm.sendingMessage,
+                  builder: (context, sendingMessage, _) => IconButton(
+                    icon: const Icon(Icons.send,
+                        color: Color.fromARGB(255, 55, 20, 7)),
+                    tooltip: 'Send message',
+                    onPressed: sendingMessage ? null : _sendCurrentMessage,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

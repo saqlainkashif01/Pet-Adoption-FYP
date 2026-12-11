@@ -558,6 +558,8 @@ class PetAdminViewModel extends BaseViewModel {
     int? adoptionFeePkr,
     String? feeReason,
     Map<String, dynamic>? careProfile,
+    bool? isSpecialNeeds,
+    String? specialNeedsDetails,
   }) async {
     if (_isSubmitting) {
       return const PetSubmissionResult(
@@ -619,6 +621,10 @@ class PetAdminViewModel extends BaseViewModel {
         feeReason: (isFree ?? pet!.isFree)
             ? null
             : (feeReason ?? pet!.feeReason),
+        isSpecialNeeds: isSpecialNeeds ?? pet!.isSpecialNeeds,
+        specialNeedsDetails: (isSpecialNeeds ?? pet!.isSpecialNeeds)
+            ? (specialNeedsDetails ?? pet!.specialNeedsDetails)
+            : '',
       ));
 
       if (updatePetrRes.errorCode == "PA0004") {

@@ -197,6 +197,9 @@ class SecureMeetupAdminViewModel extends BaseViewModel {
         meetupId: meetupId,
         phoneNumber: phoneNumber,
         currentAddress: currentAddress,
+        location: currentAddress,
+        latitude: secure.latitude ?? meetup?.latitude,
+        longitude: secure.longitude ?? meetup?.longitude,
         rejectionReason: rejectionReason,
         approval: meetup?.approval ?? "Pending",
       ));
@@ -212,10 +215,18 @@ class SecureMeetupAdminViewModel extends BaseViewModel {
       }
 
       bool isAdoptionCompleted = false;
+      bool isHandoverCompleted = false;
+      bool isAwaitingAdmin = false;
       if (updateRes.data is Map<String, dynamic>) {
         final map = updateRes.data as Map<String, dynamic>;
         if (map['adoption_completed'] == true) {
           isAdoptionCompleted = true;
+        }
+        if (map['handover_completed'] == true) {
+          isHandoverCompleted = true;
+        }
+        if (map['awaiting_admin'] == true) {
+          isAwaitingAdmin = true;
         }
         final savedData = SecureMeetup.fromJson(map);
         if (savedData.secureMeetupId != null) secure.secureMeetupId = savedData.secureMeetupId;
@@ -247,8 +258,10 @@ class SecureMeetupAdminViewModel extends BaseViewModel {
       await loading(false);
       await setBusy(false);
       final successMsg = isAdoptionCompleted
-          ? "Secure meetup details submitted successfully! All verification requirements are complete and the pet has been marked as Adopted."
-          : "Secure meetup details submitted successfully.";
+          ? "Handover completed! Adoption finalized."
+          : (isHandoverCompleted || isAwaitingAdmin)
+              ? "Handover verification submitted! Waiting for Admin Verification to finalize adoption."
+              : "Secure meetup details submitted successfully.";
       await _dialogService.showSuccess(text: successMsg);
       return true;
     } catch (e) {
@@ -258,6 +271,133 @@ class SecureMeetupAdminViewModel extends BaseViewModel {
       final errorMsg = e.toString().replaceAll("Exception:", "").trim();
       await _dialogService.showApiError(
           errorMsg.isNotEmpty ? errorMsg : "Network or server failure occurred.");
+      return false;
+    }
+  }
+
+  Future<bool> confirmHandover({
+    required SecureMeetup secure,
+    required String currentAddress,
+    String? phoneNumber,
+    String? latitudeStr,
+    String? longitudeStr,
+    String? roleOverride,
+  }) async {
+    try {
+      await setBusy(true);
+      await loading(true, loadingText: "Confirming handover...");
+
+      final meetupId = secure.meetupId ?? meetup?.meetupId;
+      if (meetupId == null || meetupId.isEmpty) {
+        await loading(false);
+        await setBusy(false);
+        await _dialogService.showApiError("Meetup ID is missing.");
+        return false;
+      }
+
+      if (proofPicPath != null && proofPicPath!.isNotEmpty) {
+        final imgRes = await _apiService.uploadSecureMeetupImages(ProofImages(
+          meetupId: meetupId,
+          proofPicPath: proofPicPath,
+        ));
+        if (imgRes.errorCode != "PA0004") {
+          await loading(false);
+          await setBusy(false);
+          final errorMsg = (imgRes.data is Map && imgRes.data['message'] != null)
+              ? imgRes.data['message'].toString()
+              : (imgRes.error ?? "Failed to upload proof picture.");
+          await _dialogService.showApiError(errorMsg);
+          return false;
+        }
+        if (imgRes.data is Map<String, dynamic>) {
+          final uploaded =
+              SecureMeetup.fromJson(imgRes.data as Map<String, dynamic>);
+          meetup?.proofPicUrl = uploaded.proofPicUrl ?? meetup?.proofPicUrl;
+          secure.proofPicUrl = uploaded.proofPicUrl ?? secure.proofPicUrl;
+          if (uploaded.secureMeetupId != null) {
+            secure.secureMeetupId = uploaded.secureMeetupId;
+            meetup?.secureMeetupId = uploaded.secureMeetupId;
+          }
+        }
+        proofPicPath = null;
+      }
+
+      final payload = <String, dynamic>{
+        'meetup_id': meetupId,
+        if (currentAddress.trim().isNotEmpty)
+          'current_address': currentAddress.trim(),
+        if (phoneNumber != null && phoneNumber.trim().isNotEmpty)
+          'phone_number': phoneNumber.trim(),
+        if (latitudeStr != null && latitudeStr.trim().isNotEmpty)
+          'latitude': latitudeStr.trim(),
+        if (longitudeStr != null && longitudeStr.trim().isNotEmpty)
+          'longitude': longitudeStr.trim(),
+        if (roleOverride != null && roleOverride.isNotEmpty)
+          'role': roleOverride,
+      };
+
+      final res = await _apiService.confirmSecureMeetup(payload);
+      if (res.errorCode != "PA0004") {
+        await loading(false);
+        await setBusy(false);
+        final errorMsg = (res.data is Map && res.data['message'] != null)
+            ? res.data['message'].toString()
+            : (res.error ?? "Failed to confirm handover.");
+        await _dialogService.showApiError(errorMsg);
+        return false;
+      }
+
+      String msg = "Handover updated!";
+      if (res.data is Map<String, dynamic>) {
+        final map = res.data as Map<String, dynamic>;
+        final updated = SecureMeetup.fromJson(map);
+        meetup?.donorConfirmed = updated.donorConfirmed;
+        meetup?.adopterConfirmed = updated.adopterConfirmed;
+        meetup?.approval = updated.approval ?? meetup?.approval;
+        meetup?.proofPicUrl = updated.proofPicUrl ?? meetup?.proofPicUrl;
+        meetup?.currentAddress =
+            updated.currentAddress ?? currentAddress.trim();
+        meetup?.latitude = updated.latitude ?? latitudeStr;
+        meetup?.longitude = updated.longitude ?? longitudeStr;
+        secure.donorConfirmed = updated.donorConfirmed;
+        secure.adopterConfirmed = updated.adopterConfirmed;
+        secure.approval = updated.approval ?? secure.approval;
+        if (updated.secureMeetupId != null) {
+          secure.secureMeetupId = updated.secureMeetupId;
+        }
+        final isAdoptionCompleted = map['adoption_completed'] == true ||
+            (updated.donorConfirmed && updated.adopterConfirmed);
+        if (isAdoptionCompleted) {
+          meetup?.approval = 'Approved';
+          secure.approval = 'Approved';
+          meetup?.meetupinfo?.status = 'completed';
+          meetup?.meetupinfo?.petStatus = 'Adopted';
+          meetup?.meetupinfo?.petIsAdopted = true;
+          msg = 'Secure Meetup completed! Pet marked as Adopted.';
+        } else if (map['message'] != null) {
+          msg = map['message'].toString();
+        }
+      }
+
+      try {
+        await locator<ProfileViewModel>().getMeetupByUserId();
+      } catch (_) {}
+      try {
+        if (locator.isRegistered<HomeViewModel>()) {
+          await locator<HomeViewModel>().getPets();
+        }
+      } catch (_) {}
+
+      await loading(false);
+      await setBusy(false);
+      notifyListeners();
+      await _dialogService.showSuccess(text: msg);
+      return true;
+    } catch (e) {
+      await loading(false);
+      await setBusy(false);
+      await _dialogService.showApiError(
+          e.toString().replaceAll("Exception:", "").trim());
       return false;
     }
   }

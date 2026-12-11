@@ -496,7 +496,7 @@ class APIService implements IAPIService {
   Future<ApiStatus> uploadSecureMeetupImages(ProofImages image) async {
     try {
       final response = await _httpService.uploadMultipleImages(
-          'api/meetup/upload',
+          'api/secure-meetups/upload',
           {'meetup_id': image.meetupId},
           image.toImageJson());
       return await _processResponse(response);
@@ -799,6 +799,11 @@ class APIService implements IAPIService {
   }
 
   @override
+  Future<ApiStatus> confirmSecureMeetup(Map<String, dynamic> payload) async =>
+      _processResponse(
+          await _httpService.postData('api/secure-meetups/confirm', payload));
+
+  @override
   Future<ApiStatus> deleteSecureMeetup(SecureMeetup meetup) async =>
       _processResponse(await _httpService.deleteData(
           'api/secure-meetups/${meetup.secureMeetupId}', null));
@@ -908,6 +913,8 @@ class APIService implements IAPIService {
     required String reason,
     String? experience,
     String? livingEnvironment,
+    double? compatibilityScore,
+    Map<String, dynamic>? compatibilityBreakdown,
   }) async =>
       _processResponse(await _httpService.postData('api/adoptions/apply', {
         'pet_id': petId,
@@ -916,15 +923,42 @@ class APIService implements IAPIService {
         if (experience != null && experience.isNotEmpty) 'experience': experience,
         if (livingEnvironment != null && livingEnvironment.isNotEmpty)
           'living_environment': livingEnvironment,
+        if (compatibilityScore != null) 'compatibility_score': compatibilityScore,
+        if (compatibilityBreakdown != null)
+          'compatibility_breakdown': compatibilityBreakdown,
       }));
 
   @override
-  Future<ApiStatus> getAdoptionApplications() async =>
-      _processResponse(await _httpService.getData('api/adoptions/applications'));
+  Future<ApiStatus> getAdoptionApplications({bool allScopes = false}) async =>
+      _processResponse(await _httpService.getData(
+          'api/adoptions/applications${allScopes ? '?scope=all' : ''}'));
 
   @override
-  Future<ApiStatus> getAdoptionApplicationForPet(String petId) async =>
-      _processResponse(await _httpService.getData('api/adoptions/for-pet/$petId'));
+  Future<ApiStatus> unhideConversation({
+    required String otherUserId,
+    String? petId,
+  }) async =>
+      _processResponse(await _httpService.postData(
+        'api/messages/conversations/unhide',
+        {
+          'other_user_id': otherUserId,
+          if (petId != null && petId.trim().isNotEmpty) 'pet_id': petId.trim(),
+        },
+      ));
+
+  @override
+  Future<ApiStatus> getAdoptionApplicationForPet(
+    String petId, {
+    String? otherUserId,
+  }) async {
+    final trimmedOther = otherUserId?.trim() ?? '';
+    final query = trimmedOther.isNotEmpty
+        ? '?other_user_id=${Uri.encodeQueryComponent(trimmedOther)}'
+        : '';
+    return _processResponse(
+      await _httpService.getData('api/adoptions/for-pet/$petId$query'),
+    );
+  }
 
   @override
   Future<ApiStatus> reviewAdoptionApplication(
@@ -1036,6 +1070,7 @@ abstract class IAPIService {
   Future<ApiStatus> addSecureMeetup(SecureMeetup secure);
   Future<ApiStatus> deleteSecureMeetup(SecureMeetup meetup);
   Future<ApiStatus> updateSecureMeetup(SecureMeetup secure);
+  Future<ApiStatus> confirmSecureMeetup(Map<String, dynamic> payload);
   Future<ApiStatus> getSecureMeetups();
   Future<ApiStatus> getSecureMeetupsByMeetupID(SecureMeetup meetup);
   Future<ApiStatus> addPayment(Payment payment);
@@ -1131,9 +1166,18 @@ abstract class IAPIService {
     required String reason,
     String? experience,
     String? livingEnvironment,
+    double? compatibilityScore,
+    Map<String, dynamic>? compatibilityBreakdown,
   });
-  Future<ApiStatus> getAdoptionApplications();
-  Future<ApiStatus> getAdoptionApplicationForPet(String petId);
+  Future<ApiStatus> getAdoptionApplications({bool allScopes = false});
+  Future<ApiStatus> unhideConversation({
+    required String otherUserId,
+    String? petId,
+  });
+  Future<ApiStatus> getAdoptionApplicationForPet(
+    String petId, {
+    String? otherUserId,
+  });
   Future<ApiStatus> reviewAdoptionApplication(
     String applicationId, {
     required String status,

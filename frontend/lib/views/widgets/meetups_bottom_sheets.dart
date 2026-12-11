@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:petadoption/custom_widgets/os_map_picker.dart';
+import 'package:petadoption/views/widgets/listing_location_map_picker.dart';
 import 'package:petadoption/helpers/current_location.dart';
 import 'package:petadoption/helpers/date_formatter.dart';
 import 'package:petadoption/helpers/identity_verification_helper.dart';
@@ -197,6 +197,101 @@ void showMeetupsModalSheet(BuildContext context, ProfileViewModel viewModel) {
   );
 }
 
+Future<void> showSingleMeetupHandoverSheet(
+  BuildContext context,
+  ProfileViewModel viewModel,
+  Meetup meetup, {
+  VoidCallback? onUpdated,
+}) async {
+  await showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) {
+      return ChangeNotifierProvider<ProfileViewModel>.value(
+        value: viewModel,
+        child: Consumer<ProfileViewModel>(
+          builder: (ctx, vm, _) {
+            final targetId = (meetup.meetupId ?? '').trim();
+            final liveMeetup = (vm.meets ?? const <Meetup>[]).firstWhere(
+              (m) => (m.meetupId ?? '').trim() == targetId && targetId.isNotEmpty,
+              orElse: () => meetup,
+            );
+            return DraggableScrollableSheet(
+              initialChildSize: 0.78,
+              minChildSize: 0.45,
+              maxChildSize: 0.95,
+              builder: (_, scrollController) {
+                return Container(
+                  decoration: const BoxDecoration(
+                    color: _warmCream,
+                    borderRadius:
+                        BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  child: Column(
+                    children: [
+                      Center(
+                        child: Container(
+                          margin: const EdgeInsets.only(top: 12, bottom: 8),
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.brown.shade300,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 8),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.handshake_outlined,
+                                color: _espressoBrown, size: 22),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${liveMeetup.petName ?? 'Pet'} • Meetup & Handover',
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.bold,
+                                  color: _espressoBrown,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.close,
+                                  color: _espressoBrown),
+                              onPressed: () => Navigator.pop(sheetContext),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Divider(height: 1),
+                      Expanded(
+                        child: ListView(
+                          controller: scrollController,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 12),
+                          children: [
+                            _buildMeetupCard(context, vm, liveMeetup),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+      );
+    },
+  );
+  onUpdated?.call();
+}
+
 void showSecureMeetupsModalSheet(
     BuildContext context, ProfileViewModel viewModel) {
   showModalBottomSheet(
@@ -368,7 +463,39 @@ Widget _buildMeetupCard(
                             color: Color(0xFF3E2723),
                           ),
                         ),
-                        if (meet.isCompleted) ...[
+                        if (!meet.isFreeAdoption && !_isPaymentVerified(meet)) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF3E0),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFFD84315)
+                                .withValues(alpha: 0.45)),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.payments_outlined,
+                              color: Color(0xFFD84315), size: 18),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Awaiting Payment Confirmation — Care fee payment must be confirmed before this pet can be marked as Adopted.',
+                              style: TextStyle(
+                                color: Color(0xFFD84315),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (meet.isCompleted) ...[
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(
@@ -420,7 +547,17 @@ Widget _buildMeetupCard(
                 _infoLine("Notes", meet.notes!.trim()),
               _infoLine("Adopter", meet.adopterName ?? meet.adopterEmail),
               _infoLine("Donor", meet.donorName ?? meet.donorEmail),
+              const SizedBox(height: 4),
               _buildMeetupHandshakeStatusPill(meet),
+              _buildAdoptionCompletionBadge(meet),
+              if (!_isAdoptionFinalized(meet) &&
+                  !meet.isFreeAdoption &&
+                  !_isPaymentVerified(meet))
+                _buildStatusChip(
+                  label: 'Payment Required Before Handover',
+                  color: const Color(0xFFD84315),
+                  icon: Icons.payments_outlined,
+                ),
 
               if (meet.rejectionReason != null &&
                   meet.rejectionReason!.isNotEmpty)
@@ -444,18 +581,8 @@ Widget _buildMeetupCard(
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildAdminVerification(meet),
                   if (meet.application != null)
-                    _buildApplicationStatus(viewModel, meet)
-                  else if (isSentByMe)
-                    _buildStatusChip(
-                        label: 'Submit application',
-                        description: meet.isFreeAdoption
-                            ? 'Submit your adoption application for review'
-                            : 'Request a review instead of paying',
-                        icon: Icons.description_outlined,
-                        color: Colors.brown,
-                        onTap: () => viewModel.gotoApplication(meet)),
+                    _buildApplicationStatus(viewModel, meet),
                   if (!meet.isFreeAdoption) ...[
                     const SizedBox(height: 10),
                     _buildPaymentStatus(viewModel, meet),
@@ -490,35 +617,77 @@ Widget _buildMeetupCard(
                       ),
                     ),
                   ],
-                  if (meet.isCompleted) ...[
-                    const SizedBox(height: 12),
+                  if (!meet.isFreeAdoption && !_isPaymentVerified(meet)) ...[
+                    const SizedBox(height: 10),
                     Container(
+                      width: double.infinity,
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                          horizontal: 12, vertical: 10),
                       decoration: BoxDecoration(
-                        color: Colors.purple.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.purple.shade300),
+                        color: const Color(0xFFFFF3E0),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: const Color(0xFFD84315)
+                                .withValues(alpha: 0.45)),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      child: const Row(
                         children: [
-                          const Icon(Icons.verified,
-                              color: Colors.purple, size: 18),
-                          const SizedBox(width: 6),
-                          Text(
-                            'Adoption Completed - Pet Adopted',
-                            style: TextStyle(
-                              color: Colors.purple.shade700,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                          Icon(Icons.payments_outlined,
+                              color: Color(0xFFD84315), size: 18),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Awaiting Payment Confirmation — Care fee payment must be confirmed before this pet can be marked as Adopted.',
+                              style: TextStyle(
+                                color: Color(0xFFD84315),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ] else if (isReceivedForMyPet ||
-                      viewModel.userRole.toLowerCase() == 'admin') ...[
+                  ],
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      final existingSecure = viewModel.securemeets.firstWhere(
+                        (s) => s.meetupId == meet.meetupId,
+                        orElse: () => SecureMeetup(
+                          meetupId: meet.meetupId,
+                          approval: 'Pending',
+                          location: meet.location,
+                          latitude: meet.latitude,
+                          longitude: meet.longitude,
+                          time: meet.time,
+                        )..meetupinfo = meet,
+                      );
+                      existingSecure.meetupinfo ??= meet;
+                      viewModel.gotoEditSecure(existingSecure);
+                    },
+                    icon: const Icon(Icons.verified_user_outlined,
+                        size: 18, color: Colors.white),
+                    label: const Text(
+                      'Open Secure Meetup / Handover',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: _warmAmber,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  if (!meet.isCompleted) ...[
+                    if (isReceivedForMyPet ||
+                        viewModel.userRole.toLowerCase() == 'admin') ...[
                     const SizedBox(height: 12),
                     ElevatedButton.icon(
                       onPressed: meet.meetupId == null
@@ -573,6 +742,7 @@ Widget _buildMeetupCard(
                         ),
                       ),
                     ),
+                  ],
                   ],
                 ],
               )
@@ -733,6 +903,18 @@ Widget _buildSecureMeetupCard(
 
         // ---------- DONOR ----------
         _iconText(Icons.volunteer_activism, info?.donorEmail ?? ""),
+
+        // ---------- DUAL-PARTY CONFIRMATION BADGES ----------
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            _handoverMiniBadge('Donor Confirmed', secureMeetup.donorConfirmed),
+            _handoverMiniBadge(
+                'Adopter Confirmed', secureMeetup.adopterConfirmed),
+          ],
+        ),
 
         // ---------- STATUS BADGE ----------
         if (secureMeetup.approval != null &&
@@ -926,6 +1108,38 @@ Widget _buildSecureMeetupCard(
   );
 }
 
+Widget _handoverMiniBadge(String label, bool done) {
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(
+      color: done ? Colors.green.shade50 : Colors.orange.shade50,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: done ? Colors.green.shade300 : Colors.orange.shade300,
+      ),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          done ? Icons.check_circle : Icons.hourglass_bottom,
+          size: 13,
+          color: done ? Colors.green.shade700 : Colors.orange.shade800,
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: done ? Colors.green.shade900 : Colors.orange.shade900,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 Widget _iconText(IconData icon, String text) {
   return Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1071,8 +1285,13 @@ bool _isPaymentVerified(Meetup meet) {
   if (meet.isFreeAdoption) return true;
   final status =
       (meet.verificationmeetup?.paymentStatus ?? meet.paymentStatus ?? "")
-          .toLowerCase();
-  return status == 'verified' || status == 'paid' || status == 'waived';
+          .toLowerCase()
+          .trim();
+  return status == 'verified' ||
+      status == 'paid' ||
+      status == 'approved' ||
+      status == 'completed' ||
+      status == 'waived';
 }
 
 Widget _buildVerificationStatus(
@@ -1115,21 +1334,7 @@ Widget _buildVerificationStatus(
     );
   }
 
-  return _buildStatusChip(
-    onTap: () {
-      if (_isPaymentVerified(meet) ||
-          (meet.application != null &&
-              meet.application?.verificationStatus.toString().toLowerCase() ==
-                  "verified")) {
-        viewModel.gotoVerifyPage(meet);
-      } else {
-        locator<IDialogService>().showBeautifulToast("Please Pay Payment To Verify");
-      }
-    },
-    label: "Verify Identity for Handover",
-    color: Colors.brown,
-    icon: Icons.shield_outlined,
-  );
+  return const SizedBox.shrink();
 }
 
 Widget _buildPaymentStatus(ProfileViewModel viewModel, Meetup meetup) {
@@ -1152,38 +1357,39 @@ Widget _buildPaymentStatus(ProfileViewModel viewModel, Meetup meetup) {
     onTap: () {
       viewModel.gotoPaymentPage(meetup);
     },
-    label: "Payment request / transfer",
-    color: Colors.blueGrey,
-    icon: Icons.payment,
+    label: "Awaiting Payment Confirmation",
+    description: "Tap to submit or review care fee payment",
+    color: const Color(0xFFD84315),
+    icon: Icons.payments_outlined,
   );
 }
 
-Widget _buildAdminVerification(Meetup meetup) {
-  if (meetup.verificationmeetup?.adopterVerificationStatus != null) {
-    switch (meetup.verificationmeetup!.adopterVerificationStatus!
-        .toLowerCase()) {
-      case 'rejected':
-        return _buildStatusChip(
-          label: 'Admin Handover: Rejected',
-          color: Colors.red,
-          icon: Icons.cancel,
-        );
-      case 'pending':
-        return _buildStatusChip(
-          label: 'Admin Handover: Pending Review',
-          color: Colors.orange,
-          icon: Icons.hourglass_top,
-        );
-      case 'approved':
-      case 'verified':
-        return _buildStatusChip(
-          label: 'Admin Handover: Verified',
-          color: Colors.green,
-          icon: Icons.verified,
-        );
-    }
+bool _isAdoptionFinalized(Meetup meet) {
+  final appStatus =
+      (meet.application?.adoptionStatus ?? '').trim().toLowerCase();
+  final petStatus = (meet.petStatus ?? '').trim().toLowerCase();
+  final meetStatus = (meet.status ?? '').trim().toLowerCase();
+  return meet.isCompleted ||
+      appStatus == 'completed' ||
+      petStatus == 'adopted' ||
+      meet.petIsAdopted == true ||
+      meetStatus == 'completed';
+}
+
+Widget _buildAdoptionCompletionBadge(Meetup meet) {
+  if (_isAdoptionFinalized(meet)) {
+    return _buildStatusChip(
+      label: 'Adopted & Completed',
+      color: Colors.green.shade700,
+      icon: Icons.verified,
+    );
   }
-  return const SizedBox.shrink();
+
+  return _buildStatusChip(
+    label: 'Adoption: In Progress',
+    color: Colors.blueGrey.shade600,
+    icon: Icons.pets_outlined,
+  );
 }
 
 Widget _buildMeetupHandshakeStatusPill(Meetup meet) {
@@ -1192,10 +1398,10 @@ Widget _buildMeetupHandshakeStatusPill(Meetup meet) {
   Color color;
   IconData icon;
 
-  if (meet.isCompleted) {
-    label = 'Completed';
-    color = Colors.purple;
-    icon = Icons.verified;
+  if (_isAdoptionFinalized(meet)) {
+    label = 'Secure Meetup Completed';
+    color = Colors.green.shade700;
+    icon = Icons.verified_user;
   } else if (raw == 'scheduled' ||
       (meet.isAcceptedByDonor == true && meet.isAcceptedByAdopter == true)) {
     label = 'Scheduled • Confirmed by Both Parties';
@@ -1712,44 +1918,6 @@ class _ScheduleMeetupSheetState extends State<_ScheduleMeetupSheet> {
     super.dispose();
   }
 
-  Future<void> _pickLocationOnMap() async {
-    double lat = double.tryParse(_latitude ?? '') ?? 31.5204;
-    double lng = double.tryParse(_longitude ?? '') ?? 74.3587;
-    if (_latitude == null || _longitude == null) {
-      try {
-        final pos = await CurrentLocation().resolveReferenceCoordinates();
-        if (pos != null) {
-          lat = pos.latitude;
-          lng = pos.longitude;
-        }
-      } catch (_) {}
-    }
-
-    if (!mounted) return;
-    final result = await Navigator.push<Map<String, dynamic>>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => OSMMapPickerScreen(
-          latitude: lat,
-          longitude: lng,
-          initialAddress: _locationController.text.trim().isNotEmpty
-              ? _locationController.text.trim()
-              : null,
-        ),
-      ),
-    );
-    if (result != null && mounted) {
-      setState(() {
-        _latitude = result['latitude']?.toString();
-        _longitude = result['longitude']?.toString();
-        final addr = result['address']?.toString().trim() ?? '';
-        if (addr.isNotEmpty) {
-          _locationController.text = addr;
-        }
-      });
-    }
-  }
-
   Future<void> _pickFutureDateTime() async {
     final now = DateTime.now();
     final initialDate = (_selectedDateTime != null &&
@@ -2205,53 +2373,25 @@ class _ScheduleMeetupSheetState extends State<_ScheduleMeetupSheet> {
                         const SizedBox(height: 16),
 
                         // Map Location Picker / Address
-                        const Text(
-                          'Meetup Location',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13.5,
-                            color: _espressoBrown,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _locationController,
-                          decoration: InputDecoration(
-                            hintText: 'Pick on map or enter venue address',
-                            filled: true,
-                            fillColor: Colors.white,
-                            prefixIcon: const Icon(Icons.location_on,
-                                color: _warmAmber),
-                            suffixIcon: IconButton(
-                              tooltip: 'Pick on Map',
-                              icon: const Icon(Icons.map_outlined,
-                                  color: _espressoBrown),
-                              onPressed: _pickLocationOnMap,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Please enter or pick a meetup location'
+                        ListingLocationMapPicker(
+                          title: 'Meetup Location & Map Pin',
+                          searchLabel: 'Meetup Area / Landmark',
+                          searchHint: 'Pick on map or enter venue address',
+                          initialLatitude: double.tryParse(_latitude ?? ''),
+                          initialLongitude: double.tryParse(_longitude ?? ''),
+                          initialLabel: _locationController.text.trim().isNotEmpty
+                              ? _locationController.text.trim()
                               : null,
+                          validateNonEmpty: true,
+                          emptyValidationMessage:
+                              'Please enter or pick a meetup location',
+                          onLocationChanged: (lat, lng, label) {
+                            _latitude = lat.toString();
+                            _longitude = lng.toString();
+                            _locationController.text = label;
+                          },
                         ),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: _pickLocationOnMap,
-                            icon: const Icon(Icons.pin_drop_outlined,
-                                size: 16, color: _warmAmber),
-                            label: const Text(
-                              'Choose on Map',
-                              style: TextStyle(
-                                color: _warmAmber,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 12),
 
                         // Future Date & Time Picker
                         const Text(
@@ -2684,6 +2824,618 @@ class _ConfirmMeetupSheetState extends State<_ConfirmMeetupSheet> {
                   ),
                 ),
               ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showMeetupStatusSheet(
+  BuildContext context, {
+  Meetup? meetup,
+  Map<String, dynamic>? application,
+  bool isDonor = false,
+  VoidCallback? onUpdated,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (sheetCtx) => _MeetupStatusSheet(
+      parentContext: context,
+      meetup: meetup,
+      application: application,
+      isDonor: isDonor,
+      onUpdated: onUpdated,
+    ),
+  );
+}
+
+class _MeetupStatusSheet extends StatefulWidget {
+  final BuildContext parentContext;
+  final Meetup? meetup;
+  final Map<String, dynamic>? application;
+  final bool isDonor;
+  final VoidCallback? onUpdated;
+
+  const _MeetupStatusSheet({
+    required this.parentContext,
+    this.meetup,
+    this.application,
+    this.isDonor = false,
+    this.onUpdated,
+  });
+
+  @override
+  State<_MeetupStatusSheet> createState() => _MeetupStatusSheetState();
+}
+
+class _MeetupStatusSheetState extends State<_MeetupStatusSheet> {
+  bool _submitting = false;
+
+  String _formatDateAndTime(String? rawTime) {
+    if (rawTime == null || rawTime.trim().isEmpty) return 'Time TBD';
+    final parsed = DateTime.tryParse(rawTime.trim());
+    if (parsed != null) {
+      return DateFormat('EEE, MMM d • h:mm a').format(parsed.toLocal());
+    }
+    return rawTime.trim();
+  }
+
+  String _summaryLine(Meetup meet) {
+    final dt = _formatDateAndTime(meet.time);
+    final loc = (meet.location ?? '').trim().isNotEmpty
+        ? meet.location!.trim()
+        : 'Location TBD';
+    return '$dt • $loc';
+  }
+
+  void _showSnackBar(String message, {Color? backgroundColor}) {
+    final messenger = ScaffoldMessenger.maybeOf(widget.parentContext) ??
+        ScaffoldMessenger.maybeOf(context);
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: backgroundColor ?? Colors.green.shade700,
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<bool> _respond(
+    String action, {
+    String? proposedTime,
+    String? rescheduleNote,
+  }) async {
+    final meetupId = widget.meetup?.meetupId;
+    if (meetupId == null || meetupId.isEmpty) return false;
+
+    setState(() => _submitting = true);
+    final dialog = locator<IDialogService>();
+    try {
+      final res = await locator<IAPIService>().respondToMeetup(
+        meetupId,
+        action: action,
+        proposedTime: proposedTime,
+        rescheduleNote: rescheduleNote,
+      );
+      if (res.errorCode == 'PA0004') {
+        final msg = action == 'accept'
+            ? 'Meetup confirmed!'
+            : action == 'reschedule'
+                ? 'New meetup time proposed.'
+                : 'Meetup invite declined.';
+        if (mounted) Navigator.of(context).pop();
+        _showSnackBar(
+          msg,
+          backgroundColor: action == 'decline'
+              ? Colors.orange.shade800
+              : Colors.green.shade700,
+        );
+        widget.onUpdated?.call();
+        return true;
+      } else {
+        await dialog.showApiError(res.data);
+        return false;
+      }
+    } catch (e) {
+      dialog.showBeautifulToast('Could not update meetup: $e');
+      return false;
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Widget _statusBadge({
+    required String label,
+    required IconData icon,
+    required Color bgColor,
+    required Color fgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: fgColor.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: fgColor),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.bold,
+              color: fgColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meet = widget.meetup;
+    final rawStatus = (meet?.status ?? '').trim().toLowerCase();
+    final isNotScheduled = meet == null ||
+        rawStatus == 'not_scheduled' ||
+        rawStatus == 'declined' ||
+        rawStatus == 'cancelled';
+    final isCompleted = meet != null &&
+        (meet.isCompleted || rawStatus == 'completed');
+    final isConfirmedOrScheduled = meet != null &&
+        !isCompleted &&
+        (rawStatus == 'scheduled' ||
+            rawStatus == 'confirmed' ||
+            rawStatus == 'in_progress');
+    final isPending = meet != null &&
+        !isNotScheduled &&
+        !isCompleted &&
+        !isConfirmedOrScheduled;
+
+    final currentUserId =
+        locator<GlobalService>().getuser()?.userId.toString().trim() ?? '';
+    final isAdopterRecipient = meet != null &&
+        currentUserId.isNotEmpty &&
+        meet.adopterId?.toString().trim() == currentUserId;
+    final canRecipientRespond = isPending &&
+        isAdopterRecipient &&
+        (rawStatus == 'proposed' ||
+            rawStatus == 'pending' ||
+            (rawStatus.isEmpty &&
+                meet.isAcceptedByDonor == true &&
+                meet.isAcceptedByAdopter != true));
+
+    final appStatus = (widget.application?['status'] ?? '')
+        .toString()
+        .toLowerCase()
+        .trim();
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: _warmCream,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: Colors.brown.shade300,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    meet?.petName != null && meet!.petName!.trim().isNotEmpty
+                        ? 'Meetup • ${meet.petName!.trim()}'
+                        : 'Meetup Status & Confirmation',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: _espressoBrown,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close, color: _espressoBrown),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            if (isNotScheduled) ...[
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.brown.shade200),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Icons.event_busy_outlined,
+                        size: 40, color: Colors.brown.shade400),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'No meetup scheduled yet',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: _espressoBrown,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.isDonor
+                          ? 'Propose a meetup time and safe location once the adoption application is approved.'
+                          : 'Waiting for the listing owner to propose a meetup time, or check your adoption pipeline.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.brown.shade700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (widget.isDonor &&
+                  widget.application != null &&
+                  appStatus == 'approved')
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    showScheduleMeetupSheet(
+                      widget.parentContext,
+                      initialApplication: widget.application,
+                      onSuccess: widget.onUpdated,
+                    );
+                  },
+                  icon: const Icon(Icons.event_available, size: 18),
+                  label: const Text(
+                    'Schedule Meetup',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _warmAmber,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                )
+              else
+                ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    locator<NavigationService>().pushNamed(
+                      Routes.adoptionPipeline,
+                      data: null,
+                      args: TransitionType.slideRight,
+                    );
+                  },
+                  icon: const Icon(Icons.view_timeline_outlined, size: 18),
+                  label: const Text(
+                    'View Adoption Pipeline',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _espressoBrown,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+            ] else if (isCompleted) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _statusBadge(
+                  label: 'Meetup & Handover Completed',
+                  icon: Icons.verified_rounded,
+                  bgColor: Colors.green.shade50,
+                  fgColor: Colors.green.shade800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _infoLine('Schedule', _summaryLine(meet)),
+                    if (meet.venueType != null && meet.venueType!.isNotEmpty)
+                      _infoLine('Venue', _venueTypeLabel(meet.venueType)),
+                    if (meet.donorName != null &&
+                        meet.donorName!.trim().isNotEmpty)
+                      _infoLine('Listing Owner', meet.donorName!.trim()),
+                    if (meet.adopterName != null &&
+                        meet.adopterName!.trim().isNotEmpty)
+                      _infoLine('Adopter', meet.adopterName!.trim()),
+                    if (meet.notes != null && meet.notes!.trim().isNotEmpty)
+                      _infoLine('Notes', meet.notes!.trim()),
+                  ],
+                ),
+              ),
+            ] else if (isConfirmedOrScheduled) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _statusBadge(
+                  label: 'Meetup Confirmed',
+                  icon: Icons.check_circle,
+                  bgColor: Colors.green.shade50,
+                  fgColor: Colors.green.shade800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _infoLine('Confirmed', _summaryLine(meet)),
+                    if (meet.venueType != null && meet.venueType!.isNotEmpty)
+                      _infoLine('Venue', _venueTypeLabel(meet.venueType)),
+                    if (meet.notes != null && meet.notes!.trim().isNotEmpty)
+                      _infoLine('Notes', meet.notes!.trim()),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  final vm = locator<ProfileViewModel>();
+                  final existingSecure = vm.securemeets.firstWhere(
+                    (s) => s.meetupId == meet.meetupId,
+                    orElse: () => SecureMeetup(
+                      meetupId: meet.meetupId,
+                      approval: 'Pending',
+                      location: meet.location,
+                      latitude: meet.latitude,
+                      longitude: meet.longitude,
+                      time: meet.time,
+                    )..meetupinfo = meet,
+                  );
+                  existingSecure.meetupinfo ??= meet;
+                  Navigator.of(context).pop();
+                  await vm.gotoEditSecure(existingSecure);
+                  widget.onUpdated?.call();
+                },
+                icon: const Icon(Icons.verified_user_outlined, size: 18),
+                label: const Text(
+                  'Proceed to Secure Meetup / Handover',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: _warmAmber,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            ] else if (isPending) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _statusBadge(
+                  label: rawStatus == 'reschedule_requested'
+                      ? 'Reschedule Requested'
+                      : 'Meetup Pending Confirmation',
+                  icon: Icons.schedule,
+                  bgColor: Colors.orange.shade50,
+                  fgColor: Colors.orange.shade900,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: _warmAmber.withValues(alpha: 0.35)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _infoLine('Proposed', _summaryLine(meet)),
+                    _infoLine(
+                      'Proposed By',
+                      rawStatus == 'reschedule_requested'
+                          ? (meet.adopterName?.trim().isNotEmpty == true
+                              ? meet.adopterName!.trim()
+                              : 'Adopter')
+                          : (meet.donorName?.trim().isNotEmpty == true
+                              ? meet.donorName!.trim()
+                              : 'Listing Owner'),
+                    ),
+                    if (meet.venueType != null && meet.venueType!.isNotEmpty)
+                      _infoLine('Venue', _venueTypeLabel(meet.venueType)),
+                    if (meet.notes != null && meet.notes!.trim().isNotEmpty)
+                      _infoLine('Notes', meet.notes!.trim()),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (canRecipientRespond) ...[
+                ElevatedButton.icon(
+                  onPressed: _submitting ? null : () => _respond('accept'),
+                  icon: const Icon(Icons.check_circle_outline, size: 18),
+                  label: const Text(
+                    'Confirm Meetup',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _submitting
+                            ? null
+                            : () => _showRequestNewTimeDialog(
+                                  context,
+                                  onSubmit: (isoTime, note) => _respond(
+                                    'reschedule',
+                                    proposedTime: isoTime,
+                                    rescheduleNote: note,
+                                  ),
+                                ),
+                        icon: const Icon(Icons.schedule, size: 16),
+                        label: const Text(
+                          'Propose New Time',
+                          style: TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.bold),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _espressoBrown,
+                          side: const BorderSide(color: _espressoBrown),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _submitting
+                            ? null
+                            : () async {
+                                final confirm = await showDialog<bool>(
+                                  context: context,
+                                  builder: (ctx) => AlertDialog(
+                                    title: const Text('Decline Meetup'),
+                                    content: const Text(
+                                      'Decline this proposed meetup slot? Your approved application will remain intact so the listing owner can propose another time.',
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, false),
+                                        child: const Text('Cancel'),
+                                      ),
+                                      ElevatedButton(
+                                        onPressed: () =>
+                                            Navigator.pop(ctx, true),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: Colors.red.shade700,
+                                          foregroundColor: Colors.white,
+                                        ),
+                                        child: const Text('Decline'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                                if (confirm == true) {
+                                  await _respond('decline');
+                                }
+                              },
+                        icon: const Icon(Icons.close, size: 16),
+                        label: const Text(
+                          'Decline',
+                          style: TextStyle(
+                              fontSize: 12.5, fontWeight: FontWeight.bold),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red.shade700,
+                          side: BorderSide(color: Colors.red.shade400),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.brown.shade200),
+                  ),
+                  child: Text(
+                    rawStatus == 'reschedule_requested'
+                        ? 'Reschedule requested. Waiting for the listing owner to confirm.'
+                        : 'Waiting for ${meet.adopterName?.trim().isNotEmpty == true ? meet.adopterName!.trim() : 'the adopter'} to confirm this meetup.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: _espressoBrown,
+                    ),
+                  ),
+                ),
+                if (widget.isDonor) ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      showScheduleMeetupSheet(
+                        widget.parentContext,
+                        existingMeetup: meet,
+                        onSuccess: widget.onUpdated,
+                      );
+                    },
+                    icon: const Icon(Icons.edit_calendar, size: 16),
+                    label: const Text(
+                      'Edit / Reschedule Meetup',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _espressoBrown,
+                      side: const BorderSide(color: _espressoBrown),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ],
           ],
         ),

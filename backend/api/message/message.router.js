@@ -288,6 +288,13 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
        p.pet_id AS linked_pet_id,
        p.name AS linked_pet_name,
        p.image_url AS linked_pet_image,
+       p.status AS linked_pet_status,
+       p.is_adopted AS linked_pet_is_adopted,
+       COALESCE(
+         p.adopted_by,
+         (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+         (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+       ) AS linked_adopted_by_user_id,
        COALESCE(p.donor_id, p.user_id) AS pet_owner_id
      FROM Message m
      JOIN users u ON u.user_id = IF(m.sender_id=?, m.receiver_id, m.sender_id)
@@ -300,6 +307,12 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
   const [meetupRows] = await db.query(
     `SELECT mr.meetup_id, mr.pet_id, mr.donor_id, mr.adopter_id,
        p.name AS pet_name, p.image_url AS pet_image,
+       p.status AS pet_status, p.is_adopted AS pet_is_adopted,
+       COALESCE(
+         p.adopted_by,
+         (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+         (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+       ) AS adopted_by_user_id,
        COALESCE(p.donor_id, p.user_id, mr.donor_id) AS pet_owner_id
      FROM MeetupRequest mr
      LEFT JOIN pets p ON p.pet_id = mr.pet_id
@@ -393,6 +406,12 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
       null;
     const rawPetImage =
       withPet?.linked_pet_image ?? bucket.meetup?.pet_image ?? null;
+    const petStatus =
+      withPet?.linked_pet_status ?? bucket.meetup?.pet_status ?? null;
+    const petIsAdopted =
+      withPet?.linked_pet_is_adopted ?? bucket.meetup?.pet_is_adopted ?? null;
+    const adoptedByUserId =
+      withPet?.linked_adopted_by_user_id ?? bucket.meetup?.adopted_by_user_id ?? null;
 
     let donorId =
       withPet?.pet_owner_id ??
@@ -448,6 +467,10 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
       pet_id: petId,
       pet_name: petName,
       pet_image: rawPetImage ? fileUrl(req, rawPetImage) : null,
+      pet_status: petStatus,
+      is_adopted: petIsAdopted === 1 || petIsAdopted === true || String(petStatus || '').toLowerCase() === 'adopted',
+      adopted_by_user_id: adoptedByUserId != null ? String(adoptedByUserId) : null,
+      adopted_by: adoptedByUserId != null ? String(adoptedByUserId) : null,
       donor_id: donorId,
       adopter_id: adopterId,
       role: threadRole,
@@ -481,6 +504,10 @@ async function buildInboxThreads(req, targetUserId, requestedRole = null) {
       if (!existing.pet_id && t.pet_id) existing.pet_id = t.pet_id;
       if (!existing.pet_name && t.pet_name) existing.pet_name = t.pet_name;
       if (!existing.pet_image && t.pet_image) existing.pet_image = t.pet_image;
+      if (!existing.pet_status && t.pet_status) existing.pet_status = t.pet_status;
+      if (!existing.is_adopted && t.is_adopted) existing.is_adopted = t.is_adopted;
+      if (!existing.adopted_by_user_id && t.adopted_by_user_id) existing.adopted_by_user_id = t.adopted_by_user_id;
+      if (!existing.adopted_by && t.adopted_by) existing.adopted_by = t.adopted_by;
       if (!existing.donor_id && t.donor_id) existing.donor_id = t.donor_id;
       if (!existing.adopter_id && t.adopter_id) existing.adopter_id = t.adopter_id;
     }
@@ -522,6 +549,43 @@ router.post('/', async (req, res) => {
   if (context.error) {
     return failure(res, 400, context.error);
   }
+  if (context.petId != null) {
+    const [adoptedPets] = await db.query(
+      `SELECT p.pet_id, p.user_id, p.donor_id, p.status, p.is_adopted, p.adopted_by,
+              COALESCE(
+                p.adopted_by,
+                (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+                (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1),
+                (SELECT m.adopter_id FROM MeetupRequest m WHERE m.pet_id = p.pet_id AND LOWER(m.status) IN ('completed', 'adopted') ORDER BY m.meetup_id DESC LIMIT 1)
+              ) AS adopted_by_user_id
+       FROM pets p WHERE p.pet_id = ? LIMIT 1`,
+      [context.petId]
+    );
+    if (adoptedPets.length) {
+      const ap = adoptedPets[0];
+      const isPetAdopted =
+        Boolean(ap.is_adopted) ||
+        String(ap.status || '').trim().toLowerCase() === 'adopted';
+      if (isPetAdopted) {
+        const ownerId = ap.donor_id ?? ap.user_id;
+        const winnerId = ap.adopted_by_user_id ?? ap.adopted_by ?? null;
+        const senderStr = String(req.user.id);
+        const receiverStr = String(req.body.receiver_id);
+        const isWinningPair =
+          ownerId != null &&
+          winnerId != null &&
+          ((senderStr === String(ownerId) && receiverStr === String(winnerId)) ||
+            (senderStr === String(winnerId) && receiverStr === String(ownerId)));
+        if (!isWinningPair) {
+          return failure(
+            res,
+            403,
+            'This pet has already been adopted and messaging is closed.'
+          );
+        }
+      }
+    }
+  }
   const [users] = await db.query('SELECT user_id FROM users WHERE user_id=?', [
     req.body.receiver_id,
   ]);
@@ -542,12 +606,12 @@ router.post('/', async (req, res) => {
     ]
   );
 
-  // Unhide the conversation for the sender while preserving deleted_at as cleared_before
+  // Unhide the conversation for the sender by removing any hidden_conversations row
   try {
     const senderPetKey = context.petId != null ? `pet:${context.petId}` : 'direct';
     await db.query(
-      'UPDATE hidden_conversations SET is_hidden = 0 WHERE user_id = ? AND other_user_id = ? AND pet_key = ?',
-      [req.user.id, req.body.receiver_id, senderPetKey]
+      'DELETE FROM hidden_conversations WHERE user_id = ? AND other_user_id = ? AND (pet_key = ? OR pet_key = ?)',
+      [req.user.id, req.body.receiver_id, senderPetKey, 'direct']
     );
   } catch (_) {}
 
@@ -828,6 +892,47 @@ async function handleDeleteConversation(req, res) {
   if (!otherUserId || String(otherUserId).trim() === '') {
     return failure(res, 400, 'other_user_id is required');
   }
+
+  // Active-Chat Guard: block hiding when an active adoption application or meetup exists
+  const scopedPetId = normPet.startsWith('pet:') ? normPet.slice(4) : null;
+  try {
+    const appParams = [req.user.id, otherUserId, otherUserId, req.user.id];
+    let appSql = `SELECT application_id FROM adoption_applications
+      WHERE ((adopter_id = ? AND donor_id = ?) OR (adopter_id = ? AND donor_id = ?))
+        AND LOWER(COALESCE(status, '')) IN ('pending', 'approved')`;
+    if (scopedPetId) {
+      appSql += ' AND pet_id = ?';
+      appParams.push(scopedPetId);
+    }
+    appSql += ' LIMIT 1';
+    const [activeApps] = await db.query(appSql, appParams);
+    if (activeApps.length) {
+      return failure(
+        res,
+        409,
+        'Cannot hide this conversation while an active adoption application is pending or approved.'
+      );
+    }
+
+    const meetupParams = [req.user.id, otherUserId, otherUserId, req.user.id];
+    let meetupSql = `SELECT meetup_id FROM meetuprequest
+      WHERE ((adopter_id = ? AND donor_id = ?) OR (adopter_id = ? AND donor_id = ?))
+        AND LOWER(COALESCE(status, '')) IN ('proposed', 'scheduled', 'reschedule_requested')`;
+    if (scopedPetId) {
+      meetupSql += ' AND pet_id = ?';
+      meetupParams.push(scopedPetId);
+    }
+    meetupSql += ' LIMIT 1';
+    const [activeMeetups] = await db.query(meetupSql, meetupParams);
+    if (activeMeetups.length) {
+      return failure(
+        res,
+        409,
+        'Cannot hide this conversation while an active meetup is scheduled or proposed.'
+      );
+    }
+  } catch (_) {}
+
   await db.query(
     `INSERT INTO hidden_conversations (user_id, other_user_id, pet_key, is_hidden, deleted_at)
      VALUES (?, ?, ?, 1, NOW())
@@ -841,8 +946,34 @@ async function handleDeleteConversation(req, res) {
   });
 }
 
+async function handleUnhideConversation(req, res) {
+  await ensureMessageColumns();
+  const { otherUserId, normPet } = parseConversationTarget(req);
+  if (!otherUserId || String(otherUserId).trim() === '') {
+    return failure(res, 400, 'other_user_id is required');
+  }
+  if (normPet === 'direct') {
+    await db.query(
+      'DELETE FROM hidden_conversations WHERE user_id = ? AND other_user_id = ?',
+      [req.user.id, otherUserId]
+    );
+  } else {
+    await db.query(
+      'DELETE FROM hidden_conversations WHERE user_id = ? AND other_user_id = ? AND (pet_key = ? OR pet_key = ?)',
+      [req.user.id, otherUserId, normPet, 'direct']
+    );
+  }
+  return success(res, {
+    success: true,
+    other_user_id: otherUserId,
+    pet_key: normPet,
+  });
+}
+
 router.delete('/conversations/:conversationId', handleDeleteConversation);
 router.delete('/conversations', handleDeleteConversation);
+router.post('/conversations/unhide', handleUnhideConversation);
+router.post('/unhide', handleUnhideConversation);
 
 router.delete('/:message_id', async (req, res) => {
   const row = await ownMessage(req, res);
@@ -859,7 +990,13 @@ async function handleInitiateChat(req, res) {
     return failure(res, 400, 'petId is required');
   }
   const [pets] = await db.query(
-    'SELECT pet_id, name, user_id, donor_id, adopted_by, image_url, status, is_adopted FROM pets WHERE pet_id=?',
+    `SELECT p.pet_id, p.name, p.user_id, p.donor_id, p.adopted_by, p.image_url, p.status, p.is_adopted,
+            COALESCE(
+              p.adopted_by,
+              (SELECT ad.adopter_id FROM adoptions ad WHERE ad.pet_id = p.pet_id ORDER BY ad.adoption_id DESC LIMIT 1),
+              (SELECT a.adopter_id FROM adoption_applications a WHERE a.pet_id = p.pet_id AND LOWER(a.status) = 'completed' ORDER BY a.application_id DESC LIMIT 1)
+            ) AS adopted_by_user_id
+     FROM pets p WHERE p.pet_id=?`,
     [petId]
   );
   if (!pets.length) {
@@ -915,11 +1052,11 @@ async function handleInitiateChat(req, res) {
     return failure(res, 403, 'Communication between these accounts is restricted.');
   }
 
-  // Re-activate / un-hide for req.user.id while keeping deleted_at as cleared_before boundary
+  // Re-activate / un-hide for req.user.id by removing any matching hidden_conversations row
   const petKey = `pet:${pet.pet_id}`;
   await db.query(
-    `UPDATE hidden_conversations SET is_hidden = 0
-     WHERE user_id = ? AND other_user_id = ? AND pet_key = ?`,
+    `DELETE FROM hidden_conversations
+     WHERE user_id = ? AND other_user_id = ? AND (pet_key = ? OR pet_key = 'direct')`,
     [req.user.id, otherUserId, petKey]
   );
 
@@ -953,6 +1090,8 @@ async function handleInitiateChat(req, res) {
   );
   const otherUser = otherUsers[0] || {};
 
+  const adoptedByUserId = pet.adopted_by_user_id != null ? String(pet.adopted_by_user_id) : (pet.adopted_by != null ? String(pet.adopted_by) : null);
+
   return success(res, {
     pet_id: pet.pet_id,
     petId: pet.pet_id,
@@ -960,6 +1099,12 @@ async function handleInitiateChat(req, res) {
     petName: pet.name,
     pet_image: pet.image_url ? fileUrl(req, pet.image_url) : null,
     petImage: pet.image_url ? fileUrl(req, pet.image_url) : null,
+    pet_status: pet.status,
+    petStatus: pet.status,
+    is_adopted: pet.is_adopted === 1 || pet.is_adopted === true || String(pet.status || '').toLowerCase() === 'adopted',
+    adopted_by_user_id: adoptedByUserId,
+    adoptedByUserId: adoptedByUserId,
+    adopted_by: adoptedByUserId,
     donor_id: donorId,
     donorId: donorId,
     adopter_id: adopterId,

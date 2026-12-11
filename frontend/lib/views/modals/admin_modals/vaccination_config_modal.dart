@@ -431,7 +431,7 @@ class VaccinationConfig extends StatelessWidget {
       ),
       child:Text(vaccine.animal??"",style: TextStyle(color: Colors.white,fontWeight: FontWeight.w400),) ,
       ),
-      Text(vaccine.name??""),
+      Flexible(child: Text(vaccine.name??"")),
     ],
   ),
   trailing: Row(

@@ -25,13 +25,13 @@ router.get('/recipients',async(req,res)=>{
  return success(res,rows);
 });
 router.get('/',async(req,res)=>{
- const where=[],values=[];
+ const where=['r.amount > 0','(m.meetup_id IS NULL OR (COALESCE(p.is_free, 0) = 0 AND COALESCE(p.adoption_fee_pkr, r.amount) > 0))'],values=[];
  if(!isAdmin(req)){where.push('(r.donor_id=? OR r.adopter_id=?)');values.push(req.user.id,req.user.id);}
  if(req.query.meetup_id){
   where.push('(r.meetup_id=? OR (r.meetup_id IS NULL AND EXISTS (SELECT 1 FROM MeetupRequest mr WHERE mr.meetup_id=? AND mr.donor_id=r.donor_id AND mr.adopter_id=r.adopter_id)))');
   values.push(req.query.meetup_id,req.query.meetup_id);
  }
- const [rows]=await db.query(select+(where.length?' WHERE '+where.join(' AND '):'')+' ORDER BY r.request_id DESC',values);
+ const [rows]=await db.query(select+' WHERE '+where.join(' AND ')+' ORDER BY r.request_id DESC',values);
  return success(res,rows.map(row=>present(req,row)));
 });
 router.post('/',async(req,res)=>{

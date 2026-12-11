@@ -23,9 +23,6 @@ class AdminViewModel extends ChangeNotifier {
     5: [
       'Application',
     ],
-    6: [
-      'Meetup Verification',
-    ],
     7: ['Payment Requests'],
     8: ['Active Radar Alerts', 'Stray Management'],
   };
@@ -43,10 +40,6 @@ class AdminViewModel extends ChangeNotifier {
         id: 5,
         name: "Application Management",
         image: "assets/images/application.png"),
-    SelectionBox(
-        id: 6,
-        name: "Meetup Verification",
-        image: "assets/images/user_verif.png"),
     SelectionBox(
         id: 7, name: 'Payments', image: 'assets/images/application.png'),
     SelectionBox(
@@ -179,11 +172,6 @@ class AdminViewModel extends ChangeNotifier {
         {
           await _navigationService.pushNamed(
               data: null, Routes.healthAdmin, args: TransitionType.slideRight);
-        }
-      case 'meetup verification':
-        {
-          await _navigationService.pushNamed(
-              data: null, Routes.meetupverify, args: TransitionType.slideRight);
         }
     }
   }

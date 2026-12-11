@@ -49,10 +49,23 @@ class Meetup {
 
   String? get locationName => location;
   String? get address => location;
-  bool get isCompleted =>
-      (status ?? '').toLowerCase() == 'completed' ||
-      (petStatus ?? '').toLowerCase() == 'adopted' ||
-      petIsAdopted == true;
+  bool get isPaymentConfirmed {
+    if (isFreeAdoption) return true;
+    final pStatus = (verificationmeetup?.paymentStatus ?? paymentStatus ?? '')
+        .toLowerCase()
+        .trim();
+    return pStatus == 'approved' ||
+        pStatus == 'paid' ||
+        pStatus == 'completed' ||
+        pStatus == 'verified';
+  }
+
+  bool get isCompleted {
+    if (!isFreeAdoption && !isPaymentConfirmed) return false;
+    return (status ?? '').toLowerCase() == 'completed' ||
+        (petStatus ?? '').toLowerCase() == 'adopted' ||
+        petIsAdopted == true;
+  }
   bool get isFreeAdoption {
     if (petIsFree != null || petAdoptionFeePkr != null) {
       return petIsFree == true || (petAdoptionFeePkr ?? 0) <= 0;

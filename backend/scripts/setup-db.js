@@ -25,9 +25,9 @@ async function main() {
     }
     await connection.query(fs.readFileSync(path.join(__dirname, '../../database/001_complete_schema.sql'), 'utf8'));
     const additions = {
-      SecureMeetup: { approval:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", rejection_reason:'TEXT NULL' },
+      SecureMeetup: { approval:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", rejection_reason:'TEXT NULL', donor_confirmed:'TINYINT(1) NOT NULL DEFAULT 0', adopter_confirmed:'TINYINT(1) NOT NULL DEFAULT 0', latitude:'DECIMAL(10,7) NULL', longitude:'DECIMAL(10,7) NULL' },
       MeetupRequest: { latitude:'DECIMAL(10,7) NULL', longitude:'DECIMAL(10,7) NULL', add_verification:"VARCHAR(20) NOT NULL DEFAULT 'Pending'", status:"VARCHAR(50) NOT NULL DEFAULT 'pending'" },
-      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE', latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL', location_label: 'VARCHAR(255) NULL', adopted_by: 'INT NULL' },
+      pets: { breed_id: 'INT NULL', is_approved: "VARCHAR(20) NOT NULL DEFAULT 'Pending'", is_live: 'BOOLEAN NOT NULL DEFAULT FALSE', rejection_reason: 'TEXT NULL', care_profile: 'JSON NULL', recognition: 'JSON NULL', is_adopted: 'BOOLEAN NOT NULL DEFAULT FALSE', latitude: 'DECIMAL(10,7) NULL', longitude: 'DECIMAL(10,7) NULL', location_label: 'VARCHAR(255) NULL', adopted_by: 'INT NULL', is_special_needs: 'TINYINT(1) NOT NULL DEFAULT 0', special_needs_details: 'TEXT NULL' },
       Message: { pet_id: 'INT NULL', donor_id: 'INT NULL', adopter_id: 'INT NULL', is_read: 'TINYINT(1) NOT NULL DEFAULT 0' },
       favorites: { created_at: 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP' },
       healthinfo: { details: 'TEXT NULL', vaccination_id: 'INT NULL', disease_id: 'INT NULL', disability_id: 'INT NULL' },

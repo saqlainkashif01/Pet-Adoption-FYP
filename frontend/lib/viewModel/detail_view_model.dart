@@ -33,23 +33,101 @@ class DetailViewModel extends BaseViewModel {
   bool matchLoading = false;
   bool questionnaireRequired = false;
 
+  int _activeRequestId = 0;
+  String? _activePetId;
+  String? loadedDetailPetId;
+  String? loadedHealthPetId;
+  String? loadedMatchPetId;
+  String? loadedUserPetId;
+
+  String _normalizePetId(String? petId) => (petId ?? '').trim();
+
+  bool isForPet(PetResponse targetPet) {
+    final targetId = _normalizePetId(targetPet.petId);
+    if (targetId.isEmpty) {
+      return _activePetId == '' && pet != null;
+    }
+    return _activePetId == targetId && _normalizePetId(pet?.petId) == targetId;
+  }
+
+  void prepareForPet(PetResponse initialPet, {bool notify = true}) {
+    _activeRequestId++;
+    final targetId = _normalizePetId(initialPet.petId);
+    _activePetId = targetId;
+    pet = initialPet;
+    user = null;
+    pethealth = null;
+    matchData = null;
+    questionnaireRequired = false;
+    loadedDetailPetId = null;
+    loadedHealthPetId = null;
+    loadedMatchPetId = null;
+    loadedUserPetId = null;
+    isLoading = true;
+    matchLoading = userRole.toLowerCase() == 'adopter' &&
+        !isNgo &&
+        targetId.isNotEmpty;
+    isFavourite = isfavourite();
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  void resetIfMatches(String? closingPetId) {
+    final normalizedClosing = _normalizePetId(closingPetId);
+    if (normalizedClosing.isNotEmpty && _activePetId != normalizedClosing) {
+      return;
+    }
+    _activeRequestId++;
+    _activePetId = null;
+    pet = null;
+    user = null;
+    pethealth = null;
+    matchData = null;
+    questionnaireRequired = false;
+    loadedDetailPetId = null;
+    loadedHealthPetId = null;
+    loadedMatchPetId = null;
+    loadedUserPetId = null;
+    isFavourite = false;
+    isLoading = true;
+    matchLoading = false;
+  }
+
   String get userRole => (_globalService.getuser() == null ? "Adopter" : _globalService.activeRole);
   bool get isNgo => (_globalService.getuser()?.isNgo == true) || userRole.toLowerCase() == 'ngo';
 
-  Future<void> getCompatibility(String petId) async {
+  Future<void> getCompatibility(String petId, {int? requestId}) async {
     if (userRole.toLowerCase() != 'adopter' || isNgo) return;
+    final reqId = requestId ?? _activeRequestId;
+    final normalizedId = _normalizePetId(petId);
+    if (normalizedId.isEmpty) return;
+
     matchLoading = true;
-    notifyListeners();
+    matchData = null;
+    loadedMatchPetId = null;
+    questionnaireRequired = false;
+    Future.microtask(() {
+      if (reqId == _activeRequestId) notifyListeners();
+    });
+
     try {
-      final res = await PetDiscoveryService.petMatch(petId);
+      final res = await PetDiscoveryService.petMatch(normalizedId);
+      if (reqId != _activeRequestId || _activePetId != normalizedId) return;
       questionnaireRequired = res['questionnaire_required'] == true;
       matchData = res['match'] as Map<String, dynamic>?;
+      loadedMatchPetId = normalizedId;
     } catch (e) {
       debugPrint("Compatibility error: $e");
-      matchData = null;
+      if (reqId == _activeRequestId) {
+        matchData = null;
+        loadedMatchPetId = normalizedId;
+      }
     } finally {
-      matchLoading = false;
-      notifyListeners();
+      if (reqId == _activeRequestId) {
+        matchLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -71,17 +149,25 @@ class DetailViewModel extends BaseViewModel {
 
   PetHealthInfo? pethealth;
 
-  Future<void> getHealthInfo(String petId) async {
+  Future<void> getHealthInfo(String petId, {int? requestId}) async {
+    final reqId = requestId ?? _activeRequestId;
+    final normalizedId = _normalizePetId(petId);
     pethealth = null;
-    if (petId.trim().isEmpty) return;
+    loadedHealthPetId = null;
+    if (normalizedId.isEmpty) return;
     try {
-      final res = await _apiService.getHealthByPetId(SinglePet(petId: petId));
+      final res =
+          await _apiService.getHealthByPetId(SinglePet(petId: normalizedId));
+      if (reqId != _activeRequestId || _activePetId != normalizedId) return;
       if (res.errorCode == "PA0004" && res.data != null) {
         pethealth = res.dataAs(PetHealthInfo.fromJson);
+        loadedHealthPetId = normalizedId;
       }
     } catch (e) {
       debugPrint("Error fetching health info: $e");
-      pethealth = null;
+      if (reqId == _activeRequestId) {
+        pethealth = null;
+      }
     }
   }
 
@@ -95,86 +181,125 @@ class DetailViewModel extends BaseViewModel {
     );
   }
 
-  Future<void> getUser(String? donorId) async {
+  Future<void> getUser(
+    String? donorId, {
+    int? requestId,
+    String? expectedPetId,
+  }) async {
+    final reqId = requestId ?? _activeRequestId;
+    final targetPetId = expectedPetId ?? _activePetId;
     if (donorId != null && donorId.trim().isNotEmpty) {
       try {
-        final userRes = await _apiService.getUserinfo(SingleUser(userId: donorId));
+        final userRes =
+            await _apiService.getUserinfo(SingleUser(userId: donorId));
+        if (reqId != _activeRequestId || _activePetId != targetPetId) return;
         if (userRes.errorCode == "PA0004" && userRes.data != null) {
           user = userRes.dataAs(User.fromJson);
+          loadedUserPetId = targetPetId;
           return;
         }
       } catch (e) {
         debugPrint("getUser error: $e");
       }
     }
+    if (reqId != _activeRequestId || _activePetId != targetPetId) return;
     _ensureFallbackUser(donorId);
+    loadedUserPetId = targetPetId;
   }
 
   Future<void> getData(PetResponse initialPet) async {
-    isLoading = true;
-    pet = initialPet;
-    user = null;
-    pethealth = null;
-    matchData = null;
-    isFavourite = isfavourite();
-    notifyListeners();
+    prepareForPet(initialPet, notify: false);
+    final int requestId = _activeRequestId;
+    final String targetPetId = _normalizePetId(initialPet.petId);
+    Future.microtask(() {
+      if (requestId == _activeRequestId) notifyListeners();
+    });
 
     try {
       // Ensure shared reference coordinates are resolved once (uses cached GPS
       // or saved profile coordinates without triggering a separate lookup).
       await locator<CurrentLocation>().resolveReferenceCoordinates();
+      if (requestId != _activeRequestId) return;
 
       // 1. Initial/Primary fetch: GET /api/pet/:id
-      final petId = initialPet.petId;
-      if (petId != null && petId.trim().isNotEmpty) {
+      if (targetPetId.isNotEmpty) {
         try {
-          final petRes = await _apiService.getPetById(SinglePet(petId: petId));
+          final petRes =
+              await _apiService.getPetById(SinglePet(petId: targetPetId));
+          if (requestId != _activeRequestId) return;
           if (petRes.errorCode == "PA0004" && petRes.data != null) {
-            pet = petRes.dataAs(PetResponse.fromJson);
-            isFavourite = isfavourite();
+            final fetchedPet = petRes.dataAs(PetResponse.fromJson);
+            final fetchedId = _normalizePetId(fetchedPet.petId);
+            if (fetchedId.isEmpty || fetchedId == targetPetId) {
+              pet = fetchedPet;
+              isFavourite = isfavourite();
+            }
           }
         } catch (e) {
           debugPrint("Secondary pet details fetch failed gracefully: $e");
         }
+        if (requestId != _activeRequestId) return;
+        loadedDetailPetId = targetPetId;
+        notifyListeners();
+      } else {
+        loadedDetailPetId = '';
       }
 
       final activePet = pet ?? initialPet;
+      final activePetId = _normalizePetId(activePet.petId);
 
       // 2. Secondary fetch: Health & vaccination records
-      if (activePet.petId != null && activePet.petId!.trim().isNotEmpty) {
+      if (activePetId.isNotEmpty) {
         try {
-          await getHealthInfo(activePet.petId!);
+          await getHealthInfo(activePetId, requestId: requestId);
         } catch (e) {
           debugPrint("Health records fetch failed gracefully: $e");
-          pethealth = null;
+          if (requestId == _activeRequestId) {
+            pethealth = null;
+          }
         }
+        if (requestId != _activeRequestId) return;
       }
 
       // 3. Secondary fetch: Compatibility score
-      if (activePet.petId != null && activePet.petId!.trim().isNotEmpty) {
+      if (activePetId.isNotEmpty) {
         try {
-          await getCompatibility(activePet.petId!);
+          await getCompatibility(activePetId, requestId: requestId);
         } catch (e) {
           debugPrint("Compatibility fetch failed gracefully: $e");
-          matchData = null;
+          if (requestId == _activeRequestId) {
+            matchData = null;
+          }
         }
+        if (requestId != _activeRequestId) return;
       }
 
       // 4. Secondary fetch: Donor / Owner info
       final donorId = activePet.donorId;
       try {
-        await getUser(donorId);
+        await getUser(
+          donorId,
+          requestId: requestId,
+          expectedPetId: targetPetId,
+        );
       } catch (e) {
         debugPrint("Donor info fetch failed gracefully: $e");
-        _ensureFallbackUser(donorId);
+        if (requestId == _activeRequestId) {
+          _ensureFallbackUser(donorId);
+          loadedUserPetId = targetPetId;
+        }
       }
     } catch (e) {
       debugPrint("DetailViewModel.getData error: $e");
     } finally {
-      final donorId = pet?.donorId;
-      _ensureFallbackUser(donorId);
-      isLoading = false;
-      notifyListeners();
+      if (requestId == _activeRequestId) {
+        final donorId = pet?.donorId;
+        _ensureFallbackUser(donorId);
+        loadedUserPetId ??= targetPetId;
+        loadedDetailPetId ??= targetPetId;
+        isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
